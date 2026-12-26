@@ -1,5 +1,6 @@
 // Funding: a taxa que quem está long paga a quem está short em cada pagamento (ou o contrário, quando é negativa), e a hora do
 // próximo pagamento. Chega em direto das duas bolsas. A MEXC só se deixa ler por esta via: os outros endereços recusam sites.
+import { pedir } from './util.js';
 import { moedas } from './mercado.js';
 
 // A mesma moeda pode chamar-se PEPE, 1000PEPE ou 1000000PEPE. Sem a lista da bolsa, pergunta-se por todos e fica o que responder.
@@ -14,8 +15,8 @@ function guardar(moeda, proximo) {
   try { localStorage.setItem(CHAVE, JSON.stringify({ ...g, [moeda]: proximo })); } catch { /* sem espaço: não faz mal */ }
 }
 
-// Ligação que volta a ligar-se sozinha
-function ligar(url, { abriu, chegou }) {
+// Ligação que volta a ligar-se sozinha. falhou(n) diz quantas vezes seguidas não deu.
+function ligar(url, { abriu, chegou, falhou = () => {} }) {
   let ws, parado = false, falhas = 0, espera, vigia;
   (function abrir() {
     if (parado) return;
@@ -23,7 +24,7 @@ function ligar(url, { abriu, chegou }) {
     ws.onopen = () => { abriu?.((m) => ws.send(JSON.stringify(m))); vigia = setInterval(() => { if (ws.readyState === 1 && url.includes('mexc')) ws.send('{"method":"ping"}'); }, 15000); };
     ws.onmessage = (m) => { falhas = 0; try { chegou(JSON.parse(m.data), (x) => ws.send(JSON.stringify(x))); } catch (e) { console.warn(e); } };
     ws.onclose = voltar;
-    function voltar() { clearInterval(vigia); if (!parado) espera = setTimeout(abrir, Math.min(30000, 1000 * 2 ** falhas++)); }
+    function voltar() { clearInterval(vigia); if (parado) return; espera = setTimeout(abrir, Math.min(30000, 1000 * 2 ** falhas++)); falhou(falhas); }
   })();
   return () => { parado = true; clearTimeout(espera); clearInterval(vigia); try { ws?.close(); } catch { /* já estava fechada */ } };
 }
@@ -35,21 +36,36 @@ export function seguirFunding(moeda, cb) {
   const mudar = (bolsa, x) => { dados[bolsa] = x === false ? false : { ...(dados[bolsa] || { proximo: null }), ...x }; cb(dados); };
 
   const nomesB = f ? [f.s] : possiveis(moeda).map((n) => `${n}USDT`);
-  let certoB = null;
+  let certoB = null, semB, aPerguntar = false, parado = false;
   const pararB = ligar(`wss://fstream.binance.com/market/stream?streams=${nomesB.map((s) => `${s.toLowerCase()}@markPrice`).join('/')}`, {
+    // A Binance não avisa que uma moeda não existe: simplesmente não responde
+    abriu: () => { clearTimeout(semB); semB = setTimeout(() => { if (!certoB) mudar('binance', false); }, 12000); },
+    falhou: (n) => { clearTimeout(semB); if (n >= 2) perguntarB(); },
     chegou: ({ data: d }) => {
       if (d?.e !== 'markPriceUpdate' || (certoB && d.s !== certoB)) return;
       certoB = d.s;
       if (d.r !== '' && Number(d.T) > 0) mudar('binance', { taxa: Number(d.r), proximo: Number(d.T) });
     },
   });
-  // A Binance não avisa que uma moeda não existe: simplesmente não responde
-  const semB = setTimeout(() => { if (!certoB) mudar('binance', false); }, 12000);
+  // Há redes que não deixam passar ligações em direto: aí pergunta-se, a cada nova tentativa de ligar (de 30 em 30 segundos)
+  async function perguntarB() {
+    if (aPerguntar) return;
+    aPerguntar = true;
+    for (const s of certoB ? [certoB] : nomesB) {
+      try {
+        const d = await pedir(`https://fapi.binance.com/fapi/v1/premiumIndex?symbol=${s}`);
+        if (parado || !(d.nextFundingTime > 0)) continue;
+        certoB = s; mudar('binance', { taxa: Number(d.lastFundingRate), proximo: Number(d.nextFundingTime) }); break;
+      } catch { /* tenta o nome seguinte */ }
+    }
+    aPerguntar = false;
+  }
 
   const nomesM = possiveis(moeda).map((n) => `${n}_USDT`), sabido = lembrar()[moeda];
-  let certoM = null, recusas = 0;
+  let certoM = null, recusas = 0, semM;
   const pararM = ligar('wss://contract.mexc.com/edge', {
-    abriu: (mandar) => { recusas = 0; for (const s of certoM ? [certoM] : nomesM) { mandar({ method: 'sub.ticker', param: { symbol: s } }); mandar({ method: 'sub.funding.rate', param: { symbol: s } }); } },
+    abriu: (mandar) => { recusas = 0; clearTimeout(semM); semM = setTimeout(() => { if (!certoM) mudar('mexc', false); }, 75000); for (const s of certoM ? [certoM] : nomesM) { mandar({ method: 'sub.ticker', param: { symbol: s } }); mandar({ method: 'sub.funding.rate', param: { symbol: s } }); } },
+    falhou: () => clearTimeout(semM),
     chegou: (m, mandar) => {
       if (m.channel === 'rs.error' && /not exist/i.test(m.data)) { if (++recusas >= nomesM.length * 2 && !certoM) mudar('mexc', false); return; }
       if (!['push.ticker', 'push.funding.rate'].includes(m.channel) || (certoM && m.symbol !== certoM)) return;
@@ -61,8 +77,7 @@ export function seguirFunding(moeda, cb) {
       } else { mudar('mexc', { taxa: Number(m.data.rate), proximo: Number(m.data.nextSettleTime) }); guardar(moeda, Number(m.data.nextSettleTime)); }
     },
   });
-  const semM = setTimeout(() => { if (!certoM) mudar('mexc', false); }, 75000);
-  return () => { clearTimeout(semB); clearTimeout(semM); pararB(); pararM(); };
+  return () => { parado = true; clearTimeout(semB); clearTimeout(semM); pararB(); pararM(); };
 }
 
 // Quanto falta, como nas corretoras: 02:14:33

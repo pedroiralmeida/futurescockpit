@@ -1,6 +1,6 @@
 // Hot coins: as contas e a recolha, com as bolsas a fingir
 import { certo, perto, fim } from './base.mjs';
-import { emDolares, normalDiario, normalHorario, ordenar, criarQuentes, OPCOES } from '../js/quentes.js';
+import { emDolares, normalDiario, normalHorario, ordenar as ordenarTudo, criarQuentes, OPCOES } from '../js/quentes.js';
 import { emissor, dormir } from '../js/util.js';
 
 const DIA = 86400, HORA = 3600;
@@ -53,16 +53,26 @@ for (const [moeda, c] of Object.entries(CASOS)) if (c.rh) { r = normalHorario(ho
 certo('a hora que está a formar-se não conta', normalHorario(horarias(6, 2, 2), T0).ultima === 6);
 certo('se a bolsa não tiver a vela da última hora, não há leitura', normalHorario(horarias(6, 2, 2).slice(0, 170), T0).ultima === null);
 certo('com poucas horas vizinhas não se classifica', normalHorario(horarias(6, 2, 2).slice(-30), T0).normal === null && normalHorario(horarias(6, 2, 2).slice(-30), T0).ultima === 6);
+// Quase todas as provas são sobre quem passa dos mínimos; o que completa a lista até 30 tem as suas, já a seguir
+const ordenar = (l, modo = 'dia', o = {}) => ordenarTudo(l, modo, { completar: false, ...o });
 const L = (moeda, vezes, vezesHora = null, vol = 50e6, volHora = 2e6, fonte = 'vista') => ({ moeda, vezes, vezesHora, vol, volHora, fonte });
 certo('24 horas: da mais fora do normal para a menos, só a partir de 3×', ordenar([L('A', 3.5), L('B', 9), L('C', 2.99), L('D', 3)]).map((l) => l.moeda).join() === 'B,A,D');
 certo('última hora: só a partir de 5×, e quem não a tem fica de fora', ordenar([L('A', 9, 5), L('B', 2, 8), L('C', 5), L('D', 9, 4.9)], 'hora').map((l) => l.moeda).join() === 'B,A');
 certo('empate: primeiro a que negoceia mais', ordenar([L('A', 4, null, 6e6), L('B', 4, null, 7e6)]).map((l) => l.moeda).join() === 'B,A');
-certo('a lista tem no máximo 25 linhas', OPCOES.max === 25 && ordenar(Array.from({ length: 80 }, (_, i) => L(`M${i}`, 3 + i))).length === 25 && ordenar([L('A', 3), L('B', 4)], 'dia', { max: 1 })[0].moeda === 'B');
+certo('a lista tem no máximo 30 linhas', OPCOES.max === 30 && ordenar(Array.from({ length: 80 }, (_, i) => L(`M${i}`, 3 + i))).length === 30 && ordenar([L('A', 3), L('B', 4)], 'dia', { max: 1 })[0].moeda === 'B');
 certo('chão de 24 horas conforme a bolsa: 30 M$ nos futuros, 5 M$ à vista e na Hyperliquid',
   ordenar([L('F1', 9, null, 29e6, 0, 'futuros'), L('F2', 8, null, 30e6, 0, 'futuros'), L('V1', 7, null, 4.9e6), L('V2', 6, null, 5e6), L('H1', 5, null, 4.9e6, 0, 'hyperliquid'), L('H2', 4, null, 5e6, 0, 'hyperliquid')]).map((l) => l.moeda).join() === 'F2,V2,H2');
 certo('chão da última hora conforme a bolsa: 1,5 M$ nos futuros, 250 mil $ à vista e na Hyperliquid',
   ordenar([L('F1', 1, 9, 1e9, 1.4e6, 'futuros'), L('F2', 1, 8, 1e9, 1.5e6, 'futuros'), L('V1', 1, 7, 1e6, 249e3), L('V2', 1, 6, 1e6, 250e3), L('H2', 1, 5, 1e6, 250e3, 'hyperliquid')], 'hora').map((l) => l.moeda).join() === 'F2,V2,H2');
 certo('um chão em número vale para todas as bolsas', ordenar([L('F1', 9, null, 2e6, 0, 'futuros'), L('V1', 7, null, 0.5e6)], 'dia', { chao: 1e6 }).map((l) => l.moeda).join() === 'F1');
+
+// Completar a lista até 30
+const so = (l, modo, o) => ordenarTudo(l, modo, o).map((x) => x.moeda).join();
+certo('completa com as de pouco volume e com as que ficam abaixo de 3×, tudo por ordem', so([L('A', 9), L('B', 2), L('C', 40, null, 2e6), L('D', 1.2)]) === 'C,A,B,D', so([L('A', 9), L('B', 2), L('C', 40, null, 2e6), L('D', 1.2)]));
+certo('não entra quem está no normal ou abaixo, nem quem quase não negoceia', so([L('A', 9), L('B', 1), L('C', 0.4), L('D', 50, null, 0.9e6), L('F', 50, null, 4.9e6, 0, 'futuros')]) === 'A');
+certo('quem passa dos mínimos tem lugar garantido', (() => { const r = ordenarTudo([...Array.from({ length: 20 }, (_, i) => L(`P${i}`, 100 + i, null, 2e6)), ...Array.from({ length: 20 }, (_, i) => L(`G${i}`, 3 + i))]); return r.length === 30 && r.filter((l) => l.moeda[0] === 'G').length === 20 && r[0].moeda === 'P19'; })());
+certo('com muitas moedas dá mesmo 30, sem repetir', (() => { const r = ordenarTudo(Array.from({ length: 200 }, (_, i) => L(`M${i}`, 1.01 + i / 100))); return r.length === 30 && new Set(r.map((l) => l.moeda)).size === 30; })());
+certo('última hora: completa da mesma maneira', so([L('A', 1, 9), L('B', 1, 2), L('C', 1, 30, 50e6, 60e3), L('D', 1, 30, 50e6, 40e3), L('E', 1, 0.9), L('G', 9)], 'hora') === 'C,A,B');
 
 // ---------- Recolha ----------
 // Bolsa a fingir. dados[moeda] = [dólares por dia, dias de história, dólares por hora, dólares da última hora], ou um caso verdadeiro
@@ -71,7 +81,7 @@ function mundo({ dados, lento = 0, falha = () => false, ...opcoes } = {}) {
   m.agora = () => Date.now() / 1000 + m.salto;
   m.por = (moeda, vol, fonte = 'vista') => { m.moedas.set(moeda, { moeda, px: 2, var24: 0.01, vol, de: fonte }); m.fonte[moeda] = fonte; };
   m.q = criarQuentes({ moedas: m.moedas, mudouLista: m.mudouLista, fonteDe: (moeda) => (m.fonte[moeda] ? { fonte: m.fonte[moeda], s: moeda } : null), agora: m.agora,
-    escondido: () => m.escondido, emLinha: () => m.emLinha, memoria: m.memoria, esperaHl: 0.04, ...opcoes,
+    escondido: () => m.escondido, emLinha: () => m.emLinha, memoria: m.memoria, esperaHl: 0.04, completar: false, ...opcoes,
     velas: async (moeda, tf, { limite }) => {
       m.pedidos.push(`${tf}|${moeda}|${limite}`); m.inicios.push([m.fonte[moeda], Date.now()]); m.juntos++; m.maximo = Math.max(m.maximo, m.juntos);
       try {
@@ -157,6 +167,13 @@ certo('nos futuros, quem não chega a 1,5 M$ em 24 horas nem se pede', !m.pedido
 certo('última hora nos futuros: 20× o habitual com 2 M$ entra', nomes(m.q.lista('hora')) === 'FUT2');
 limpar();
 
+// De ponta a ponta, a completar
+m = mundo({ dados: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`N${i}`, [2e6]])), completar: true, candidatas: 0 });
+for (let i = 0; i < 50; i++) m.por(`N${i}`, 2.1e6 + i * 1e5); // de 1,05× a 3,5× o normal
+m.q.comecar(); await m.quieto(); m.q.parar();
+certo('com 50 moedas acima do normal, a lista dá 30 e todas trazem a última hora', m.q.lista().length === 30 && m.q.lista()[0].moeda === 'N49' && m.q.lista().every((l) => l.vezesHora !== null), m.q.lista().length);
+limpar();
+
 // Pedidos em simultâneo
 const muitas = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`M${i}`, [1e6]]));
 m = mundo({ dados: muitas, lento: 8 });
@@ -166,7 +183,7 @@ await dormir(20); e = m.q.estado();
 certo('a meio: diz quantas já viu', e.aCarregar && e.total === 40 && e.feitas > 0 && e.feitas < 40, JSON.stringify(e));
 await m.quieto();
 certo('40 moedas: nunca mais de 6 pedidos ao mesmo tempo', m.maximo === 6 && de(m, '1d').split(',').length === 40, m.maximo);
-certo('todas as linhas da lista de 24 horas têm a última hora ao lado', m.q.lista().length === 25 && m.q.lista().every((l) => l.vezesHora !== null));
+certo('todas as linhas da lista de 24 horas têm a última hora ao lado', m.q.lista().length === 30 && m.q.lista().every((l) => l.vezesHora !== null));
 m.q.parar(); limpar();
 m = mundo({ dados: muitas, lento: 8, aoMesmoTempo: 2, candidatas: 5, max: 3 });
 for (const x of Object.keys(muitas)) m.por(x, 5e6);

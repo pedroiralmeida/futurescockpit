@@ -39,9 +39,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
     em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
   - Liquidações, em barras por vela e em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo.
     Binance + Bybit + OKX + Gate, ou só a Binance. Os limites estão mais abaixo.
-- **Aba Hot coins**: só as moedas que estão a negociar muito mais do que o normal delas. Compara o volume das últimas 24 horas com
-  o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é; entra quem passar de 3 vezes e negociar o
-  bastante para se entrar e sair. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
+- **Aba Hot coins**: as 30 moedas que estão a negociar mais acima do normal delas. Compara o volume das últimas 24 horas com
+  o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é. Têm lugar primeiro as que passam de 3
+  vezes e negoceiam o bastante para se entrar e sair; os lugares que sobram são das seguintes mais acima do normal. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
   acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
 - **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
@@ -54,6 +54,9 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 
 ## O que mudou na versão 1.6
 
+- **Hot coins com 30 moedas** (1.6.3). Antes só apareciam as que passavam de 3 vezes o normal com bastante volume, e eram poucas.
+  Agora a lista completa-se com as seguintes, que podem ter menos volume (a partir de 5 M$ nos futuros da Binance e de 1 M$ nas
+  outras fontes) ou estar só um pouco acima do normal.
 - **Maximizar um painel** (1.6.2). Na aba Indicadores, cada painel tem um botão no canto de cima, à direita, que o põe a ocupar o
   gráfico todo. O mesmo botão, o Esc ou o voltar do telemóvel trazem os outros de volta, com as alturas que tinham. Nos
   indicadores, o duplo clique faz o mesmo. Junto com o botão de ecrã inteiro, o indicador fica com o ecrã todo.

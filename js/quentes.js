@@ -32,7 +32,12 @@ export const OPCOES = {
   candidatas: 120, // em quantas moedas se vê a última hora
   aoMesmoTempo: 6, // pedidos em simultâneo
   esperaHl: 2, // segundos entre pedidos à Hyperliquid, que deixa fazer poucos por minuto
-  max: 25, // linhas da lista
+  max: 30, // linhas da lista
+  // Raramente há 30 moedas a passar dos mínimos. A lista completa-se até ao máximo com as seguintes mais acima do normal, desde que
+  // estejam mesmo acima dele (mais de 1 vez) e tenham pelo menos este volume.
+  completar: true,
+  chaoBaixo: { futuros: 5e6, vista: 1e6, hyperliquid: 1e6 }, // nas últimas 24 horas
+  chaoBaixoHora: { futuros: 300e3, vista: 50e3, hyperliquid: 50e3 }, // na última hora
 };
 const porFonte = (x, fonte) => (typeof x === 'number' ? x : x?.[fonte] ?? Infinity);
 
@@ -54,12 +59,16 @@ export function normalHorario(velas, agora, { vizinhasMin = OPCOES.vizinhasMin }
   for (let dia = 1; dia <= 7; dia++) for (const d of [-1, 0, 1]) { const x = de.get(u.t - (24 * dia + d) * 3600); if (x > 0) v.push(x); }
   return { normal: v.length >= vizinhasMin ? mediana(v) : null, ultima: emDolares(u) };
 }
-// As que passam do mínimo e do chão, da mais fora do normal para a menos. modo: 'dia' (últimas 24 horas) ou 'hora' (última hora).
+// As moedas da lista, da mais fora do normal para a menos. modo: 'dia' (últimas 24 horas) ou 'hora' (última hora). Têm lugar primeiro
+// as que passam do mínimo e do chão; os lugares que sobrarem são das seguintes mais acima do normal (ver 'completar').
 // Cada linha é { moeda, fonte, px, var24, vol, normal, vezes, volHora, horaNormal, vezesHora }.
 export function ordenar(linhas, modo = 'dia', opcoes = {}) {
-  const { minimo, minimoHora, chao, chaoHora, max } = { ...OPCOES, ...opcoes }, hora = modo === 'hora', q = hora ? 'vezesHora' : 'vezes';
-  return linhas.filter((l) => (hora ? l.vezesHora >= minimoHora && l.volHora >= porFonte(chaoHora, l.fonte) : l.vezes >= minimo && l.vol >= porFonte(chao, l.fonte)))
-    .sort((a, b) => b[q] - a[q] || b.vol - a.vol).slice(0, max);
+  const o = { ...OPCOES, ...opcoes }, hora = modo === 'hora', q = hora ? 'vezesHora' : 'vezes', vol = hora ? 'volHora' : 'vol';
+  const porVezes = (a, b) => b[q] - a[q] || b.vol - a.vol, passa = (l, minimo, chao) => l[q] >= minimo && l[vol] >= porFonte(chao, l.fonte);
+  const certas = linhas.filter((l) => passa(l, hora ? o.minimoHora : o.minimo, hora ? o.chaoHora : o.chao)).sort(porVezes).slice(0, o.max);
+  if (!o.completar || certas.length >= o.max) return certas;
+  const ja = new Set(certas), resto = linhas.filter((l) => !ja.has(l) && l[q] > 1 && passa(l, 1, hora ? o.chaoBaixoHora : o.chaoBaixo)).sort(porVezes);
+  return [...certas, ...resto.slice(0, o.max - certas.length)].sort(porVezes);
 }
 
 // ---------- Recolha ----------

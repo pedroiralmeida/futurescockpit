@@ -14,10 +14,10 @@ const semZeros = (t) => (/^0,/.test(t) ? t.replace(/0+$/, '') : t);
 // raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. Devolve { mostrar(sim) }.
 export function ecraQuentes(raiz, { escolher, quentes = criarQuentes() }) {
   let modo = 'dia', visivel = false, marcado = false, ordem = '';
-  const { minimo, minimoHora, candidatas } = quentes.opcoes;
+  const { max, candidatas } = quentes.opcoes;
   const NOTAS = {
-    dia: `Moedas a negociar muito mais do que o normal delas: pelo menos ${num(minimo, 0)} vezes o volume de um dia normal (o dia do meio dos últimos 30). A última hora diz se ainda está a acontecer. Não é sinal de compra nem de venda.`,
-    hora: `Moedas com a última hora muito acima do normal: pelo menos ${num(minimoHora, 0)} vezes o que é habitual a esta hora do dia, nos últimos 7 dias. Só se vê nas ${candidatas} moedas com o dia mais acima do normal. Não é sinal de compra nem de venda.`,
+    dia: `As ${max} moedas a negociar mais acima do normal delas nas últimas 24 horas. O normal é o dia do meio dos últimos 30. A última hora diz se ainda está a acontecer. Repara no volume: as que têm pouco são mais difíceis de comprar e vender ao preço que se vê. Não é sinal de compra nem de venda.`,
+    hora: `As ${max} moedas com a última hora mais acima do habitual a esta hora do dia, nos últimos 7 dias. Só se vê nas ${candidatas} moedas com o dia mais acima do normal. Não é sinal de compra nem de venda.`,
   };
   const abas = el('div.abas', { role: 'radiogroup', 'aria-label': 'Que volume comparar com o normal' });
   for (const [m, nome] of MODOS) abas.append(el('button', { role: 'radio', dataset: { m }, onclick: () => { if (m === modo) return; modo = m; raiz.scrollTop = 0; desenhar(); } }, nome));

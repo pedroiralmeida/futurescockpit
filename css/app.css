@@ -172,6 +172,11 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
 .l-roda { pointer-events: auto; align-self: center; display: grid; place-items: center; width: 28px; height: 28px; margin: -8px -7px -8px -9px; border-radius: 8px; color: var(--texto-3); transition: background .15s, color .15s; }
 .l-roda svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .l-roda:hover { color: var(--texto); background: var(--campo); } .l-roda:active { color: var(--texto); background: var(--aceso); }
+/* Maximizar um painel: no canto de cima, à direita, encostado à escala. O sítio (left e top) é posto pelo js/grafico.js. */
+.maximizar { position: absolute; z-index: 4; transform: translateX(-100%); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--linha); background: var(--painel); color: var(--texto-2); transition: background .15s, color .15s; }
+.maximizar[hidden] { display: none; } .maximizar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.maximizar:hover { color: var(--texto); background: var(--campo); } .maximizar[aria-pressed=true] { color: var(--texto); background: var(--aceso); border-color: transparent; }
+.so-indicadores .legenda { padding-right: 110px; } /* para não passar por baixo do botão */
 #g-aviso { position: absolute; z-index: 3; inset: 46% 24px auto; text-align: center; color: var(--texto-2); }
 #grafico.a-escolher #tela { cursor: crosshair; }
 #grafico.com-faixa .de-preco { transform: translateY(var(--faixa, 0px)); } /* a legenda das velas fica por baixo da faixa */
@@ -511,5 +516,6 @@ dialog::backdrop { background: #000b; }
   .icone { height: 40px; } .fichas button:not(.simples) { min-height: 36px; } .aviso button { min-height: 40px; margin-block: -8px; }
   .estrela { width: 36px; } .m-linha { grid-template-columns: 36px minmax(0, 1fr); } .mira { width: 40px; margin-right: -12px; }
   #g-faixa .icone { width: 38px; height: 38px; } .l-roda { width: 40px; height: 40px; margin: -14px -12px -14px -14px; } .l-roda svg { width: 16px; height: 16px; }
+  .maximizar::after { content: ''; position: absolute; inset: -7px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -54,6 +54,9 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 
 ## O que mudou na versão 1.6
 
+- **Maximizar um painel** (1.6.2). Na aba Indicadores, cada painel tem um botão no canto de cima, à direita, que o põe a ocupar o
+  gráfico todo. O mesmo botão, o Esc ou o voltar do telemóvel trazem os outros de volta, com as alturas que tinham. Nos
+  indicadores, o duplo clique faz o mesmo. Junto com o botão de ecrã inteiro, o indicador fica com o ecrã todo.
 - **Fibonacci sempre numa wick** (1.6.1). As pontas da retração ficam na ponta da wick mais perto do rato, a desenhar e a arrastar.
   Conta a de qualquer vela à vista, e manda só a distância: antes, a app só aceitava topos e fundos de várias velas, dava vantagem
   aos maiores e, longe de todos, deixava o ponto num preço solto. Deixou de haver íman para desligar na Fibonacci; continua no

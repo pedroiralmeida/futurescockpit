@@ -1,6 +1,6 @@
 // Guarda a app no dispositivo, para abrir logo e funcionar mesmo sem rede (os preços, claro, precisam de rede).
 // Quando mudares algum ficheiro, sobe a VERSAO: é isso que leva a versão nova aos dispositivos.
-const VERSAO = 'futurescockpit-v1.6.1';
+const VERSAO = 'futurescockpit-v1.6.2';
 const FIXOS = 'futurescockpit-fixos-2'; // letra, ícones e a biblioteca do gráfico: quase nunca mudam. Se mudarem, sobe este número.
 
 // Todos os ficheiros da app têm de estar numa destas listas (testes/ficheiros.mjs confirma)

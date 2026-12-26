@@ -14,7 +14,7 @@ const DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' })
 const COMPLETA = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 // Open interest: com casas que cheguem para se ver mexer
 const grande = (x) => (Math.abs(x) >= 1e12 ? num(x / 1e12, 3) + ' biliões' : Math.abs(x) >= 1e9 ? num(x / 1e9, 3) + ' mil M' : Math.abs(x) >= 1e6 ? num(x / 1e6, 2) + ' M' : num(x, Math.abs(x) >= 1000 ? 0 : 1));
-const PAINEIS = ['preco', 'rsi', 'cvd', 'oi', 'liq'];
+const PAINEIS = ['preco', 'rsi', 'cvd', 'oi', 'liq'], NOMES_PAINEL = { preco: 'gráfico', rsi: 'RSI', cvd: 'CVD', oi: 'open interest', liq: 'liquidações' };
 // De que preço de cada vela se faz o RSI
 export const FONTES_RSI = { c: (v) => v.c, o: (v) => v.o, h: (v) => v.h, l: (v) => v.l, hl2: (v) => (v.h + v.l) / 2, hlc3: (v) => (v.h + v.l + v.c) / 3, ohlc4: (v) => (v.o + v.h + v.l + v.c) / 4 };
 // Dólares sem sinal e sem cêntimos, para as liquidações (os longs liquidados desenham-se para baixo, mas o valor é positivo)
@@ -24,8 +24,9 @@ const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digi
 
 export class Grafico {
   // ajustar(q): se vier, cada indicador ganha uma roda dentada na legenda, que chama isto com o nome do painel ('rsi', 'cvd', 'oi', 'liq')
-  constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {}, ajustar = null }) {
-    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
+  // aoMaximizar(): chamado quando um painel passa a ocupar o gráfico todo, ou deixa de o ocupar
+  constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {}, ajustar = null, aoMaximizar = () => {} }) {
+    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, aoMaximizar, maximo: null, alturas: null, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
     this.chart = createChart(tela, {
       autoSize: true,
       // O crédito que a licença da biblioteca pede está na aba Conta, em vez do símbolo em cima do gráfico
@@ -41,7 +42,11 @@ export class Grafico {
       kineticScroll: { touch: true, mouse: false },
     });
     this.legendas = Object.fromEntries(PAINEIS.map((q) => [q, el(`div.legenda.de-${q}`)]));
-    tela.append(...Object.values(this.legendas));
+    // No canto de cima, à direita, o botão que põe um painel a ocupar o gráfico todo. O duplo clique no painel faz o mesmo.
+    this.maximizadores = Object.fromEntries(PAINEIS.map((q) => { const b = el('button.maximizar', { type: 'button', hidden: true, onclick: () => this.maximizar(q) }); b.innerHTML = ICONES.painel; return [q, b]; }));
+    tela.append(...Object.values(this.legendas), ...Object.values(this.maximizadores));
+    this.chart.timeScale().subscribeSizeChange(() => this.arrumarBotoes()); // a escala dos preços alargou ou encolheu
+    this.chart.subscribeDblClick((p) => { const q = p.point && this.paineis[p.paneIndex ?? 0]; if (q && q !== 'preco') this.maximizar(q); }); // nas velas, os toques são para desenhar
     this.recalcular(); this.montar();
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r) return;
@@ -62,14 +67,25 @@ export class Grafico {
     const janela = this.velas.length ? this.chart.timeScale().getVisibleLogicalRange() : null;
     for (const s of Object.values(this.series)) this.chart.removeSeries(s);
     this.series = {}; this.linhasFeitas = []; this.margens = {};
-    const v = this.vista();
-    this.paineis = PAINEIS.filter((q) => v[q]);
+    const v = this.vista(), todos = PAINEIS.filter((q) => v[q]);
+    if (!v.maximiza || !todos.includes(this.maximo)) this.maximo = null;
+    this.paineis = this.maximo ? [this.maximo] : todos;
+    this.podeMaximizar = !!v.maximiza && todos.length > 1;
     this.paineis.forEach((q, i) => { this.series[q] = this[`serie_${q}`](i); });
     const panes = this.chart.panes(), n = this.paineis.length, peso = v.preco && n > 1 ? v.peso ?? 0.62 : 0;
     this.paineis.forEach((q, i) => panes[i].setStretchFactor(q === 'preco' ? peso || 1 : (1 - peso) / (n - (v.preco ? 1 : 0))));
+    // De volta de um painel maximizado: cada um com a altura que tinha, que pode ter sido acertada à mão
+    if (!this.maximo && this.alturas) { if (this.paineis.join() === Object.keys(this.alturas).join()) this.paineis.forEach((q, i) => panes[i].setStretchFactor(this.alturas[q])); this.alturas = null; }
     if (this.velas.length) { this.recalcular(); this.pintar(); if (janela) this.chart.timeScale().setVisibleLogicalRange(janela); }
     this.desenharLinhas(); this.marcarTrade(); this.desenhos?.ligar(this.series.preco); this.abrirOi(); this.abrirLiq();
     requestAnimationFrame(() => requestAnimationFrame(() => this.arrumarLegendas()));
+  }
+  // Põe um painel a ocupar o gráfico todo. Se já ocupar, ou sem painel, voltam todos.
+  maximizar(q = null) {
+    const novo = q && q !== this.maximo && this.podeMaximizar ? q : null;
+    if (novo === this.maximo) return;
+    if (!this.maximo) { const ps = this.chart.panes(); this.alturas = Object.fromEntries(this.paineis.map((x, i) => [x, ps[i].getStretchFactor()])); }
+    this.maximo = novo; this.aoMaximizar();
   }
   formatoPreco() { return { type: 'custom', minMove: 10 ** -this.casas, formatter: (p) => preco(p, this.casas) }; }
   serie_preco(i) {
@@ -396,14 +412,19 @@ export class Grafico {
   }
 
   // ---------- Legendas ----------
+  // Os botões de maximizar ficam encostados à escala dos preços, que muda de largura com os números
+  arrumarBotoes() { const x = `${this.chart.timeScale().width() - 6}px`; for (const b of Object.values(this.maximizadores)) if (b.style.left !== x) b.style.left = x; }
   arrumarLegendas() {
+    this.arrumarBotoes();
     const topo = this.tela.getBoundingClientRect().top, ps = this.chart.panes(), es = ps.map((p) => p.getHTMLElement()).filter(Boolean);
     for (const [q, legenda] of Object.entries(this.legendas)) {
       const e = this.paineis.includes(q) ? ps[this.paineis.indexOf(q)]?.getHTMLElement() : null;
-      legenda.hidden = !e;
+      const b = this.maximizadores[q], sim = this.maximo === q;
+      legenda.hidden = !e; b.hidden = !e || !this.podeMaximizar;
       if (!e) continue;
       const r = e.getBoundingClientRect(), y = `${Math.round(r.top - topo + 6)}px`;
-      if (legenda.style.top !== y) legenda.style.top = y;
+      if (legenda.style.top !== y) legenda.style.top = b.style.top = y;
+      if (b.getAttribute('aria-pressed') !== String(sim)) { b.setAttribute('aria-pressed', String(sim)); b.title = sim ? 'Voltar a ver todos' : 'Maximizar (duplo clique)'; b.setAttribute('aria-label', sim ? 'Voltar a ver todos os painéis' : `Maximizar: ${NOMES_PAINEL[q]}`); }
       // Nos indicadores, a linha fica sempre por baixo da legenda. Só se mexe na escala quando a margem muda: cada mexida repinta tudo.
       const margem = q !== 'preco' && r.height ? Math.round(Math.min(0.55, (Math.max(legenda.offsetHeight, 16) + 8) / r.height) * 200) / 200 : 0;
       if (margem && this.margens?.[q] !== margem) { (this.margens ||= {})[q] = margem; this.series[q]?.priceScale().applyOptions({ scaleMargins: { top: margem, bottom: 0.07 } }); }

@@ -20,7 +20,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.6.1';
+const VERSAO = '1.6.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -117,7 +117,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 // Fechar pelo ecrã o que se abriu recua no histórico, para não ficarem lá entradas a mais.
 const VISTAS = ['grafico', 'indicadores']; // ecrãs em que a moeda faz parte do que se vê
 let ordemSuspensa = false; // o bilhete está escondido só enquanto se escolhe um preço no gráfico
-const aberto = () => [corpo.classList.contains('conta-aberta') && 'conta', inteiro() && 'inteiro', (corpo.classList.contains('ordem-aberta') || ordemSuspensa) && 'ordem',
+const aberto = () => [corpo.classList.contains('conta-aberta') && 'conta', inteiro() && 'inteiro', grafico.maximo && 'maximo', (corpo.classList.contains('ordem-aberta') || ordemSuspensa) && 'ordem',
   corpo.classList.contains('trade-aberto') && !largo.matches && 'trade', grafico.aEscolher && 'escolher', (desenhos.modo || desenhos.escolhido) && 'desenho', troca.open && 'troca', $('#caixa').open && 'caixa'].filter(Boolean);
 const agora = () => { const e = ecra(); return { ecra: e, moeda: VISTAS.includes(e) ? local.moeda : '', aberto: aberto().join(' ') }; };
 const igual = (a, b) => !!a && !!b && a.ecra === b.ecra && a.moeda === b.moeda && a.aberto === b.aberto;
@@ -159,6 +159,7 @@ function repor(s) {
     if (grafico.aEscolher && fora('escolher')) grafico.aEscolher(null);
     if (corpo.classList.contains('trade-aberto') && fora('trade')) ecras.resultados.fecharTrade();
     if (corpo.classList.contains('ordem-aberta') && fora('ordem')) esconderOrdem();
+    if (grafico.maximo && fora('maximo')) grafico.maximizar();
     if (inteiro() && fora('inteiro')) ecraInteiro(false);
     if (corpo.classList.contains('conta-aberta') && fora('conta') && s.ecra !== 'conta') corpo.classList.remove('conta-aberta');
     if (s.ecra !== ecra()) ir(s.ecra);
@@ -180,7 +181,7 @@ for (const b of $$('.modo')) b.onclick = () => ir('conta');
 $('#escolher-moeda').onclick = trocarMoeda;
 document.addEventListener('pointerdown', (e) => { if (e.target === corpo && corpo.classList.contains('ordem-aberta')) esconderOrdem(); });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (inteiro() && !document.fullscreenElement && !desenhos.modo) ecraInteiro(false); fecharConta(); }
+  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (desenhos.modo) { /* o Esc é para largar o desenho */ } else if (grafico.maximo) grafico.maximizar(); else if (inteiro() && !document.fullscreenElement) ecraInteiro(false); fecharConta(); }
   if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !troca.open && ecra() !== 'resultados') { e.preventDefault(); trocarMoeda(); }
 });
 
@@ -215,7 +216,7 @@ function modo() {
 // ---------- Gráfico ----------
 let rascunho = [], linhasPostas = '', avisoRede = '';
 // O que se vê no gráfico: na aba Gráfico, só as velas; na aba Indicadores, só o escolhido
-const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, peso: $('#tela').clientHeight < 320 ? 0.3 : 0.5 } : { preco: true }); // num ecrã baixo, as velas cedem altura aos indicadores
+const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, maximiza: true, peso: $('#tela').clientHeight < 320 ? 0.3 : 0.5 } : { preco: true }); // num ecrã baixo, as velas cedem altura aos indicadores
 const AVISOS = { erro: 'Não consegui carregar as velas. Vou tentar outra vez daqui a pouco.', 'sem grafico': 'Não há dados desta moeda nas fontes que a app usa.' };
 function avisoGrafico() {
   const a = $('#g-aviso'), v = vista();
@@ -228,10 +229,12 @@ const grafico = new Grafico($('#tela'), {
   aoEstado: (e) => { estadoGrafico = e; avisoGrafico(); topo(); },
   aoAfastar: (x) => { $('#g-agora').hidden = !x; },
   ajustar: (q) => ajustarIndicador(q),
+  aoMaximizar: () => { montarGrafico(); guardarVolta(); },
 });
 $('#g-agora').onclick = () => grafico.aoPresente();
 const pegas = new Pegas(grafico); // etiquetas para arrastar o stop e o alvo das posições abertas
-function montarGrafico() { corpo.classList.toggle('sem-velas', !vista().preco); grafico.montar(); linhas(); avisoGrafico(); }
+// Com um indicador maximizado também não há velas à vista: as ferramentas de desenhar escondem-se
+function montarGrafico() { grafico.montar(); corpo.classList.toggle('sem-velas', !grafico.paineis.includes('preco')); linhas(); avisoGrafico(); }
 
 // Faixa por cima do gráfico: diz o que se está a fazer e traz os botões para isso. Sem texto, esconde-se.
 function faixa(texto, botoes = [], classe = '') {
@@ -275,7 +278,7 @@ setInterval(pintarFunding, 1000);
 // Botões da aba Indicadores: cada um liga ou desliga um painel. Um indicador novo só precisa de uma linha aqui.
 const VER = [['rsi', 'RSI', 'RSI: força do movimento, de 0 a 100'], ['cvd', 'CVD', 'CVD: comprado a mercado menos vendido a mercado, somado'], ['oi', 'OI', 'Open interest: contratos abertos'], ['liq', 'Liq', 'Liquidações: posições que as bolsas fecharam à força'], ['preco', 'Gráfico', 'As velas']];
 for (const [q, nome, title] of VER) {
-  $('#g-ver').append(el('button.ver', { dataset: { q }, title, onclick: () => { mudarPrefs({ aba: { ...estado.prefs.aba, [q]: !estado.prefs.aba[q] } }); montarGrafico(); } }, nome));
+  $('#g-ver').append(el('button.ver', { dataset: { q }, title, onclick: () => { mudarPrefs({ aba: { ...estado.prefs.aba, [q]: !estado.prefs.aba[q] } }); if (grafico.maximo) grafico.maximizar(); else montarGrafico(); } }, nome));
 }
 function botoesVer() { for (const b of $$('#g-ver button')) b.setAttribute('aria-pressed', String(!!estado.prefs.aba[b.dataset.q])); }
 botoesVer();

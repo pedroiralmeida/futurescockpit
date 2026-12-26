@@ -109,4 +109,10 @@ const b = { sim: { posicoes: { x: { id: 'x', upd: 9, v: 'b' }, z: { id: 'z', upd
 const ab = L.juntar(a, b), ba = L.juntar(b, a);
 certo('junta sem perder nada e ganha o mais recente', ab.sim.posicoes.x.v === 'b' && ab.sim.posicoes.y && ab.sim.posicoes.z && ab.prefs.rsi === 14);
 certo('a ordem não interessa', JSON.stringify(Object.entries(ab.sim.posicoes).sort()) === JSON.stringify(Object.entries(ba.sim.posicoes).sort()));
+const da = L.juntar({ desenhos: { f: { id: 'f', moeda: 'BTC', tipo: 'fib', upd: 5 }, g: { id: 'g', moeda: 'BTC', upd: 2 } } }, { desenhos: { f: { id: 'f', apagado: true, upd: 9 }, h: { id: 'h', moeda: 'ETH', upd: 1 } } });
+certo('desenhos: junta os dos dois lados e o que se apagou não volta', da.desenhos.f.apagado && da.desenhos.g.upd === 2 && da.desenhos.h.moeda === 'ETH');
+L.guardarDesenho({ id: 'q', moeda: 'SOL', tipo: 'vwap', a: { t: 1, p: 2 } }); certo('desenhos: guardam-se por moeda', L.desenhosDe('SOL').length === 1 && L.desenhosDe('BTC').length === 0);
+L.apagarDesenho('q'); certo('desenhos: apagar esconde', L.desenhosDe('SOL').length === 0 && L.estado.desenhos.q.apagado);
+const velho = L.completar({ prefs: { rsi: 21, mostrar: { cvd: true }, aba: { rsi: true, cvd: false, preco: true } } }).prefs;
+certo('preferências de uma versão antiga: mantém as escolhas e ganha as novas', velho.rsi === 21 && velho.aba.cvd === false && velho.aba.preco && velho.aba.oi === true && velho.fib.niveis.length === 15 && velho.oi.so === 'todas');
 fim();

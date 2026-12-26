@@ -77,7 +77,7 @@
    "sizes": "786x1704",
    "type": "image/png",
    "form_factor": "narrow",
-   "label": "Gráfico com CVD e RSI"
+   "label": "Gráfico com Fibonacci e VWAP ancorado"
   },
   {
    "src": "imagens/telemovel-2.png",
@@ -91,7 +91,7 @@
    "sizes": "786x1704",
    "type": "image/png",
    "form_factor": "narrow",
-   "label": "Só os indicadores"
+   "label": "CVD, RSI e open interest"
   },
   {
    "src": "imagens/pc-1.png",

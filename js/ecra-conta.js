@@ -19,7 +19,7 @@ const CHAVES = {
     como: 'Em app.hyperliquid.xyz/API gera uma API wallet e aprova-a. Essa chave só negoceia: não consegue levantar dinheiro. Nunca ponhas aqui a chave da tua carteira.' },
 };
 
-export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
+export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradingView }) {
   const corpo = el('div');
   raiz.append(el('div.c-cab.so-largo', {}, el('h2', {}, 'Conta e ligações'), el('button.simples', { onclick: fecharPainel }, 'Fechar')), corpo);
 
@@ -135,9 +135,15 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
   function blocoSync() {
     const s = local.sync, forja = !sync.ligado() && sync.ligacaoDaForja();
     return el('section.c-bloco', {}, el('h3', {}, 'Telemóvel e PC iguais'),
-      el('p.s', {}, 'Guarda as posições simuladas, as favoritas e as preferências num ficheiro de um repositório privado teu, como na Forja. As ligações às corretoras não vão para lá.'),
+      el('p.s', {}, 'Guarda as posições simuladas, as favoritas, as preferências e o que desenhas nos gráficos num ficheiro de um repositório privado teu, como na Forja. As ligações às corretoras não vão para lá.'),
       sync.ligado() ? el('div.c-linha', {}, el('span', {}, s.repo, el('br'), el(`small${s.erro ? '.ambar' : ''}`, {}, s.erro || (s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'A sincronizar…'))), el('button.mini', { onclick: () => sync.desligarSync() }, 'Desligar'))
         : el('div.fichas', {}, forja && el('button.simples', { onclick: async () => { try { await sync.ligarSync(forja.repo, forja.token); aviso('Sincronização ligada.', 'bom'); } catch (e) { aviso(e.message, 'erro'); } } }, 'Usar a ligação da Forja'), el('button.simples', { onclick: ligarSync }, 'Ligar com um token')));
+  }
+
+  // Abre a mesma moeda e o mesmo tempo no TradingView
+  function blocoTradingView() {
+    const t = tradingView();
+    return t && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'TradingView'), el('a.simples', { href: t.url, target: '_blank', rel: 'noopener' }, `Abrir ${t.nome}`)), el('p.s', {}, 'Abre no teu TradingView a moeda e o tempo que tens no gráfico.'));
   }
 
   function blocoFim() {
@@ -155,7 +161,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
     const a = document.activeElement;
     if (a && corpo.contains(a) && a.matches('input[type=text]')) { pendente = true; return; }
     pendente = false;
-    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoFim()].filter(Boolean));
+    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoTradingView(), blocoFim()].filter(Boolean));
   }
   corpo.addEventListener('focusout', adiar(() => { if (pendente) desenhar(); }, 120));
   mudou.ouvir(desenhar); srv.servidor.mudou.ouvir(desenhar); sync.mudouSync.ouvir(desenhar); mudouInstalar.ouvir(desenhar);

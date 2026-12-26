@@ -1,20 +1,24 @@
 // O que fica guardado. `estado` é o que faz sentido ter igual no telemóvel e no PC (posições simuladas, favoritas,
-// preferências) e pode sincronizar-se. `local` é só deste dispositivo: moeda aberta, ligação ao servidor e afins.
+// preferências, o que se desenhou nos gráficos) e pode sincronizar-se. `local` é só deste dispositivo: moeda aberta, ligação ao
+// servidor e afins.
 import { emissor, adiar } from './util.js';
+import { NIVEIS } from './calculos.js';
 
 const CHAVE = 'futurescockpit.estado.v1', CHAVE_LOCAL = 'futurescockpit.local.v1';
 
 export const PREFS = {
   rsi: 14, sobrecompra: 70, sobrevenda: 30,
   cvd: 'nunca', // quando volta a zero: 'nunca' ou 'dia'
-  mostrar: { cvd: true, rsi: true }, // por baixo das velas, onde se negoceia
-  aba: { rsi: true, cvd: true, preco: false }, // na aba Indicadores
+  oi: { so: 'todas', em: 'moeda' }, // so: 'todas' (Binance, Bybit e Gate) ou 'binance'; em: 'moeda' ou 'dolar'
+  aba: { rsi: true, cvd: true, oi: true, preco: false }, // o que se vê na aba Indicadores
+  iman: true, // o que se desenha acerta à ponta da wick mais próxima
+  fib: { niveis: NIVEIS, direita: true }, vwap: { bandas: 1 }, perfil: { linhas: 24, zona: 70 },
   ativas: ['kraken', 'bitstamp', 'hyperliquid'], // no máximo três
   folga: 0.0002, // paga até 0,02% a mais para ficar numa corretora regulada
   alav: 3, risco: 1, // alavancagem e risco por negócio (% do saldo) com que o bilhete abre
   favoritas: ['BTC', 'ETH', 'SOL'],
 };
-const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {} } });
+const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desenhos: {}, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {} } });
 
 export let estado = vazio();
 export let local = {
@@ -30,7 +34,8 @@ export function completar(e) {
   if (!obj(e)) return b;
   return {
     v: 1,
-    prefs: { ...b.prefs, ...(e.prefs || {}), mostrar: { ...b.prefs.mostrar, ...(e.prefs?.mostrar || {}) }, aba: { ...b.prefs.aba, ...(e.prefs?.aba || {}) } },
+    prefs: { ...b.prefs, ...(e.prefs || {}), ...Object.fromEntries(['oi', 'aba', 'fib', 'vwap', 'perfil'].map((k) => [k, { ...b.prefs[k], ...(e.prefs?.[k] || {}) }])) },
+    desenhos: { ...(e.desenhos || {}) },
     sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) } },
   };
 }
@@ -58,6 +63,11 @@ export function mudarSaldos(s) {
   estado.sim.saldos = { ...estado.sim.saldos, ...s, upd: Date.now() };
   gravar();
 }
+// O que se desenhou num gráfico. Apagar deixa só uma marca, para a sincronização não o trazer de volta de outro dispositivo.
+export const desenhosDe = (moeda) => Object.values(estado.desenhos).filter((d) => d.moeda === moeda && !d.apagado);
+export function guardarDesenho(d) { estado.desenhos[d.id] = { ...d, upd: Date.now() }; gravar('desenho'); }
+export function apagarDesenho(id) { estado.desenhos[id] = { id, apagado: true, upd: Date.now() }; gravar('desenho'); }
+
 export function recomecarSimulacao(saldos) {
   // Não se apagam registos: marcam-se como anulados, para a sincronização não os trazer de volta de outro dispositivo
   const t = Date.now();
@@ -78,7 +88,7 @@ export function juntar(a, b) {
     return out;
   };
   return {
-    v: 1, prefs: maisNovo(a.prefs, b.prefs),
+    v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos),
     sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes), ordens: mapa(a.sim.ordens, b.sim.ordens) },
   };
 }

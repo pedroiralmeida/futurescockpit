@@ -39,11 +39,16 @@
   <section id="grafico" aria-label="Gráfico">
     <div id="tela"><button id="g-agora" aria-label="Voltar ao presente" title="Voltar ao presente" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5l5 5-5 5M10 5l5 5-5 5"/></svg></button></div>
     <div id="g-ferramentas">
+      <div id="g-onde"><button id="g-moeda" class="mini" title="Escolher moeda"></button><select id="g-tempo" aria-label="Tempo de cada vela"></select></div>
+      <div id="g-funding" role="group" aria-label="Funding"></div>
       <div id="g-ver" role="group" aria-label="O que mostrar"></div>
-      <button id="g-indicadores" class="mini">Ajustar</button>
-      <a id="g-tradingview" class="mini" target="_blank" rel="noopener">Abrir no TradingView</a>
+      <div id="g-desenhar" role="group" aria-label="Desenhar no gráfico"></div>
+      <div id="g-fim">
+        <button id="g-indicadores" class="mini" title="Ajustar os indicadores" aria-label="Ajustar os indicadores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.700"/><circle cx="9" cy="17" r="2.700"/></svg><span>Ajustar</span></button>
+        <button id="g-cheio" class="mini" title="Ecrã inteiro" aria-label="Ecrã inteiro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="abre" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="fecha" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+      </div>
     </div>
-    <div id="g-escolha" hidden><span></span><button class="mini">Cancelar</button></div>
+    <div id="g-faixa" hidden></div>
     <div id="g-aviso" hidden></div>
     <div id="g-abrir"><button class="cta long" data-lado="long">Long</button><button class="cta short" data-lado="short">Short</button></div>
   </section>

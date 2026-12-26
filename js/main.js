@@ -8,6 +8,9 @@ import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import { iniciarSync } from './sincronizar.js';
 import { Grafico } from './grafico.js';
+import { Desenhos } from './desenhos.js';
+import { ecraDesenhos } from './ecra-desenhos.js';
+import { seguirFunding, contagem } from './funding.js';
 import { criarCaixa } from './caixa.js';
 import { ecraMoedas } from './ecra-moedas.js';
 import { ecraOrdem } from './ecra-ordem.js';
@@ -16,7 +19,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.2';
+const VERSAO = '1.3';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -43,14 +46,17 @@ function ir(novo) {
 function mudouEcra(antes) {
   const e = ecra();
   for (const b of $$('#barra button, #abas button')) { if (b.dataset.ir === e) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  corpo.classList.toggle('so-indicadores', e === 'indicadores');
+  corpo.classList.toggle('so-indicadores', e === 'indicadores'); corpo.classList.toggle('sem-velas', !vista().preco);
   // O gráfico é o mesmo nas duas abas: muda o que mostra
-  if ((antes === 'indicadores') !== (e === 'indicadores')) { grafico.montar(); linhas(); avisoGrafico(); }
+  if ((antes === 'indicadores') !== (e === 'indicadores')) montarGrafico();
+  if (antes !== e) desenhos.largar();
+  vigiarFunding();
   if (e === 'resultados') ecras.resultados.mostrar();
   if (e === 'posicoes') ecras.posicoes.desenhar();
+  if (e === 'grafico' && antes !== e && largo.matches) ecras.moedas.desenhar(); // estava escondida
   ordem.mostrar(ordemVisivel());
 }
-const ordemVisivel = () => (largo.matches ? ecra() === 'grafico' : corpo.classList.contains('ordem-aberta'));
+const ordemVisivel = () => (largo.matches ? ecra() === 'grafico' && !inteiro() : corpo.classList.contains('ordem-aberta'));
 
 function abrirOrdem(lado) {
   if (lado) ordem.lado(lado);
@@ -64,7 +70,7 @@ function esconderOrdem() {
 
 // Trocar de moeda sem sair da aba onde se está: a lista abre-se por cima
 function trocarMoeda() {
-  if (largo.matches && ecra() === 'grafico') return ecras.moedas.focar(); // já está à vista, à esquerda
+  if (largo.matches && ecra() === 'grafico' && !inteiro()) return ecras.moedas.focar(); // já está à vista, à esquerda
   troca.showModal(); ecras.troca.limpar(); ecras.troca.desenhar(); guardarVolta();
   if (largo.matches) ecras.troca.focar();
 }
@@ -72,9 +78,24 @@ $('button', troca).onclick = () => troca.close();
 troca.addEventListener('pointerdown', (e) => { if (e.target === troca) troca.close(); });
 troca.addEventListener('close', () => guardarVolta());
 
+// Gráfico em ecrã inteiro. Onde o browser não o permite (iPhone), a app esconde pelo menos o que é dela.
+const inteiro = () => corpo.classList.contains('inteiro');
+function ecraInteiro(sim) {
+  if (sim === inteiro()) return;
+  corpo.classList.toggle('inteiro', sim);
+  if (sim) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => { /* fica só o da app */ });
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  const b = $('#g-cheio'), nome = sim ? 'Sair do ecrã inteiro' : 'Ecrã inteiro';
+  b.title = nome; b.setAttribute('aria-label', nome); b.setAttribute('aria-pressed', String(sim));
+  ordem.mostrar(ordemVisivel()); guardarVolta();
+}
+$('#g-cheio').onclick = () => ecraInteiro(!inteiro());
+$('#g-moeda').onclick = () => trocarMoeda();
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) ecraInteiro(false); });
+
 // O botão de voltar do telemóvel fecha o que estiver aberto, ou volta ao gráfico, em vez de sair da app. Para isso há sempre
 // uma entrada a mais no histórico enquanto houver alguma coisa para fechar.
-const haParaFechar = () => troca.open || $('#caixa').open || corpo.classList.contains('ordem-aberta') || (!largo.matches && (corpo.classList.contains('trade-aberto') || ecra() !== 'grafico'));
+const haParaFechar = () => troca.open || $('#caixa').open || inteiro() || !!desenhos.modo || corpo.classList.contains('ordem-aberta') || (!largo.matches && (corpo.classList.contains('trade-aberto') || ecra() !== 'grafico'));
 let recuos = 0;
 function guardarVolta() {
   const ha = haParaFechar();
@@ -83,7 +104,7 @@ function guardarVolta() {
 }
 addEventListener('popstate', () => {
   if (recuos) { recuos--; return; }
-  if (troca.open) troca.close(); else if ($('#caixa').open) caixa.fechar(); else if (corpo.classList.contains('ordem-aberta')) esconderOrdem();
+  if (troca.open) troca.close(); else if ($('#caixa').open) caixa.fechar(); else if (desenhos.modo) desenhos.largar(); else if (inteiro()) ecraInteiro(false); else if (corpo.classList.contains('ordem-aberta')) esconderOrdem();
   else if (corpo.classList.contains('trade-aberto') && !largo.matches) ecras.resultados.fecharTrade(); else ir('grafico');
   guardarVolta();
 });
@@ -93,17 +114,18 @@ $('#t-modo').onclick = () => ir('conta');
 $('#escolher-moeda').onclick = trocarMoeda;
 document.addEventListener('pointerdown', (e) => { if (e.target === corpo && corpo.classList.contains('ordem-aberta')) esconderOrdem(); });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) corpo.classList.remove('conta-aberta');
+  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (inteiro() && !document.fullscreenElement && !desenhos.modo) ecraInteiro(false); corpo.classList.remove('conta-aberta'); }
   if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !troca.open && ecra() !== 'resultados') { e.preventDefault(); trocarMoeda(); }
 });
 
 // ---------- Topo ----------
 let precoAtual = NaN, estadoGrafico = '';
 const tPreco = $('#t-preco'), tVar = $('#t-var');
-for (const t of TEMPOS) $('#tempos').append(el('button', { role: 'radio', dataset: { tf: t.id }, onclick: () => mudarTempo(t.id) }, t.nome));
+for (const t of TEMPOS) { $('#tempos').append(el('button', { role: 'radio', dataset: { tf: t.id }, onclick: () => mudarTempo(t.id) }, t.nome)); $('#g-tempo').append(el('option', { value: t.id }, t.nome)); }
+$('#g-tempo').onchange = (e) => mudarTempo(e.target.value);
 
 function topo() {
-  $('#t-moeda').textContent = local.moeda;
+  $('#t-moeda').textContent = $('#g-moeda').textContent = local.moeda; $('#g-tempo').value = local.tf;
   const m = moedas.get(local.moeda), px = Number.isFinite(precoAtual) ? precoAtual : m?.px;
   tPreco.textContent = preco(px, grafico?.velas.length ? grafico.casas : undefined);
   tPreco.className = estadoGrafico === 'ligado' || !estadoGrafico ? '' : 'ambar';
@@ -124,12 +146,12 @@ function modo() {
 
 // ---------- Gráfico ----------
 let rascunho = [], linhasPostas = '', avisoRede = '';
-// O que se vê no gráfico: onde se negoceia, as velas e o que estiver ligado por baixo; na aba Indicadores, só o escolhido
-const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, peso: 0.5 } : { preco: true, ...estado.prefs.mostrar });
+// O que se vê no gráfico: na aba Gráfico, só as velas; na aba Indicadores, só o escolhido
+const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, peso: 0.5 } : { preco: true });
 const AVISOS = { erro: 'Não consegui carregar as velas. Vou tentar outra vez daqui a pouco.', 'sem grafico': 'Não há dados desta moeda nas fontes que a app usa.' };
 function avisoGrafico() {
   const a = $('#g-aviso'), v = vista();
-  a.textContent = avisoRede || AVISOS[estadoGrafico] || (v.preco || v.rsi || v.cvd ? '' : 'Escolhe em cima o que queres ver.');
+  a.textContent = avisoRede || AVISOS[estadoGrafico] || (v.preco || v.rsi || v.cvd || v.oi ? '' : 'Escolhe em cima o que queres ver.');
   a.hidden = !a.textContent;
 }
 const grafico = new Grafico($('#tela'), {
@@ -139,11 +161,51 @@ const grafico = new Grafico($('#tela'), {
   aoAfastar: (x) => { $('#g-agora').hidden = !x; },
 });
 $('#g-agora').onclick = () => grafico.aoPresente();
+function montarGrafico() { corpo.classList.toggle('sem-velas', !vista().preco); grafico.montar(); linhas(); avisoGrafico(); }
+
+// Faixa por cima do gráfico: diz o que se está a fazer e traz os botões para isso. Sem texto, esconde-se.
+function faixa(texto, botoes = [], classe = '') {
+  const f = $('#g-faixa');
+  f.hidden = !texto; f.className = classe;
+  // Quando as ferramentas têm uma linha só para elas (telemóvel), a faixa fica por cima dessa linha e não das velas
+  const barra = $('#g-ferramentas'), linha = $('#g-desenhar').offsetTop;
+  f.style.top = `${linha > 30 ? linha - 2 : barra.offsetHeight + 4}px`;
+  f.replaceChildren(...(texto ? [el('span', {}, texto), el('div', {}, ...botoes)] : []));
+  $('#grafico').classList.toggle('a-escolher', classe === 'a-fazer');
+}
+const desenhos = new Desenhos(grafico, { prefs: () => estado.prefs, mudou: () => ferramentas.desenhar() });
+const ferramentas = ecraDesenhos($('#g-desenhar'), { desenhos, caixa, faixa, mudou: () => guardarVolta() });
+
+// ---------- Funding ----------
+// Em cima do gráfico, como nas corretoras: a taxa e o tempo que falta para o próximo pagamento
+let funding = { binance: null, mexc: null }, fundingDe = '', pararFunding = null;
+const celulas = [['binance', 'Binance'], ['mexc', 'MEXC']].map(([bolsa, nome]) => {
+  const taxa = el('b'), falta = el('span');
+  $('#g-funding').append(el('div', { title: 'Quando é positivo, quem está long paga esta taxa a quem está short. Quando é negativo, é ao contrário. Ao lado, quanto falta para o próximo pagamento.' }, el('small', {}, `Funding ${nome}`), taxa, falta));
+  return { bolsa, taxa, falta };
+});
+function pintarFunding() {
+  if (ecra() !== 'grafico') return;
+  for (const { bolsa, taxa, falta } of celulas) {
+    const d = funding[bolsa], t = d ? pct(d.taxa, 4) : d === false ? 'não tem' : '–', f = d?.proximo ? contagem(d.proximo - Date.now()) : '';
+    if (taxa.textContent !== t) taxa.textContent = t;
+    if (falta.textContent !== f) falta.textContent = f;
+  }
+}
+function vigiarFunding() {
+  const quer = ecra() === 'grafico' && !document.hidden && ultimaLista ? local.moeda : '';
+  if (quer === fundingDe) return;
+  pararFunding?.(); pararFunding = null; fundingDe = quer;
+  if (!quer) return;
+  if (funding.moeda !== quer) { funding = { moeda: quer, binance: null, mexc: null }; pintarFunding(); }
+  pararFunding = seguirFunding(quer, (d) => { funding = { moeda: quer, binance: d.binance ?? funding.binance, mexc: d.mexc ?? funding.mexc }; pintarFunding(); });
+}
+setInterval(pintarFunding, 1000);
 
 // Botões da aba Indicadores: cada um liga ou desliga um painel. Um indicador novo só precisa de uma linha aqui.
-const VER = [['cvd', 'CVD', '--ceu'], ['rsi', 'RSI', '--terra'], ['preco', 'Gráfico', '--texto-2']];
-for (const [q, nome, cor] of VER) {
-  $('#g-ver').append(el('button.ver', { dataset: { q }, style: `--cor: var(${cor})`, onclick: () => { mudarPrefs({ aba: { ...estado.prefs.aba, [q]: !estado.prefs.aba[q] } }); grafico.montar(); linhas(); avisoGrafico(); } }, nome));
+const VER = [['cvd', 'CVD', '--ceu', 'CVD: comprado a mercado menos vendido a mercado, somado'], ['rsi', 'RSI', '--terra', 'RSI: força do movimento, de 0 a 100'], ['oi', 'OI', '--noite', 'Open interest: contratos abertos'], ['preco', 'Gráfico', '--texto-2', 'As velas']];
+for (const [q, nome, cor, title] of VER) {
+  $('#g-ver').append(el('button.ver', { dataset: { q }, title, style: `--cor: var(${cor})`, onclick: () => { mudarPrefs({ aba: { ...estado.prefs.aba, [q]: !estado.prefs.aba[q] } }); montarGrafico(); } }, nome));
 }
 function botoesVer() { for (const b of $$('#g-ver button')) b.setAttribute('aria-pressed', String(!!estado.prefs.aba[b.dataset.q])); }
 botoesVer();
@@ -168,10 +230,10 @@ const noGrafico = {
     const tinha = corpo.classList.contains('ordem-aberta');
     corpo.classList.remove('ordem-aberta');
     if (ecra() !== 'grafico') ir('grafico');
-    const g = $('#g-escolha'); g.hidden = false; $('span', g).textContent = texto;
-    $('#grafico').classList.add('a-escolher');
-    const p = await new Promise((ok) => { $('button', g).onclick = () => grafico.aEscolher?.(null); grafico.escolherPreco().then(ok); });
-    g.hidden = true; $('#grafico').classList.remove('a-escolher');
+    desenhos.largar(); ecraInteiro(false);
+    faixa(texto, [el('button.mini', { onclick: () => grafico.aEscolher?.(null) }, 'Cancelar')], 'a-fazer');
+    const p = await grafico.escolherPreco();
+    faixa(null);
     if (tinha) corpo.classList.add('ordem-aberta');
     return p;
   },
@@ -182,29 +244,29 @@ function indicadores() {
     return { k, el: el('label.campo', {}, el('span.rotulo', {}, rotulo), el('div.entrada', {}, i)), ler: () => { const x = Math.round(lerNumero(i.value)); return Number.isFinite(x) ? limitar(x, min, max) : p[k]; } };
   };
   const cs = [campo('Período do RSI', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
-  // Na aba Indicadores o que se vê escolhe-se nos botões; aqui só se afinam as contas
-  const soAjustes = ecra() === 'indicadores', ver = {};
-  const caixinha = (k, t) => { if (soAjustes) return el('h3', {}, t); ver[k] = el('input', { type: 'checkbox', checked: p.mostrar[k] }); return el('label.escolha', {}, ver[k], `Mostrar o ${t}`); };
-  let quando = p.cvd;
-  const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'Quando o CVD volta a zero' });
-  const marcar = () => { for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.q === quando)); };
-  for (const [q, t] of [['nunca', 'Nunca'], ['dia', 'Todos os dias']]) seg.append(el('button', { type: 'button', role: 'radio', dataset: { q }, onclick: () => { quando = q; marcar(); } }, t));
-  marcar();
+  const escolha = (nome, opcoes, atual) => {
+    const s = el('div.seg', { role: 'radiogroup', 'aria-label': nome }), marcar = () => { for (const b of s.children) b.setAttribute('aria-checked', String(b.dataset.q === s.valor)); };
+    s.valor = atual;
+    for (const [q, t] of opcoes) s.append(el('button', { type: 'button', role: 'radio', dataset: { q }, onclick: () => { s.valor = q; marcar(); } }, t));
+    marcar(); return s;
+  };
+  const zero = escolha('Quando o CVD volta a zero', [['nunca', 'Nunca'], ['dia', 'Todos os dias']], p.cvd);
+  const so = escolha('Bolsas do open interest', [['todas', 'Binance, Bybit e Gate'], ['binance', 'Só a Binance']], p.oi.so), em = escolha('Unidade do open interest', [['moeda', 'Moedas'], ['dolar', 'Dólares']], p.oi.em);
   caixa.abrir('Ajustar indicadores', [
-    el('div.campo', {}, caixinha('rsi', 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el))),
-    el('div.campo', {}, caixinha('cvd', 'CVD'), el('span.rotulo', {}, 'Volta a zero'), seg, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.')),
-  ], [['Cancelar'], ['Guardar', () => { mudarPrefs({ ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), cvd: quando, ...(soAjustes ? {} : { mostrar: { rsi: ver.rsi.checked, cvd: ver.cvd.checked } }) }); grafico.montar(); linhas(); }]]);
+    el('div.campo', {}, el('h3', {}, 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el))),
+    el('div.campo', {}, el('h3', {}, 'CVD'), el('span.rotulo', {}, 'Volta a zero'), zero, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.')),
+    el('div.campo', {}, el('h3', {}, 'Open interest (OI)'), el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.')),
+  ], [['Cancelar'], ['Guardar', () => { mudarPrefs({ ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), cvd: zero.valor, oi: { so: so.valor, em: em.valor } }); montarGrafico(); }]]);
 }
 $('#g-indicadores').onclick = indicadores;
 
 // Abre a mesma moeda e o mesmo tempo no teu TradingView
 const TV = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '12h': '720', '1d': 'D', '1w': 'W' };
 function ligacaoTradingView() {
-  const f = fonteDe(local.moeda), a = $('#g-tradingview');
-  a.hidden = !f;
-  if (!f) return;
+  const f = fonteDe(local.moeda);
+  if (!f) return null;
   const s = f.fonte === 'futuros' ? `BINANCE:${f.s}.P` : f.fonte === 'vista' ? `BINANCE:${f.s}` : `HYPERLIQUID:${f.s.toUpperCase()}USDC.P`;
-  a.href = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(s)}&interval=${TV[local.tf]}`;
+  return { nome: `${local.moeda} em ${tempo(local.tf).nome}`, url: `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(s)}&interval=${TV[local.tf]}` };
 }
 
 // ---------- Moeda e tempo ----------
@@ -213,10 +275,10 @@ async function mudarMoeda(m) {
   topo(); ecras.moedas.desenhar(); linhas();
   await garantirMoeda(m);
   if (m !== local.moeda) return;
-  ordem.mudarMoeda(m); ligacaoTradingView();
+  ordem.mudarMoeda(m); vigiarFunding();
   grafico.abrir(m, local.tf);
 }
-function mudarTempo(tf) { local.tf = tf; gravarLocal(); topo(); ligacaoTradingView(); grafico.abrir(local.moeda, tf); }
+function mudarTempo(tf) { local.tf = tf; gravarLocal(); topo(); grafico.abrir(local.moeda, tf); }
 
 // ---------- Ecrãs ----------
 const ecras = {};
@@ -235,7 +297,7 @@ ecras.moedas = ecraMoedas($('#moedas'), { escolher: (m) => mudarMoeda(m) });
 ecras.troca = ecraMoedas($('#troca-lista'), { escolher: (m) => { troca.close(); if (!['grafico', 'indicadores'].includes(ecra())) ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.resultados = ecraResultados($('#resultados'), { prefs: () => estado.prefs, mudou: guardarVolta });
-ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, fecharPainel: () => corpo.classList.remove('conta-aberta'), mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
+ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, fecharPainel: () => corpo.classList.remove('conta-aberta'), mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
 for (const b of $$('#g-abrir .cta')) b.onclick = () => abrirOrdem(b.dataset.lado);
 
 // As contas do bilhete são refeitas no máximo quatro vezes por segundo
@@ -266,7 +328,7 @@ function vigiar() {
 let aNumerar = false;
 function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); modo(); }); }
 function tudo() { modo(); linhas(); vigiar(); }
-mudou.ouvir((origem) => { tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') { grafico.montar(); linhas(); avisoGrafico(); } });
+mudou.ouvir((origem) => { if (origem === 'desenho') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
 srv.servidor.mudou.ouvir(tudo);
 
 // O que aconteceu às posições simuladas enquanto a app esteve fechada
@@ -296,7 +358,7 @@ function mudouLargura() {
   mudouEcra(antes); guardarVolta(); ecras.moedas.desenhar();
 }
 largo.addEventListener('change', mudouLargura);
-document.addEventListener('visibilitychange', () => { if (document.hidden) return; grafico.acordar(); recuperar(); refrescarLista(); if (contas.real()) srv.lerContas(); });
+document.addEventListener('visibilitychange', () => { vigiarFunding(); if (document.hidden) return; grafico.acordar(); recuperar(); refrescarLista(); if (contas.real()) srv.lerContas(); });
 addEventListener('online', () => { grafico.acordar(); recuperar(); });
 
 let ultimaLista = 0;
@@ -337,5 +399,5 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.ready.then((r) => r.active?.postMessage('conferir'));
   // Chegou uma versão nova: recarrega uma vez, quando não se estiver a meio de nada
   let tinha = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!tinha) { tinha = true; return; } if (!corpo.classList.contains('ordem-aberta') && !$('#caixa').open && !troca.open) location.reload(); });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!tinha) { tinha = true; return; } if (!corpo.classList.contains('ordem-aberta') && !$('#caixa').open && !troca.open && !inteiro() && !desenhos.modo) location.reload(); });
 }

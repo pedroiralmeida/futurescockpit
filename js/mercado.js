@@ -137,6 +137,15 @@ export async function velas(moeda, tf, { limite = 1000, desde, ate } = {}) {
   return r.map((k) => deBinance(k, f.e));
 }
 
+// Velas entre dois instantes no tempo mais fino que não passe de 'max' velas. É do que o perfil de volume precisa: quanto mais finas
+// forem, mais certo é o preço a que cada volume aconteceu.
+export async function velasFinas(moeda, desde, { ate = Math.floor(Date.now() / 1000), max = 4500 } = {}) {
+  const f = fonteDe(moeda), { id, s } = TEMPOS.find((x) => (ate - desde) / x.s < max) || TEMPOS.at(-1);
+  const lote = f?.fonte === 'futuros' ? 1500 : f?.fonte === 'vista' ? 1000 : max, partes = [];
+  for (let a = Math.floor(desde / s) * s; a <= ate; a += lote * s) partes.push(velas(moeda, id, { desde: a, ate: Math.min(ate, a + lote * s - 1), limite: lote }));
+  return { tf: id, velas: (await Promise.all(partes)).flat() };
+}
+
 // ---------- Em direto ----------
 // Segue a vela em formação. cb(vela, fechou). Devolve a função que para. Se a ligação cair, volta a ligar sozinha; se
 // não houver maneira de ligar, pergunta de 5 em 5 segundos.

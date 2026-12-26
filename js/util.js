@@ -124,12 +124,12 @@ export function emissor() {
   };
 }
 
-// Mensagem curta no fundo do ecrã
-export function aviso(texto, tipo = '') {
+// Mensagem curta no fundo do ecrã. acao: [texto, função] põe-lhe um botão (por exemplo, para anular).
+export function aviso(texto, tipo = '', acao = null) {
   const caixa = $('#avisos');
   if (!caixa) return;
-  const a = el('div.aviso', { role: tipo === 'erro' ? 'alert' : 'status' }, texto);
+  const a = el('div.aviso', { role: tipo === 'erro' ? 'alert' : 'status' }, texto, acao && el('button', { onclick: () => { acao[1](); a.remove(); } }, acao[0]));
   if (tipo) a.classList.add(tipo);
   caixa.append(a);
-  setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' ? 7000 : 4000);
+  setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' || acao ? 7000 : 4000);
 }

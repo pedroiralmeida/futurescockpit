@@ -135,7 +135,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
     antes.disabled = i <= 0; depois.disabled = i >= ts.length - 1;
     tTitulo.replaceChildren(el('b', {}, t.moeda), ' ', el(`span.${t.lado}`, {}, `${t.lado === 'long' ? 'Long' : 'Short'} ${num(t.alav, t.alav % 1 > 0.05 ? 1 : 0)}x`), ' ', el(`b.${cor(t.pnl)}`, {}, dolarSinal(t.pnl)), el('span.s', {}, ` ${pctSinal(t.daMargem, 1)} da margem`));
     tDados.textContent = `${dolar(t.valor)} na ${nomeCorretora(t.corretora)}. Entrada a ${preco(t.entrada)}, em ${diaHora(t.aberta)}. ${maiuscula(MOTIVOS[t.motivo] || t.motivo)} a ${preco(t.saida)}, ${duracao(t.fechada - t.aberta)} depois${t.estimado ? ', com a app fechada' : ''}. Comissões: ${dolar(t.comissoes)}.`;
-    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => ({ preco: true, ...(tTela.clientHeight > 300 ? prefs().mostrar : {}) }), // os indicadores só se houver altura para eles
+    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const { cvd, rsi } = prefs().aba, cabe = tTela.clientHeight > 300; return { preco: true, cvd: cvd && cabe, rsi: rsi && cabe }; }, // os indicadores só se houver altura para eles
       aoEstado: (e) => { tTela.classList.toggle('parado', e === 'erro' || e === 'sem grafico'); } });
     grafico.abrirTrade(t);
   }

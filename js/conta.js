@@ -5,7 +5,7 @@
 import { estado, gravar } from './loja.js';
 import { CORRETORAS, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd } from './rota.js';
-import { id as novoId, dolar, preco } from './util.js';
+import { id as novoId, dolar, preco, pct } from './util.js';
 
 const sinal = (lado) => (lado === 'long' ? 1 : -1);
 const aberta = (p) => p.estado === 'aberta';
@@ -33,7 +33,15 @@ export function resultado(p, px) {
 }
 
 export const posicoes = () => Object.values(estado.sim.posicoes).filter(aberta).sort((a, b) => b.aberta - a.aberta);
-export const ordens = () => Object.values(estado.sim.ordens).filter((o) => o.estado === 'pendente').sort((a, b) => b.criada - a.criada);
+// Ordens à espera, de dois géneros: as de entrada (abrem ou reforçam uma posição) e as de fecho (tipo 'fecho': fecham parte de uma
+// posição que já existe, a um preço melhor do que o atual).
+// Uma ordem de fecho à espera tem o estado 'fecho', e não 'pendente'. É de propósito: as versões da app anteriores à 1.6 tratam tudo
+// o que está 'pendente' como ordem de entrada, e num dispositivo ainda por atualizar (os dados copiam-se entre eles) abriam uma
+// posição com ela. Assim nem a veem. Só conta enquanto a posição dela estiver aberta.
+const deFecho = (o) => o.tipo === 'fecho', ESPERA_FECHO = 'fecho';
+const pendente = (o) => (deFecho(o) ? o.estado === ESPERA_FECHO && estado.sim.posicoes[o.pid]?.estado === 'aberta' : o.estado === 'pendente');
+export const ordens = () => Object.values(estado.sim.ordens).filter(pendente).sort((a, b) => b.criada - a.criada);
+export const fechos = (pid) => ordens().filter((o) => deFecho(o) && (!pid || o.pid === pid));
 export const historico = () => Object.values(estado.sim.posicoes).filter((p) => p.estado === 'fechada').sort((a, b) => b.fechada - a.fechada);
 
 export function saldo(idc) {
@@ -44,7 +52,7 @@ export function saldo(idc) {
 export function emUso(idc) {
   let m = 0;
   for (const p of posicoes()) if (p.corretora === idc) m += p.margem;
-  for (const o of ordens()) if (o.corretora === idc) m += o.valor / o.alav;
+  for (const o of ordens()) if (o.corretora === idc && !deFecho(o)) m += o.valor / o.alav; // uma ordem de fecho não prende margem
   return m;
 }
 export const livre = (idc) => Math.max(0, saldo(idc) - emUso(idc));
@@ -111,7 +119,7 @@ export function abrirLimite(o) {
 }
 export function cancelar(oid) {
   const o = estado.sim.ordens[oid];
-  if (o?.estado !== 'pendente') return;
+  if (!o || !pendente(o)) return;
   estado.sim.ordens[oid] = { ...o, estado: 'cancelada', upd: Date.now() };
   gravar();
 }
@@ -130,6 +138,8 @@ function sair(p0, qtd, px, motivo, { t = Date.now(), taxa = CORRETORAS[p0.corret
     const saidas = p.eventos.filter((e) => e.pnl !== undefined);
     p.saida = saidas.reduce((s, e) => s + e.preco * e.qtd, 0) / saidas.reduce((s, e) => s + e.qtd, 0);
     Object.assign(p, { estado: 'fechada', fechada: t, motivo });
+    // Já não há nada para fechar: as ordens de fecho que esta posição tinha à espera deixam de valer
+    for (const o of Object.values(estado.sim.ordens)) if (deFecho(o) && o.pid === p.id && o.estado === ESPERA_FECHO) estado.sim.ordens[o.id] = { ...o, estado: 'cancelada', upd: Date.now() };
   }
   mexer(p); gravar();
   return p;
@@ -141,6 +151,46 @@ export function fechar(pid, fracao, livro) {
   const x = executarQtd(p.lado === 'long' ? livro.compras : livro.vendas, qtd);
   if (!x) throw new Error(`Na ${nomeCorretora(p.corretora)} não há ordens que cheguem para fechar isto agora.`);
   return sair(p, qtd, x.preco, 'fechada por ti');
+}
+
+// Ordem a limite para fechar 'qtd' moedas de uma posição quando o preço chegar a 'preco'. Só vale do lado para onde o preço ainda não
+// foi (num long, acima do atual): do outro lado fechava logo, e para isso há o fecho a mercado.
+// Uma ordem de fecho só pode ficar do lado a que o preço ainda não chegou: acima do atual num long, abaixo num short
+export function validarFecho(lado, marca, px) {
+  const longo = lado === 'long';
+  return sinal(lado) * (px - marca) <= 0 ? `Para fechar um ${lado} a limite, o preço tem de ficar ${longo ? 'acima' : 'abaixo'} do atual (${preco(marca)}). ${longo ? 'Abaixo' : 'Acima'} disso a ordem fechava logo: usa “A mercado”.` : '';
+}
+export function fecharLimite(pid, { preco: px, qtd }, marca) {
+  const p = estado.sim.posicoes[pid];
+  if (!p || !aberta(p)) throw new Error('Essa posição já não está aberta.');
+  if (!(px > 0)) throw new Error('Falta o preço da ordem.');
+  if (!(qtd > 0)) throw new Error('Falta dizer quanto queres fechar.');
+  if (!(marca > 0)) throw new Error('Ainda não há preço desta moeda. Tenta outra vez daqui a pouco.');
+  const erro = validarFecho(p.lado, marca, px);
+  if (erro) throw new Error(erro);
+  const postas = fechos(pid).reduce((s, o) => s + o.qtd, 0), sobra = p.qtd - postas;
+  if (qtd > sobra + p.qtd * 1e-9) throw new Error(sobra > p.qtd * 1e-9 ? `Já tens ordens para fechar ${pct(postas / p.qtd, 0)} desta posição: só dá para pôr mais ${pct(sobra / p.qtd, 0)}.` : 'Já tens ordens para fechar esta posição toda. Cancela uma delas primeiro.');
+  const x = { id: novoId(), tipo: 'fecho', pid, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd: Math.min(qtd, sobra), estado: ESPERA_FECHO, criada: Date.now(), upd: Date.now() };
+  estado.sim.ordens[x.id] = x; gravar();
+  return x;
+}
+// Muda o preço de uma ordem de fecho que está à espera (no gráfico, arrasta-se a etiqueta dela)
+export function mudarFecho(oid, px, marca) {
+  const o = estado.sim.ordens[oid];
+  if (!o || !deFecho(o) || !pendente(o)) throw new Error('Essa ordem já não está à espera.');
+  if (!(px > 0)) throw new Error('Falta o preço da ordem.');
+  if (!(marca > 0)) throw new Error('Ainda não há preço desta moeda. Tenta outra vez daqui a pouco.');
+  const erro = validarFecho(o.lado, marca, px);
+  if (erro) throw new Error(erro);
+  estado.sim.ordens[oid] = { ...o, preco: px, upd: Date.now() }; gravar();
+  return estado.sim.ordens[oid];
+}
+
+function executarFecho(o, t, extra = {}) {
+  const p = estado.sim.posicoes[o.pid];
+  estado.sim.ordens[o.id] = { ...o, estado: p && aberta(p) ? 'feita' : 'cancelada', upd: Date.now() };
+  if (!p || !aberta(p)) { gravar(); return null; }
+  return sair(p, Math.min(o.qtd, p.qtd), o.preco, 'ordem limite', { t, taxa: CORRETORAS[p.corretora].taxas.maker, ...extra });
 }
 
 export function ajustar(pid, { stop, alvo }, marca) {
@@ -162,11 +212,21 @@ export function avaliar(corretora, moeda, marca, t = Date.now()) {
     const s = sinal(p.lado), liq = precoLiquidacao(p);
     if (liq > 0 && s * (marca - liq) <= 0) feito.push({ p: liquidar(p, liq, { t }), que: 'liquidada' });
     else if (p.stop && s * (marca - p.stop) <= 0) feito.push({ p: sair(p, p.qtd, marca, 'stop', { t }), que: 'stop' });
-    else if (p.alvo && s * (marca - p.alvo) >= 0) feito.push({ p: sair(p, p.qtd, p.alvo, 'alvo', { t }), que: 'alvo' });
+    else {
+      // Do lado do lucro o preço passa pelas ordens de fecho pela ordem em que as encontra, e pelo alvo quando lá chega.
+      // Uma ordem de fecho para lá do alvo já não executa: o alvo fecha tudo antes.
+      for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
+        if (s * (marca - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) break;
+        const q = executarFecho(o, t);
+        if (q) feito.push({ p: q, que: 'fecho' });
+      }
+      const q = estado.sim.posicoes[p.id];
+      if (aberta(q) && q.alvo && s * (marca - q.alvo) >= 0) feito.push({ p: sair(q, q.qtd, q.alvo, 'alvo', { t }), que: 'alvo' });
+    }
   }
   for (const o of ordens()) {
-    if (o.corretora !== corretora || o.moeda !== moeda || sinal(o.lado) * (marca - o.preco) > 0) continue;
-    feito.push({ p: executarLimite(o, t), que: 'limite' });
+    if (o.corretora !== corretora || o.moeda !== moeda || deFecho(o)) continue;
+    if (sinal(o.lado) * (marca - o.preco) <= 0) feito.push({ p: executarLimite(o, t), que: 'limite' });
   }
   return feito;
 }
@@ -189,7 +249,7 @@ export function recuperar(moeda, velas) {
   for (const v of velas) {
     const t = v.t * 1000;
     for (const o of ordens()) {
-      if (o.moeda !== moeda || t < o.criada) continue;
+      if (o.moeda !== moeda || t < o.criada || deFecho(o)) continue;
       if (o.lado === 'long' ? v.l <= o.preco : v.h >= o.preco) feito.push({ p: executarLimite(o, t), que: 'limite' });
     }
     for (const p of posicoes()) {
@@ -201,7 +261,16 @@ export function recuperar(moeda, velas) {
         const px = s * (v.o - p.stop) < 0 ? v.o : p.stop; // abriu já para lá do stop
         feito.push({ p: sair(p, p.qtd, px, 'stop', extra), que: 'stop' });
       } else if (liq > 0 && s * (contra - liq) <= 0) feito.push({ p: liquidar(p, liq, extra), que: 'liquidada' });
-      else if (p.alvo && s * (favor - p.alvo) >= 0) feito.push({ p: sair(p, p.qtd, p.alvo, 'alvo', extra), que: 'alvo' });
+      else {
+        // Do lado do lucro, o preço passa primeiro pelas ordens de fecho que ficam antes do alvo, e só depois pelo alvo
+        for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
+          if (t < o.criada || s * (favor - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) continue;
+          const q = executarFecho(o, t, { estimado: true });
+          if (q) feito.push({ p: q, que: 'fecho' });
+        }
+        const q = estado.sim.posicoes[p.id];
+        if (aberta(q) && q.alvo && s * (favor - q.alvo) >= 0) feito.push({ p: sair(q, q.qtd, q.alvo, 'alvo', extra), que: 'alvo' });
+      }
     }
   }
   return feito;

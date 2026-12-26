@@ -24,7 +24,7 @@ from aiohttp import web
 
 from corretoras import CORRETORAS, Erro
 
-VERSAO = "1.0"
+VERSAO = "1.1"  # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite)
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -52,20 +52,26 @@ def resumo(senha):
 
 class Servidor:
     ESPERA = 30  # segundos
+    ORFA = 10  # segundos seguidos sem posição até se cancelar uma ordem de fecho
+    RONDA = 15  # de quantos em quantos segundos se vão ver as ordens de fecho, enquanto as houver
 
     def __init__(self, dados):
         self.dados, self.d = dados, dados.d
         self.ligadas, self.trincos, self.pedidos = {}, {i: asyncio.Lock() for i in CORRETORAS}, {}
+        self.orfas, self.a_tirar = {}, {}  # ordens de fecho vistas sem posição (desde quando) e as que estão a ser canceladas
+        # corretoras onde ir ver as ordens de fecho (no arranque, todas), desde quando não se vê lá nenhuma, e o último aviso
+        self.com_fechos, self.vazia, self.avisos = set(CORRETORAS), {}, {}
         self.http, self.acorda = None, asyncio.Event()
 
     async def arrancar(self, app):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
         for i, cred in self.d["corretoras"].items():
             self.ligadas[i] = CORRETORAS[i](self.http, cred)
-        self.tarefa = asyncio.create_task(self.vigiar())
+        self.tarefa, self.ronda = asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())
 
     async def parar(self, app):
         self.tarefa.cancel()
+        self.ronda.cancel()
         await self.http.close()
 
     # ---------- Entrada: senha e origem ----------
@@ -151,6 +157,8 @@ class Servidor:
         c = CORRETORAS[i](self.http, cred)
         await c.testar()
         self.ligadas[i], self.d["corretoras"][i] = c, cred
+        self.com_fechos.add(i)  # pode já lá ter ordens de fecho de outra altura
+        self.vazia.pop(i, None)
         self.dados.gravar()
         log.info("%s ligada (%s)", i, cred["ambiente"])
         return web.json_response({"ligada": True})
@@ -160,6 +168,7 @@ class Servidor:
         self.ligadas.pop(i, None)
         self.d["corretoras"].pop(i, None)
         self.d["espera"] = [e for e in self.d["espera"] if e["corretora"] != i]
+        self.com_fechos.discard(i)
         self.dados.gravar()
         log.info("%s desligada", i)
         return web.json_response({"ligada": False})
@@ -187,9 +196,75 @@ class Servidor:
             out["saldos"][i] = c["saldo"]
             out["posicoes"] += [{k: v for k, v in p.items() if k not in ("saidas", "qtd_mercado")} for p in c["posicoes"]]
             for o in c["ordens"]:
-                e = next((e for e in self.d["espera"] if e["id"] == o["id"]), {})
-                out["ordens"].append({**o, "alav": o["alav"] or e.get("alav"), "stop": e.get("stop"), "alvo": e.get("alvo")})
+                if o.get("tipo") != "fecho":
+                    e = next((e for e in self.d["espera"] if e["id"] == o["id"]), {})
+                    out["ordens"].append({**o, "alav": o["alav"] or e.get("alav"), "stop": e.get("stop"), "alvo": e.get("alvo")})
+            out["ordens"] += [{k: v for k, v in o.items() if k != "qtd_mercado" and v is not None} for o in self.fechos(i, c)]
         return web.json_response(out)
+
+    # ---------- Ordens limite que só fecham ----------
+    def fechos(self, i, conta):
+        """Das ordens de fecho de uma corretora, devolve as que ainda têm posição. Uma que ficou sem ela (a posição saiu no stop
+        ou no alvo, foi liquidada, ou fechada no site da corretora) não pode ficar à espera: mais tarde reduzia uma posição
+        nova. Não se mostra à app, e cancela-se depois de a ver assim durante uns segundos seguidos, para uma leitura atrasada
+        da corretora não deitar fora uma ordem boa. Só se cancelam ordens de fecho: no stop e no alvo ninguém mexe aqui."""
+        abertas, agora = {(p["moeda"], p["lado"]) for p in conta["posicoes"]}, time.time()
+        todas = [o for o in conta["ordens"] if o.get("tipo") == "fecho"]
+        # Solta: foi posta por aqui para só fechar e a corretora não a mostra assim. Não se espera: cancela-se já
+        soltas = {(i, o["id"]): o for o in todas if o.get("solta")}
+        orfas = {(i, o["id"]): o for o in todas if (o["moeda"], o["lado"]) not in abertas and (i, o["id"]) not in soltas}
+        for k, o in list(soltas.items()) + list(orfas.items()):
+            if (k in soltas or agora - self.orfas.setdefault(k, agora) >= self.ORFA) and k not in self.a_tirar:
+                self.a_tirar[k] = asyncio.ensure_future(self.tirar(i, o))
+        self.orfas = {k: t for k, t in self.orfas.items() if k[0] != i or k in orfas}  # voltou a ter posição: a contagem recomeça
+        if todas:
+            self.com_fechos.add(i)
+            self.vazia.pop(i, None)
+        elif agora - self.vazia.setdefault(i, agora) >= self.ESPERA:
+            # Só se deixa de lá ir depois de uns segundos seguidos sem ver nenhuma: uma leitura pedida antes de a ordem
+            # entrar pode chegar depois dela
+            self.com_fechos.discard(i)
+        return [o for o in todas if (i, o["id"]) not in orfas and (i, o["id"]) not in soltas]
+
+    async def tirar(self, i, o):
+        c = self.ligadas.get(i)
+        try:
+            if c:
+                async with self.trincos[i]:
+                    if o.get("solta"):
+                        await c.cancelar(o["moeda"], o["id"])
+                        log.warning("a %s não mostra como só de fecho a ordem de fecho de %s a %s: foi cancelada", i, o["moeda"], o["preco"])
+                        return
+                    p = await c.posicao(o["moeda"])  # confirma de fresco, já com o trinco, antes de cancelar
+                    if not p or p["lado"] != o["lado"]:
+                        await c.cancelar(o["moeda"], o["id"])
+                        log.info("ordem de fecho sem posição cancelada: %s %s", i, o["moeda"])
+        except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("a cancelar uma ordem de fecho de %s na %s: %s", o["moeda"], i, e)
+        except Exception:
+            log.exception("a cancelar uma ordem de fecho de %s na %s", o["moeda"], i)
+        finally:
+            self.a_tirar.pop((i, o["id"]), None)
+            self.orfas.pop((i, o["id"]), None)  # se não deu, a contagem recomeça e tenta-se outra vez daí a pouco
+
+    async def rondar(self):
+        """Com a app fechada ninguém pede a conta. Enquanto houver ordens de fecho numa corretora, esta ronda vai vê-las de
+        tempos a tempos, para as que ficarem sem posição serem canceladas na mesma. Sem ordens de fecho, não faz pedidos."""
+        while True:
+            await asyncio.sleep(self.RONDA)
+            for i in list(self.com_fechos):
+                if i not in self.ligadas:
+                    self.com_fechos.discard(i)
+                    continue
+                try:
+                    self.fechos(i, await self.ligadas[i].conta())
+                    self.avisos.pop(i, None)
+                except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                    if self.avisos.get(i) != str(e):  # uma corretora em baixo não enche o registo com a mesma linha
+                        log.warning("a ver as ordens de fecho na %s: %s", i, e)
+                    self.avisos[i] = str(e)
+                except Exception:
+                    log.exception("a ver as ordens de fecho na %s", i)
 
     async def abrir(self, req):
         j = await self.corpo(req)
@@ -221,6 +296,22 @@ class Servidor:
                 log.info("fechar %s %s %.0f%%", c.id, moeda, fracao * 100)
                 return await c.fechar(moeda, fracao)
         return web.json_response(await self.uma_vez(j.get("pedido"), fazer))
+
+    async def fechar_limite(self, req):
+        """Ordem limite que só fecha. É uma rota à parte da de fechar a mercado de propósito: um servidor de uma versão anterior
+        que recebesse o preço na outra rota não o conhecia e fechava a mercado."""
+        j = await self.corpo(req)
+        c, moeda = self.qual(j.get("corretora")), str(j.get("moeda", ""))
+        fracao, preco, pedido = self.num(j, "fracao", 0, 1), self.num(j, "preco"), j.get("pedido")
+
+        async def fazer():
+            async with self.trincos[c.id]:
+                log.info("fechar a limite %s %s %.0f%% a %s", c.id, moeda, fracao * 100, preco)
+                # A ronda passa a ir ver esta corretora, e já antes do pedido: a ordem pode entrar mesmo que a resposta se perca
+                self.com_fechos.add(c.id)
+                self.vazia.pop(c.id, None)
+                return await c.fechar_limite(moeda, fracao, preco, str(pedido))
+        return web.json_response(await self.uma_vez(pedido, fazer))
 
     async def ajustar(self, req):
         j = await self.corpo(req)
@@ -286,7 +377,7 @@ class Servidor:
         a.add_routes([web.get("/api/estado", self.estado), web.get("/api/conta", self.conta), web.put("/api/limites", self.limites),
                       web.put("/api/corretoras/{id}", self.ligar), web.delete("/api/corretoras/{id}", self.desligar),
                       web.post("/api/ordens", self.abrir), web.post("/api/ordens/cancelar", self.cancelar),
-                      web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/ajustar", self.ajustar),
+                      web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/fechar-limite", self.fechar_limite), web.post("/api/posicoes/ajustar", self.ajustar),
                       web.route("OPTIONS", "/{tudo:.*}", self.estado)])
         a.on_startup.append(self.arrancar)
         a.on_cleanup.append(self.parar)

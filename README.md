@@ -24,7 +24,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Abrir posições** a mercado ou com ordem limite, com tamanho por valor, por margem ou pelo risco até ao stop.
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
   mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
-- **Gerir posições**: stop, alvo, fechar em partes, stop na entrada, e uma régua que mostra a distância à liquidação.
+- **Gerir posições**, como nas corretoras. No cartão de cada posição o stop e o alvo estão sempre à vista, e um toque abre a
+  janela para os mudar. O botão Fechar fecha a mercado ou põe uma ordem a limite, para 25, 50, 75 ou 100 % da posição. No
+  gráfico, o stop, o alvo e as ordens de fecho têm uma etiqueta que se arrasta. Uma régua mostra a distância à liquidação.
 - **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo. Cada indicador tem
   uma roda dentada ao lado do nome, que abre os ajustes dele.
   - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView. Pode fazer-se com o fecho ou com outro
@@ -49,6 +51,33 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
 Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal como estão.
+
+## O que mudou na versão 1.6
+
+- **Ordens a limite para fechar uma posição.** No cartão da posição, Fechar abre uma janela com "A mercado" e "A limite". A
+  limite escolhe-se quanto (25, 50, 75 ou 100 %) e o preço: escrito, por atalho (a 0,5, 1, 2 ou 5 % do preço atual) ou tocando
+  no gráfico. A ordem fica à espera no cartão, com um × para a cancelar, e no separador Ordens. As regras:
+  - O preço tem de ficar do lado a que o mercado ainda não chegou: acima do atual num long, abaixo num short. Do outro lado a
+    ordem fechava logo, e para isso há o "A mercado".
+  - Juntas, as ordens de fecho de uma posição não podem passar do tamanho dela.
+  - Executa ao preço da ordem e paga a comissão maker (a de quem deixa a ordem no livro). Não prende margem.
+  - Se a posição fechar por outra via (stop, alvo, liquidação ou à mão), as ordens de fecho dela são canceladas.
+  - Se o preço saltar por cima de uma ordem de fecho e do alvo ao mesmo tempo, contam pela ordem em que o preço lá chega.
+- **Stop e alvo à vista e a um toque.** No cartão, cada um mostra o preço que tem (ou "sem stop", "sem alvo"). Tocar abre a
+  janela com atalhos: stop na entrada, ou a 1, 2 ou 5 % do preço atual; alvo a 1, 2, 5 ou 10 %; e "Tirar". Por baixo de cada
+  campo diz quanto se ganha ou perde ali.
+- **Arrastar no gráfico** (aba Gráfico; no PC, Negociar). O stop, o alvo e cada ordem de fecho da moeda que se está a ver têm
+  uma etiqueta junto à margem esquerda das velas, com o preço e o resultado estimado. Arrasta-se a etiqueta e a linha vai
+  atrás; ao largar fica guardado, e o aviso traz um "Anular". O × da etiqueta tira o stop ou o alvo, ou cancela a ordem.
+  Enquanto faltar o stop ou o alvo, a linha da entrada tem uma pega de onde se puxa para o criar. Um preço que não serve fica
+  cinzento e, ao largar, nada muda. Uma linha fora dos preços que o gráfico mostra não tem etiqueta: muda-se no cartão. A aba
+  Indicadores não tem etiquetas, para ficar só com os indicadores e as velas.
+- **Conta real.** As ordens de fecho a limite precisam do servidor na versão 1.1 (a app avisa se o teu for mais antigo). Vão
+  para a corretora marcadas como "só reduz": fecham o que houver e nunca abrem uma posição ao contrário. Mudar o preço de uma
+  ordem são dois passos, cancelar e pôr outra; se o segundo falhar, a app diz que a posição ficou sem essa ordem. O que ficou
+  por confirmar com contas verdadeiras está em [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
+- **Dispositivos por atualizar.** Uma versão antiga da app não vê as ordens de fecho da conta simulada (estão guardadas de
+  maneira a não as confundir com ordens de entrada). Convém ter a mesma versão em todos os dispositivos.
 
 ## O que mudou na versão 1.5
 
@@ -107,6 +136,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
 | `js/desenhos.js`, `js/ecra-desenhos.js` | Desenhar no gráfico: o que se pinta e os toques; os botões e as janelas |
+| `js/pegas.js` | As etiquetas de arrastar o stop, o alvo e as ordens de fecho no gráfico |
 | `js/corretoras.js` | Comissões, livros de ordens e preço mark de cada corretora |
 | `js/rota.js` | Escolha da corretora |
 | `js/conta.js` | Conta simulada |

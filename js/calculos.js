@@ -43,6 +43,18 @@ export function arrumarNomes(lista, altura = 11, folga = 7) {
   }
   return ys;
 }
+// Alturas para etiquetas que não se podem tapar nem ficar de fora (as pegas do stop e do alvo). ys: onde cada uma queria ficar, já
+// por ordem de cima para baixo. As que chocam juntam-se num monte, a 'passo' px umas das outras, centrado no meio das alturas pedidas
+// e sem sair de [min, max] (se não couber, começa em min). Devolve a altura que cabe a cada uma, pela mesma ordem.
+export function empilhar(ys, passo, min = -Infinity, max = Infinity) {
+  const montes = [], topo = (m) => Math.max(min, Math.min(max - (m.n - 1) * passo, m.soma / m.n - ((m.n - 1) * passo) / 2));
+  for (const y of ys) {
+    montes.push({ n: 1, soma: y });
+    // Enquanto o monte novo chocar com o de cima, passam a ser um só (e esse pode chocar com o seguinte)
+    for (let b = montes.at(-1), a = montes.at(-2); a && topo(a) + a.n * passo > topo(b); b = a, a = montes.at(-2)) { a.n += b.n; a.soma += b.soma; montes.pop(); }
+  }
+  return montes.flatMap((m) => { const t = topo(m); return Array.from({ length: m.n }, (_, i) => t + i * passo); });
+}
 
 // ---------- Acerto à ponta da wick ----------
 // Quantas velas de cada lado ficam aquém desta ponta (até 'max'): 0 quer dizer que não é um topo nem um fundo

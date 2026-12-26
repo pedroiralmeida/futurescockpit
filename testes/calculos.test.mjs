@@ -12,6 +12,36 @@ const ys = arrumarNomes([{ v: 1, y: 0 }, { v: 0.786, y: 40 }, { v: 0.75, y: 46 }
 certo('nomes: 0 e 1 aparecem sempre', ys[0] === 0 && ys[4] === 200);
 certo('nomes: nunca se tapam', vistos.every((y, i) => !i || y - vistos[i - 1] >= 11), ys.join());
 certo('nomes: nunca longe da linha', [0, 40, 46, 48, 200].every((y, i) => ys[i] === null || Math.abs(ys[i] - y) <= 7));
+// Etiquetas que não se podem tapar nem ficar de fora (as pegas do stop e do alvo): empilham-se à volta das alturas pedidas
+{
+  const { empilhar } = await import('../js/calculos.js');
+  const igual = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-9);
+  certo('etiquetas afastadas ficam onde estavam', igual(empilhar([10, 60, 200], 27), [10, 60, 200]));
+  certo('duas à mesma altura: uma para cada lado, a 27 px', igual(empilhar([100, 100], 27), [86.5, 113.5]));
+  certo('três coladas: um monte centrado no meio delas', igual(empilhar([98, 100, 102], 27), [73, 100, 127]));
+  certo('em cadeia: a terceira não chocava com a segunda, mas choca com o monte das duas primeiras', igual(empilhar([0, 20, 49], 27), [-4, 23, 50]));
+  certo('a que fica longe do monte não se mexe', igual(empilhar([0, 20, 60], 27), [-3.5, 23.5, 60]));
+  certo('junto ao topo: o monte começa no mínimo', igual(empilhar([2, 4], 27, 13, 500), [13, 40]));
+  certo('junto ao fundo: o monte acaba no máximo', igual(empilhar([495, 499], 27, 13, 487), [460, 487]));
+  certo('uma sozinha fora dos limites vem para dentro', igual(empilhar([3], 27, 13, 487), [13]) && igual(empilhar([499], 27, 13, 487), [487]));
+  certo('o monte empurrado pelo topo pode chocar com a de baixo', igual(empilhar([2, 4, 50], 27, 13, 500), [13, 40, 67]));
+  certo('se não couberem, começam no mínimo e mantêm a distância', igual(empilhar([5, 6, 7, 8], 27, 13, 60), [13, 40, 67, 94]));
+  // Ao acaso: a ordem mantém-se, nunca se tapam, cabendo ficam dentro dos limites, e o que não choca com nada não se mexe
+  let rnd = 7; const acaso = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
+  let ordem = true, espaco = true, dentro = true, quietas = true;
+  for (let k = 0; k < 400; k++) {
+    const n = 1 + Math.floor(acaso() * 7), passo = 20 + Math.floor(acaso() * 20), min = 12, max = 12 + 300 + Math.floor(acaso() * 300);
+    const pedidas = Array.from({ length: n }, () => Math.round(acaso() * (max + 20))).sort((a, b) => a - b), postas = empilhar(pedidas, passo, min, max);
+    ordem &&= postas.length === n && postas.every((y, i) => !i || y > postas[i - 1]);
+    espaco &&= postas.every((y, i) => !i || y - postas[i - 1] >= passo - 1e-9);
+    dentro &&= postas.every((y) => y >= min - 1e-9 && y <= max + 1e-9);
+    quietas &&= pedidas.every((y, i) => (i && y - pedidas[i - 1] < passo) || (i < n - 1 && pedidas[i + 1] - y < passo) || y < min || y > max || postas[i] === y || postas.some((q, j) => j !== i && Math.abs(q - y) < passo));
+  }
+  certo('ao acaso (400 vezes): mantêm a ordem', ordem);
+  certo('ao acaso: nunca se tapam', espaco);
+  certo('ao acaso: cabendo, ficam dentro dos limites', dentro);
+  certo('ao acaso: a que não choca com nada fica na sua linha', quietas);
+}
 certo('cor que já se lê fica igual', corLegivel('#FBC02D') === '#fbc02d');
 certo('cor escura fica mais clara', corLegivel('#1B5E20') !== '#1b5e20');
 

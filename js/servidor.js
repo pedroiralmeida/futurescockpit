@@ -74,5 +74,23 @@ export async function mudarLimites(l) { await pedir('/limites', { metodo: 'PUT',
 const depois = async (p) => { const r = await p; await lerContas(); return r; };
 export const abrir = (o) => depois(pedir('/ordens', { metodo: 'POST', corpo: { ...o, pedido: novoId() }, espera: 30000 }));
 export const fechar = (p, fracao) => depois(pedir('/posicoes/fechar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, pedido: novoId() }, espera: 30000 }));
+// O fecho a limite tem uma rota só dele, que os servidores antigos não conhecem: se fosse um campo a mais na rota de fechar, um
+// servidor antigo ignorava-o e fechava a mercado.
+const FECHO_LIMITE_DESDE = 1.1;
+export async function fecharLimite(p, { preco, fracao }) {
+  if (!(parseFloat(servidor.info?.versao) >= FECHO_LIMITE_DESDE)) throw new Error(`O teu servidor ainda não sabe pôr ordens de fecho a limite (tem a versão ${servidor.info?.versao ?? 'antiga'} e é preciso a ${FECHO_LIMITE_DESDE.toFixed(1)}). Atualiza-o, ou fecha a mercado.`);
+  return depois(pedir('/posicoes/fechar-limite', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, preco, pedido: novoId() }, espera: 30000 }));
+}
+// As corretoras não têm todas um "mudar a ordem", por isso mudar o preço de uma ordem de fecho são dois passos: cancelar a que lá
+// está e pôr outra com a mesma quantidade. Se o segundo falhar, a posição fica sem essa ordem, e diz-se isso com todas as letras.
+export async function mudarFecho(p, o, preco) {
+  if (!(parseFloat(servidor.info?.versao) >= FECHO_LIMITE_DESDE)) throw new Error(`O teu servidor ainda não sabe pôr ordens de fecho a limite. Atualiza-o para a versão ${FECHO_LIMITE_DESDE.toFixed(1)}.`);
+  const fracao = Math.min(1, o.qtd / p.qtd);
+  try {
+    await pedir('/ordens/cancelar', { metodo: 'POST', corpo: { corretora: o.corretora, moeda: o.moeda, id: o.id } });
+    try { return await pedir('/posicoes/fechar-limite', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, preco, pedido: novoId() }, espera: 30000 }); }
+    catch (e) { throw new Error(`A ordem de fecho que tinhas foi cancelada, mas a nova não entrou: ${String(e.message).replace(/\.?\s*$/, '.')} Põe-na outra vez em Posições.`); }
+  } finally { await lerContas().catch(() => {}); }
+}
 export const ajustar = (p, x) => depois(pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, ...x }, espera: 30000 }));
 export const cancelar = (o) => depois(pedir('/ordens/cancelar', { metodo: 'POST', corpo: { corretora: o.corretora, moeda: o.moeda, id: o.id } }));

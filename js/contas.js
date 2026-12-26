@@ -39,5 +39,12 @@ export async function fechar(p, fracao) {
   if (real()) return srv.fechar(p, fracao);
   return sim.fechar(p.id, fracao, await livroAgora(p.corretora, p.moeda));
 }
+// Ordem a limite para fechar uma parte da posição (fracao, de 0 a 1) quando o preço chegar a 'preco'
+export async function fecharLimite(p, { preco, fracao }) { return real() ? srv.fecharLimite(p, { preco, fracao }) : sim.fecharLimite(p.id, { preco, qtd: p.qtd * fracao }, marca(p)); }
+// As ordens a limite que fecham esta posição, da mais perto do preço para a mais longe
+export const fechos = (p) => ordens().filter((o) => o.tipo === 'fecho' && (real() ? o.corretora === p.corretora && o.moeda === p.moeda : o.pid === p.id)).sort((a, b) => (p.lado === 'long' ? 1 : -1) * (a.preco - b.preco));
+// Muda o preço de uma ordem de fecho. Na conta real não há "mudar": cancela-se a ordem e põe-se outra igual ao preço novo.
+export async function mudarFecho(p, o, preco) { return real() ? srv.mudarFecho(p, o, preco) : sim.mudarFecho(o.id, preco, marca(p)); }
+export const validarFecho = (p, preco) => sim.validarFecho(p.lado, marca(p), preco);
 export async function ajustar(p, x) { return real() ? srv.ajustar(p, x) : sim.ajustar(p.id, x, marca(p)); }
 export async function cancelar(o) { return real() ? srv.cancelar(o) : sim.cancelar(o.id); }

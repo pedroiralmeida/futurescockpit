@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
@@ -33,7 +34,7 @@ async def principal():
     C.Kraken.BASE = str(sk.make_url("")).rstrip("/")
     C.Bitstamp.BASE = C.Bitstamp.BASE_TESTE = str(sb.make_url("")).rstrip("/")
     C.Hyperliquid.BASE = C.Hyperliquid.BASE_TESTE = str(sh.make_url("")).rstrip("/")
-    b.cache = 0.6; C.Bitstamp.ATRASO = 0.8; S.Servidor.ESPERA = 1.5
+    b.cache = 0.6; C.Bitstamp.ATRASO = 0.8; S.Servidor.ESPERA = 1.5; S.Servidor.ORFA = 1.5; S.Servidor.RONDA = 0.3
 
     pasta = tempfile.mkdtemp()
     dados = S.Dados(pasta)
@@ -166,10 +167,152 @@ async def principal():
     await p("POST", "/posicoes/fechar", {"corretora": "bitstamp", "moeda": "SOL", "fracao": 1})
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
+    # ---------- Ordens limite que só fecham ----------
+    ver("versão com o fecho a limite", (await p("GET", "/estado"))[1]["versao"] == "1.1")
+    certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
+    datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
+             "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}
+    ver("datas das corretoras em milissegundos", {x: C.instante(x) for x in datas} == datas, {x: C.instante(x) for x in datas})
+    for i, f in falsas.items():
+        def limites():  # (vende?, só fecha?, quantidade, preço) de cada ordem limite que está na corretora
+            if i == "kraken":
+                return [(o["side"] == "sell", o["reduceOnly"], o["unfilledSize"], o["limitPrice"]) for o in f.ordens.values() if o["orderType"] == "lmt"]
+            if i == "bitstamp":
+                return [(o["type"] == "1", o["reduce_only"], float(o["amount"]), float(o["price"])) for o in f.ordens.values() if o["subtype"] == "LIMIT"]
+            return [(o["side"] == "A", o["reduceOnly"], float(o["sz"]), float(o["limitPx"])) for o in f.ordens.values() if not o["isTrigger"]]
+
+        async def conta_de():
+            j = (await p("GET", "/conta"))[1]
+            return next((x for x in j["posicoes"] if x["corretora"] == i), None), [o for o in j["ordens"] if o["corretora"] == i]
+        fl = {"corretora": i, "moeda": "SOL", "fracao": 0.5, "preco": 104.004}
+        ver(f"{i}: fecho a limite sem posição", "já não está aberta" in (await p("POST", "/posicoes/fechar-limite", fl))[1]["detail"])
+        await p("POST", "/ordens", {**ordem, "corretora": i})
+        x, _ = await conta_de()
+        q, lote = x["qtd"], 0.1 if i == "bitstamp" else 0.01
+        metade = round(int(q * 0.5 / lote + 1e-6) * lote, 6)
+        ver(f"{i}: parte mais pequena do que o mínimo", "mais pequena do que o mínimo" in (await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 0.0005}))[1]["detail"] and not limites())
+        if i == "bitstamp":  # a lista de ordens da Bitstamp fica parada como está agora, sem a ordem nova
+            b.cache, b.lista, b.lista_t = 30, [dict(o) for o in b.ordens.values()], time.time()
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", fl)
+        ver(f"{i}: fecho a limite aceite", e == 200 and isinstance(j.get("ordem"), str) and j["ordem"], j)
+        ver(f"{i}: na corretora é uma venda limite que só reduz", limites() == [(True, True, metade, 104.0)], (limites(), metade))
+        x, os_ = await conta_de()
+        o = os_[0] if os_ else {}
+        ver(f"{i}: aparece logo na conta como ordem de fecho", len(os_) == 1 and o["tipo"] == "fecho" and o["id"] == j["ordem"] and o["moeda"] == "SOL" and o["lado"] == "long"
+            and abs(o["preco"] - 104) < 1e-9 and abs(o["qtd"] - metade) < 1e-9 and abs(o.get("criada", 0) - time.time() * 1000) < 60000 and "qtd_mercado" not in o and "valor" not in o, os_)
+        if i == "bitstamp":
+            ver("bitstamp: mostra a ordem nova mesmo com a lista dela atrasada", all(str(o["id"]) != j["ordem"] for o in b.lista) and len(b.lista) == 2, b.lista)
+            b.cache, b.lista_t = 0.6, 0
+        elif i == "kraken":
+            ver("kraken: o pedido vai como identificação da ordem", [o["cliOrdId"] for o in k.ordens.values() if o["orderType"] == "lmt"] == [f"pedido-{n:06d}"], k.ordens)
+        ver(f"{i}: o stop e o alvo não mudam", abs(x["stop"] - 97) < 0.005 and x["alvo"] == 110 and abs(x["qtd"] - q) < 1e-9, x)
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 0.75})
+        ver(f"{i}: juntas não passam da posição", e == 400 and "Já tens ordens para fechar" in j["detail"] and "só dá para pôr mais" in j["detail"] and len(limites()) == 1, j)
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "preco": 99})
+        ver(f"{i}: preço do lado errado", e == 400 and "acima do atual (" in j["detail"] and "A mercado" in j["detail"] and len(limites()) == 1, j)
+        for mau in ({"fracao": 0}, {"fracao": 1.5}, {"fracao": "0.5"}, {"preco": -1}, {"preco": "104"}, {"preco": None}, {"pedido": "x"}, {"moeda": "NAOEXISTE"}, {"corretora": "outra"}):
+            ver(f"{i}: fecho a limite inválido {mau}", (await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 0.25, **mau}))[0] == 400 and len(limites()) == 1)
+        rep = {**fl, "fracao": 0.25, "preco": 106, "pedido": f"fecho-repetido-{i}"}
+        rs = await asyncio.gather(p("POST", "/posicoes/fechar-limite", rep), p("POST", "/posicoes/fechar-limite", rep))
+        ver(f"{i}: toque duplo só põe uma ordem de fecho", all(r[0] == 200 for r in rs) and rs[0][1] == rs[1][1] and len(limites()) == 2, (rs, limites()))
+        _, os_ = await conta_de()
+        ver(f"{i}: duas ordens de fecho na conta", sorted(o["preco"] for o in os_) == [104, 106] and all(o["tipo"] == "fecho" for o in os_), os_)
+        e, _, _ = await p("POST", "/ordens/cancelar", {"corretora": i, "moeda": "SOL", "id": rs[0][1]["ordem"]})
+        _, os_ = await conta_de()
+        ver(f"{i}: cancelar uma ordem de fecho", e == 200 and [o["preco"] for o in os_] == [104] and [x[3] for x in limites()] == [104.0], (os_, limites()))
+        # A ordem executa: a posição fica mais pequena e a ordem sai da lista
+        f.executar_limite()
+        await asyncio.sleep(0.9 if i == "bitstamp" else 0)
+        x, os_ = await conta_de()
+        ver(f"{i}: quando executa, a posição encolhe", abs(x["qtd"] - (q - metade)) < 1e-6 and not os_ and abs(x["stop"] - 97) < 0.005 and x["alvo"] == 110, (x, os_))
+        # Fechar tudo a mercado leva as ordens de fecho que estavam postas
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 1, "preco": 108})
+        ver(f"{i}: fecho a limite do que resta", e == 200 and [abs(y[2] - (q - metade)) < 1e-6 for y in limites()] == [True], (j, limites()))
+        e, j, _ = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
+        ver(f"{i}: fechar tudo a mercado tira as ordens de fecho", e == 200 and not f.pos and not f.ordens, (f.pos, f.ordens))
+        await asyncio.sleep(0.9 if i == "bitstamp" else 0)
+        # Num short é uma compra, abaixo do preço
+        await p("POST", "/ordens", {**ordem, "corretora": i, "lado": "short", "stop": 103, "alvo": None})
+        x, _ = await conta_de()
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 1, "preco": 101})
+        ver(f"{i}: num short o preço tem de ficar abaixo", e == 400 and "abaixo do atual (" in j["detail"] and not limites(), j)
+        # Se a corretora ficasse com a ordem sem a marca de só reduzir, depois de a posição fechar abria uma ao contrário
+        f.esquece_reduz = True
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "preco": 95})
+        await asyncio.sleep(1.2 if i == "bitstamp" else 0)
+        _, os_ = await conta_de()
+        await asyncio.sleep(0.3)
+        ver(f"{i}: ordem que a corretora não mostra como só de fecho é cancelada", e == 200 and not os_ and not limites() and not srv.a_tirar, (j, os_, limites()))
+        if i == "bitstamp":
+            b.diz_reduz = True
+            e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "preco": 95})
+            ver("bitstamp: se a resposta disser que não ficou a só fechar, a ordem não fica", e == 400 and "só fechar" in j["detail"] and not limites(), (j, limites()))
+            b.diz_reduz = False
+            await asyncio.sleep(0.9)
+        f.esquece_reduz = False
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 1, "preco": 96})
+        _, os_ = await conta_de()
+        ver(f"{i}: fechar um short é uma compra que só reduz", e == 200 and [y[:2] + y[3:] for y in limites()] == [(False, True, 96.0)] and abs(limites()[0][2] - x["qtd"]) < 1e-6
+            and len(os_) == 1 and os_[0]["lado"] == "short" and os_[0]["tipo"] == "fecho", (j, limites(), os_))
+        # A posição desaparece na corretora (saiu no stop): a ordem de fecho deixa de se mostrar e é cancelada sem a app pedir nada
+        guardada = dict(f.pos)
+        f.pos.clear()
+        _, os_ = await conta_de()
+        ver(f"{i}: ordem de fecho sem posição não se mostra", not os_ and len(limites()) == 1, (os_, limites()))
+        if i == "bitstamp":
+            # Se a posição voltar a aparecer a tempo (foi só uma leitura atrasada), a ordem fica onde estava
+            await asyncio.sleep(0.5)
+            f.pos.update(guardada)
+            await asyncio.sleep(2.2)
+            _, os_ = await conta_de()
+            ver("bitstamp: uma falha passageira não cancela a ordem de fecho", len(limites()) == 1 and len(os_) == 1, (limites(), os_))
+            f.pos.clear()
+        await asyncio.sleep(2.8)
+        ver(f"{i}: ordem de fecho sem posição é cancelada sozinha", not limites() and len(f.ordens) == 1, f.ordens)
+        ver(f"{i}: e ninguém mexeu no stop", all("stop" in str(o.get("orderType", o.get("subtype", ""))).lower() for o in f.ordens.values()), f.ordens)
+        f.ordens.clear()
+        await asyncio.sleep(0.9 if i == "bitstamp" else 0)
+    await asyncio.sleep(2.2)
+    ver("sem ordens de fecho, a ronda deixa de ir às corretoras", not srv.com_fechos and not srv.orfas and not srv.a_tirar, (srv.com_fechos, srv.orfas, srv.a_tirar))
+    antes = len(k.registo), len(b.registo), h.leituras
+    await asyncio.sleep(1)
+    ver("e deixa mesmo de fazer pedidos", antes == (len(k.registo), len(b.registo), h.leituras), antes)
+    # Depois de fechar uma parte a mercado, as ordens de fecho podem ficar maiores do que a posição: não se põem mais
+    fl = {"corretora": "kraken", "moeda": "SOL", "fracao": 0.5, "preco": 104}
+    await p("POST", "/ordens", ordem)
+    await p("POST", "/posicoes/fechar-limite", fl)
+    await p("POST", "/posicoes/fechar", {"corretora": "kraken", "moeda": "SOL", "fracao": 0.75})
+    e, j, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 0.1})
+    ver("ordens de fecho que já cobrem a posição toda", e == 400 and "esta posição toda" in j["detail"] and len([o for o in k.ordens.values() if o["orderType"] == "lmt"]) == 1, j)
+    # Uma ordem de entrada ao lado de uma de fecho: cada uma aparece como o que é, e fechar a posição não leva a de entrada
+    e, j, _ = await p("POST", "/ordens", {**ordem, "tipo": "limite", "preco": 95, "stop": None, "alvo": None, "valor": 100})
+    os_ = (await p("GET", "/conta"))[1]["ordens"]
+    entrada = next((o for o in os_ if o["id"] == j.get("ordem")), {})
+    ver("ordem de entrada e ordem de fecho lado a lado", len(os_) == 2 and "tipo" not in entrada and entrada.get("lado") == "long" and abs(entrada.get("valor", 0) - 100) < 5
+        and [o["preco"] for o in os_ if o.get("tipo") == "fecho"] == [104], os_)
+    await p("POST", "/posicoes/fechar", {"corretora": "kraken", "moeda": "SOL", "fracao": 1})
+    ver("fechar a posição deixa a ordem de entrada", [o["limitPrice"] for o in k.ordens.values()] == [95.0] and not k.pos, k.ordens)
+    await p("POST", "/ordens/cancelar", {"corretora": "kraken", "moeda": "SOL", "id": j["ordem"]})
+    ver("kraken: fica tudo limpo outra vez", not k.pos and not k.ordens, (k.pos, k.ordens))
+    # Uma posição mais pequena do que o mínimo da corretora: uma parte não dá, mas toda vai (quem decide é a corretora)
+    b.pos["solusd-perp"] = {"q": 0.05, "px": 100.0, "alav": 5}
+    fl = {"corretora": "bitstamp", "moeda": "SOL", "fracao": 0.5, "preco": 104}
+    e, j, _ = await p("POST", "/posicoes/fechar-limite", fl)
+    e2, j2, _ = await p("POST", "/posicoes/fechar-limite", {**fl, "fracao": 1})
+    ver("bitstamp: resto de posição abaixo do mínimo", e == 400 and "mínimo" in j["detail"] and e2 == 200 and [o["amount"] for o in b.ordens.values()] == ["0.05"], (j, j2, b.ordens))
+    b.pos.clear(); b.ordens.clear()
+    await asyncio.sleep(2.5)
+
     # ---------- Moedas em milhares e conta unificada ----------
     e, j, _ = await p("POST", "/ordens", {**ordem, "corretora": "hyperliquid", "moeda": "PEPE", "valor": 300, "stop": 0.0000095, "alvo": 0.000012})
     x = next(x for x in (await p("GET", "/conta"))[1]["posicoes"] if x["moeda"] == "PEPE")
     ver("kPEPE convertido para PEPE", abs(x["qtd"] - 3e7) < 2000 and abs(x["entrada"] - 1e-5) < 1e-12 and abs(x["stop"] - 9.5e-6) < 1e-12, x)
+    e, j, _ = await p("POST", "/posicoes/fechar-limite", {"corretora": "hyperliquid", "moeda": "PEPE", "fracao": 0.5, "preco": 0.0000112})
+    na_h = [(o["sz"], o["limitPx"], o["side"]) for o in h.ordens.values() if not o["isTrigger"]]
+    o = next((o for o in (await p("GET", "/conta"))[1]["ordens"] if o.get("tipo") == "fecho"), {})
+    ver("fecho a limite de PEPE vai em kPEPE e volta em PEPE", e == 200 and na_h == [("15000", "0.0112", "A")] and abs(o.get("qtd", 0) - 1.5e7) < 1 and abs(o.get("preco", 0) - 1.12e-5) < 1e-12, (j, na_h, o))
+    e, j, _ = await p("POST", "/posicoes/fechar-limite", {"corretora": "hyperliquid", "moeda": "PEPE", "fracao": 0.25, "preco": 0.0000099})
+    ver("o preço atual de PEPE aparece em PEPE na recusa", e == 400 and "acima do atual (0.00001)" in j["detail"], j)
     h.modo = "unifiedAccount"
     j = (await p("GET", "/conta"))[1]
     ver("conta unificada da Hyperliquid", j["saldos"]["hyperliquid"] == {"total": 778.5, "livre": 700}, j["saldos"])

@@ -264,6 +264,32 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .nivel input[type=color] { appearance: none; width: 34px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; grid-column: 3; } .nivel input[type=color]::-webkit-color-swatch-wrapper { padding: 0; } .nivel input[type=color]::-webkit-color-swatch { border: 1px solid #ffffff30; border-radius: 6px; }
 .novo-nivel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 
+/* Pegas do stop e do alvo, por cima das velas: arrasta-se a etiqueta e a linha vai atrás. Da pega da entrada nasce o que faltar. */
+.pegas { position: absolute; left: 0; top: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.pegas[hidden], .pega[hidden], #grafico.a-escolher .pegas { display: none; }
+.pega { position: absolute; inset: 0 0 auto; height: 0; color: var(--texto-2); }
+.pega.em-stop { color: var(--short); } .pega.em-alvo { color: var(--long); }
+.pega.em-fecho .pega-linha { border-top-style: dashed; } /* uma ordem à espera: tracejada, como a linha que a app lhe desenha */
+.pega-linha { position: absolute; inset: 0 0 auto; border-top: 1px solid; display: none; }
+.pega:is(.com-linha, .a-arrastar, .pendente) .pega-linha { display: block; } .pega.a-arrastar.fora .pega-linha { display: none; } .pega.com-linha.fora .pega-linha { display: block; }
+.pega-caixa { position: absolute; left: 8px; top: 0; transform: translateY(calc(-50% + var(--fora, 0px))); display: flex; height: 24px; border-radius: 7px; background: var(--cartao); box-shadow: 0 2px 10px #0009; pointer-events: auto; font-size: 12px; font-weight: 500; white-space: nowrap; }
+.pega-caixa::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 1px solid; opacity: .5; pointer-events: none; }
+.pega-corpo { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 7px; color: inherit; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pega-corpo svg { width: 7px; height: 11px; fill: currentColor; opacity: .75; flex: none; }
+.pega-corpo b { color: var(--texto); font-weight: 600; } .pega-corpo b:empty, .pega-ganho:empty { display: none; }
+.pega-ganho.long { color: var(--long); } .pega-ganho.short { color: var(--short); }
+.pegas.estreita .pega:is(.varias, .em-fecho):not(.a-arrastar) .pega-ganho { display: none; } /* num ecrã estreito, as etiquetas mais compridas (com o nome da corretora, ou de uma ordem de fecho) só mostram o resultado a arrastar */
+.pega-tirar { position: relative; width: 22px; display: grid; place-items: center; color: var(--texto-3); border-left: 1px solid var(--linha); border-radius: 0 7px 7px 0; }
+.pega-tirar:hover { color: var(--texto); background: var(--campo); }
+.pega-tirar svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.pega.em-entrada .pega-tirar, .pega.a-arrastar .pega-tirar { display: none; }
+.pega.a-arrastar, .pega.pendente { z-index: 1; } /* a que se arrasta passa por cima das outras */
+.pega.a-arrastar .pega-corpo { cursor: grabbing; } .pega.a-arrastar .pega-caixa { background: var(--campo); box-shadow: 0 6px 20px #000c; }
+.pega.fora .pega-caixa, .pega.pendente .pega-caixa { opacity: .55; } .pega.pendente .pega-corpo { cursor: progress; }
+.pega.invalida { color: var(--texto-3); } .pega.invalida .pega-ganho { color: var(--texto-3); }
+/* Com o dedo, a etiqueta é um pouco maior e a zona de toque passa dos 36 px de altura. As alturas (24 e 28 px) são as do js/pegas.js. */
+@media (pointer: coarse) { .pega-caixa { height: 28px; font-size: 12.5px; } .pega-corpo::before, .pega-tirar::before { content: ''; position: absolute; inset: -6px 0; } .pega-corpo::before { left: -8px; } .pega-tirar { width: 30px; } .pega-tirar::before { right: -8px; } }
+
 /* ---------- Moedas ---------- */
 .procura { position: sticky; top: 0; z-index: 2; background: var(--painel); padding: 12px 12px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .procura .entrada { min-height: 38px; } .procura .entrada input { font-weight: 400; font-size: 14px; padding: 6px 0; }
@@ -321,11 +347,18 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .p-topo + div { padding: 12px 16px; }
 .p-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
 .pos { background: var(--cartao); border-radius: 12px; padding: 14px 16px 16px; display: grid; gap: 12px; } .pos .regua .baixo::before { background: var(--cartao); }
-.p-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .p-cab button { text-align: left; line-height: 1.6; } .p-cab b { font-size: 16px; }
+.p-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .p-cab button { text-align: left; line-height: 1.6; } .p-cab b { font-size: 16px; } .p-cab .s, .p-cab button > :is(.long, .short) { white-space: nowrap; }
 .p-cab button > :is(.long, .short), .t-titulo > :is(span.long, span.short) { font-size: 12px; font-weight: 600; padding: 3px 7px; border-radius: 6px; vertical-align: 1px; margin: 0 2px; } .p-cab button > .long, .t-titulo > span.long { background: var(--long-fundo); } .p-cab button > .short, .t-titulo > span.short { background: var(--short-fundo); }
 .p-ganho { text-align: right; line-height: 1.35; white-space: nowrap; } .p-ganho b { font-size: 17px; } .p-ganho span { font-size: 12px; color: var(--texto-2); display: block; }
 .p-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; } .p-nums div { display: grid; line-height: 1.45; } .p-nums dt { font-size: 12px; color: var(--texto-2); } .p-nums dd { white-space: nowrap; font-weight: 500; font-size: 13px; }
-.p-acoes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; } .p-acoes .mini { min-height: 34px; padding: 0 6px; grid-column: span 2; } .p-acoes .mini:nth-child(n+4) { grid-column: span 3; }
+/* O stop e o alvo à vista (um toque abre a janela para os mudar), as ordens de fecho à espera e o botão de fechar */
+.p-acoes { display: grid; gap: 8px; } .p-saidas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.p-saida { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 12px; border-radius: 8px; background: var(--campo); font-size: 13px; color: var(--texto-2); text-align: left; white-space: nowrap; transition: background .15s; }
+.p-saida:hover { background: var(--aceso); } .p-saida b { font-weight: 600; margin-right: auto; } .p-saida b.sem { color: var(--texto-3); font-weight: 400; }
+.p-saida svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--texto-3); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.p-fechos { display: grid; gap: 4px; } .p-fecho { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 12px; border-radius: 8px; border: 1px dashed var(--aceso); font-size: 13px; color: var(--texto-2); } .p-fecho b { color: var(--texto); font-weight: 600; }
+.p-fecho .icone { width: 34px; height: 32px; } .p-fecho .icone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.p-fechar { min-height: 36px; }
 .fechada { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 11px 0; border-bottom: 1px solid var(--linha); } .fechada .s { font-size: 13px; } .fechada > :nth-child(2n) { text-align: right; white-space: nowrap; justify-self: end; }
 .p-resumo { color: var(--texto-2); font-size: 13px; }
 #posicoes { container: posicoes / inline-size; }
@@ -335,9 +368,9 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
   .p-cab { grid-area: cab; } .pos .regua { grid-area: regua; } .p-nums { grid-area: nums; } .p-acoes { grid-area: acoes; }
 }
 @container posicoes (min-width: 800px) { /* aqui os cinco botões cabem numa linha */
-  .pos { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); } .p-acoes { display: flex; } .p-acoes .mini { flex: 1 1 auto; padding: 0 8px; }
+  .pos { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); } .p-acoes { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .p-fechos { grid-column: 1 / -1; grid-row: 2; } .p-fechar { padding: 0 24px; }
 }
-@media (max-width: 1079px) { .p-topo { margin: 0 -16px; } .p-topo + div { padding: 14px 0; } .p-acoes .mini { min-height: 40px; } }
+@media (max-width: 1079px) { .p-topo { margin: 0 -16px; } .p-topo + div { padding: 14px 0; } .p-acoes .mini, .p-saida { min-height: 40px; } }
 
 /* ---------- Resultados ---------- */
 .r-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: var(--painel); padding: 10px 16px; } .r-filtros .seg { flex: 0 1 400px; }
@@ -462,6 +495,7 @@ dialog::backdrop { background: #000b; }
 .d-corpo { display: grid; gap: 16px; } .d-corpo h2:focus { outline: 0; } .d-fim { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 /* Numa janela comprida, os botões ficam sempre à vista em baixo, e o que passa por trás deles esbate-se */
 #caixa .d-fim { position: sticky; bottom: -22px; z-index: 1; margin: -6px -22px -22px; padding: 14px 22px 22px; background: linear-gradient(to top, var(--cartao) 78%, #171a2000); } .d-fim .cta { width: auto; min-height: 42px; font-size: 15px; } .d-fim .simples { min-height: 42px; }
+@media (max-width: 379px) { #caixa .d-fim { gap: 8px; } #caixa .d-fim .cta { padding: 0 14px; } #caixa .d-fim .simples { padding: 0 12px; } } /* para os dois botões caberem lado a lado */
 #avisos { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(80px + var(--fundo-seguro)); display: grid; gap: 8px; justify-items: center; pointer-events: none; width: min(460px, calc(100vw - 24px)); }
 @media (min-width: 1080px) { #avisos { bottom: 24px; } }
 @media (max-width: 1079px) {

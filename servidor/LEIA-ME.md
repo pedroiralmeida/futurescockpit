@@ -22,7 +22,8 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
-Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam.
+Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.1).
 
 ## Experimentar no próprio PC
 
@@ -36,6 +37,27 @@ venv/bin/python servidor.py
 ```
 
 No Windows, troca `venv/bin/` por `venv\Scripts\`. Na app, o endereço é `http://localhost:8787`.
+
+## Fechar uma posição com uma ordem limite
+
+Desde a versão 1.1, a app pode pedir ao servidor uma ordem limite que só fecha: numa posição long é uma venda acima do preço
+atual, num short é uma compra abaixo dele. Vai para a corretora marcada como "só reduz" (reduce-only), ou seja, fecha o que
+houver da posição e nunca abre uma ao contrário.
+
+- Escolhes a parte da posição e o preço. Juntas, as ordens de fecho de uma posição não passam do tamanho dela.
+- O preço tem de ficar para lá do preço atual. Do lado de cá a ordem executava logo: para isso há o fecho a mercado.
+- Cancela-se como qualquer outra ordem, e fechar a posição toda a mercado cancela as que estiverem postas.
+- Se a posição acabar de outra maneira (stop, alvo, liquidação, ou fechada no site da corretora), o servidor cancela as ordens
+  de fecho que ficaram, uns segundos depois, mesmo com a app fechada. No stop e no alvo não mexe.
+- Se a corretora mostrar a ordem sem a marca de "só reduz", o servidor cancela-a logo e escreve isso no registo dele.
+- Quando uma ordem de fecho executa, na Kraken e na Bitstamp o stop e o alvo continuam com o tamanho que tinham. Como também
+  só reduzem, devem fechar apenas o que restar (está na lista do que falta confirmar, mais abaixo). Na Hyperliquid acompanham
+  o tamanho da posição.
+
+Para quem quiser ver por dentro: o pedido é `POST /api/posicoes/fechar-limite` com `corretora`, `moeda`, `fracao` (de 0 a 1, a
+parte da posição de agora), `preco` e `pedido`. Em `GET /api/conta` estas ordens vêm em `ordens` com `tipo: "fecho"`, o `lado`
+da posição que fecham, o `preco`, a `qtd` em moedas e, quando a corretora a dá, a hora em que foram criadas (`criada`).
+Cancelam-se em `POST /api/ordens/cancelar`, como as outras.
 
 ## Chaves das corretoras
 
@@ -66,5 +88,12 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 - Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
-- **Ainda não foi usado com uma conta verdadeira.** Começa pelo valor mínimo e confirma no site da corretora que a posição, o stop
-  e o alvo ficaram como a app diz.
+- O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem
+  `Gtc` com `reduce_only`). Na Bitstamp junta dois parâmetros que o servidor já usava em separado (ordem limite e `reduce_only`):
+  não ficou confirmado na documentação dela que os aceita juntos, por isso experimenta primeiro na conta de teste.
+- Não ficou confirmado o que cada corretora faz a uma ordem de fecho quando a posição acaba. O servidor não conta com isso:
+  cancela ele as que ficarem sem posição.
+- Também não ficou confirmado, na Kraken e na Bitstamp, o que acontece a um stop maior do que a posição que restou depois de
+  uma ordem de fecho executar. Por ser uma ordem que só reduz deve fechar só o que resta, mas confirma-o com um valor pequeno.
+- **Ainda não foi usado com uma conta verdadeira.** Começa pelo valor mínimo e confirma no site da corretora que a posição, o stop,
+  o alvo e as ordens de fecho ficaram como a app diz.

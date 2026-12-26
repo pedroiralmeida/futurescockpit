@@ -82,6 +82,93 @@ const t0 = Math.floor(p.aberta / 1000) + 60;
 f = C.recuperar('SOL', [{ t: t0 - 600, o: 90, h: 90, l: 80, c: 90 }, { t: t0, o: 100, h: 101, l: 99, c: 100 }, { t: t0 + 60, o: 100, h: 112, l: 94, c: 100 }]);
 certo('ignora velas anteriores à abertura e, na dúvida, conta o stop', f.length === 1 && f[0].que === 'stop' && f[0].p.saida === 95);
 
+console.log('Ordens a limite para fechar');
+limpar();
+const erroDe = (fn) => { try { fn(); return ''; } catch (x) { return x.message; } };
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5, stop: 95, alvo: 120 }, l100);
+const qtd0 = p.qtd, livreAntes = C.livre('kraken');
+certo('num long, o preço da ordem de fecho tem de ficar acima do atual', /acima do atual/.test(erroDe(() => C.fecharLimite(p.id, { preco: 99, qtd: qtd0 / 2 }, 100))) && /acima do atual/.test(erroDe(() => C.fecharLimite(p.id, { preco: 100, qtd: qtd0 / 2 }, 100))));
+certo('sem preço atual não se põe a ordem', /não há preço/.test(erroDe(() => C.fecharLimite(p.id, { preco: 105, qtd: 1 }))));
+let o1 = C.fecharLimite(p.id, { preco: 105, qtd: qtd0 / 2 }, 100);
+certo('ordem de fecho guardada com a posição, o lado dela e a quantidade em moedas', o1.tipo === 'fecho' && o1.pid === p.id && o1.lado === 'long' && perto(o1.qtd, qtd0 / 2) && C.ordens().length === 1 && C.fechos(p.id).length === 1);
+certo('uma ordem de fecho não prende margem', perto(C.livre('kraken'), livreAntes, 1e-9));
+certo('uma versão antiga da app não a toma por ordem de entrada (não fica com o estado pendente)', o1.estado !== 'pendente' && o1.valor === undefined);
+certo('não deixa pôr ordens para mais do que a posição tem', /só dá para pôr mais 50/.test(erroDe(() => C.fecharLimite(p.id, { preco: 106, qtd: qtd0 * 0.6 }, 100))), erroDe(() => C.fecharLimite(p.id, { preco: 106, qtd: qtd0 * 0.6 }, 100)));
+let o2 = C.fecharLimite(p.id, { preco: 108, qtd: qtd0 / 2 }, 100);
+certo('com a posição toda coberta por ordens, recusa mais', /posição toda/.test(erroDe(() => C.fecharLimite(p.id, { preco: 109, qtd: 0.01 }, 100))));
+certo('abaixo do preço da ordem não executa', C.avaliar('kraken', 'SOL', 104.9).length === 0 && C.fechos(p.id).length === 2);
+f = C.avaliar('kraken', 'SOL', 105.3);
+p = C.posicoes()[0];
+const ev = p.eventos.at(-1);
+certo('executa ao preço da ordem, não ao do mercado, e só a parte pedida', f.length === 1 && f[0].que === 'fecho' && ev.preco === 105 && perto(ev.qtd, qtd0 / 2) && perto(p.qtd, qtd0 / 2) && ev.motivo === 'ordem limite' && ev.tipo === 'parcial');
+certo('paga a comissão maker', perto(ev.comissao, 105 * (qtd0 / 2) * 0.0002, 1e-9), ev.comissao);
+certo('a outra ordem continua à espera', C.fechos(p.id).length === 1 && C.fechos(p.id)[0].id === o2.id);
+C.cancelar(o2.id);
+certo('cancela-se como as outras', C.fechos(p.id).length === 0 && C.ordens().length === 0);
+// A posição fecha por outra razão: as ordens de fecho dela deixam de valer
+o2 = C.fecharLimite(p.id, { preco: 108, qtd: p.qtd }, 106);
+f = C.avaliar('kraken', 'SOL', 94);
+certo('saiu no stop: a ordem de fecho fica cancelada e não executa depois', f.length === 1 && f[0].que === 'stop' && C.ordens().length === 0 && C.avaliar('kraken', 'SOL', 109).length === 0 && L.estado.sim.ordens[o2.id].estado === 'cancelada');
+// Fecha tudo por ordem limite
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'short', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
+certo('num short, o preço tem de ficar abaixo do atual', /abaixo do atual/.test(erroDe(() => C.fecharLimite(p.id, { preco: 101, qtd: p.qtd }, 100))));
+C.fecharLimite(p.id, { preco: 96, qtd: p.qtd }, 100);
+certo('short: acima do preço da ordem não executa', C.avaliar('kraken', 'SOL', 96.1).length === 0);
+f = C.avaliar('kraken', 'SOL', 95.5);
+certo('short fechado todo pela ordem: vai para o histórico com o motivo certo', f.length === 1 && f[0].que === 'fecho' && C.posicoes().length === 0 && C.historico()[0].motivo === 'ordem limite' && C.historico()[0].saida === 96 && C.historico()[0].realizado > 0);
+// Fechar à mão uma parte: a ordem de fecho fica com a quantidade dela, mas nunca fecha mais do que resta
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
+C.fecharLimite(p.id, { preco: 110, qtd: p.qtd }, 100);
+C.fechar(p.id, 0.75, livro(102));
+f = C.avaliar('kraken', 'SOL', 110);
+certo('depois de fechar 75 % à mão, a ordem fecha só o que resta', f.length === 1 && C.posicoes().length === 0 && perto(C.historico()[0].eventos.at(-1).qtd, p.qtd * 0.25, 1e-9));
+// O preço salta por cima de uma ordem de fecho e do alvo no mesmo instante
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5, alvo: 110 }, l100);
+C.fecharLimite(p.id, { preco: 105, qtd: p.qtd * 0.5 }, 100);
+C.fecharLimite(p.id, { preco: 112, qtd: p.qtd * 0.5 }, 100);
+f = C.avaliar('kraken', 'SOL', 113);
+certo('salto por cima de tudo: primeiro a ordem de fecho mais perto, depois o alvo, e a ordem para lá do alvo não executa', f.length === 2 && f[0].que === 'fecho' && f[1].que === 'alvo' && C.posicoes().length === 0 && C.ordens().length === 0 && C.historico()[0].eventos.at(-2).preco === 105 && C.historico()[0].eventos.at(-1).preco === 110, f.map((x) => x.que));
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'short', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
+C.fecharLimite(p.id, { preco: 97, qtd: p.qtd * 0.25 }, 100);
+C.fecharLimite(p.id, { preco: 95, qtd: p.qtd * 0.25 }, 100);
+f = C.avaliar('kraken', 'SOL', 94);
+certo('short sem alvo: as duas ordens executam, da mais perto para a mais longe', f.length === 2 && f.every((x) => x.que === 'fecho') && C.posicoes()[0].eventos.at(-2).preco === 97 && C.posicoes()[0].eventos.at(-1).preco === 95 && perto(C.posicoes()[0].qtd, p.qtd * 0.5, 1e-9));
+// Mudar o preço de uma ordem de fecho
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
+o1 = C.fecharLimite(p.id, { preco: 105, qtd: p.qtd / 2 }, 100);
+certo('mudar o preço de uma ordem de fecho', C.mudarFecho(o1.id, 103, 100).preco === 103 && C.fechos(p.id)[0].preco === 103 && perto(C.fechos(p.id)[0].qtd, p.qtd / 2));
+certo('não deixa mudar para o lado errado do preço, e a ordem fica como estava', /acima do atual/.test(erroDe(() => C.mudarFecho(o1.id, 99, 100))) && C.fechos(p.id)[0].preco === 103);
+f = C.avaliar('kraken', 'SOL', 103.2);
+certo('executa ao preço novo', f.length === 1 && f[0].que === 'fecho' && f[0].p.eventos.at(-1).preco === 103);
+certo('uma ordem que já executou não se muda', /já não está à espera/.test(erroDe(() => C.mudarFecho(o1.id, 104, 100))));
+certo('validarFecho: num short tem de ficar abaixo', /abaixo do atual/.test(C.validarFecho('short', 100, 100.5)) && C.validarFecho('short', 100, 99) === '' && C.validarFecho('long', 100, 101) === '');
+// A posição fechou noutro dispositivo com uma versão antiga, que não sabe cancelar as ordens de fecho: aqui deixam de contar
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
+o1 = C.fecharLimite(p.id, { preco: 105, qtd: p.qtd }, 100);
+L.estado.sim.posicoes[p.id] = { ...L.estado.sim.posicoes[p.id], estado: 'fechada', fechada: Date.now(), qtd: 0 };
+certo('ordem de fecho de uma posição que já fechou não aparece nem executa', C.ordens().length === 0 && C.avaliar('kraken', 'SOL', 106).length === 0);
+// Com a app fechada
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'hyperliquid', valor: 500, alav: 5, stop: 95, alvo: 110 }, l100);
+C.fecharLimite(p.id, { preco: 104, qtd: p.qtd / 2 }, 100);
+C.fecharLimite(p.id, { preco: 115, qtd: p.qtd / 2 }, 100);
+const t1 = Math.floor(Date.now() / 1000) + 120;
+f = C.recuperar('SOL', [{ t: t1, o: 100, h: 104.5, l: 99, c: 103 }]);
+certo('app fechada: a vela chegou à ordem de fecho e ela conta, ao preço dela', f.length === 1 && f[0].que === 'fecho' && f[0].p.eventos.at(-1).preco === 104 && f[0].p.eventos.at(-1).estimado === true && perto(C.posicoes()[0].qtd, p.qtd / 2));
+f = C.recuperar('SOL', [{ t: t1 + 60, o: 103, h: 116, l: 102, c: 115 }]);
+certo('app fechada: o alvo vem antes de uma ordem de fecho mais longe, e essa fica cancelada', f.length === 1 && f[0].que === 'alvo' && C.posicoes().length === 0 && C.ordens().length === 0);
+limpar();
+p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'hyperliquid', valor: 500, alav: 5, stop: 95 }, l100);
+C.fecharLimite(p.id, { preco: 104, qtd: p.qtd }, 100);
+f = C.recuperar('SOL', [{ t: t1, o: 100, h: 105, l: 94, c: 100 }]);
+certo('app fechada: se a mesma vela toca no stop e na ordem de fecho, conta o stop', f.length === 1 && f[0].que === 'stop' && C.ordens().length === 0);
+
 console.log('Escolha da corretora');
 const livros = { kraken: livro(100, 0.02), bitstamp: livro(100, 0.01), hyperliquid: livro(100, 0.005) };
 const ativas = ['kraken', 'bitstamp', 'hyperliquid'];

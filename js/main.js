@@ -1,5 +1,5 @@
 // Junta tudo: navegação, topo, gráfico, bilhete de ordem, posições e conta.
-import { $, $$, el, preco, pctSinal, pct, dolar, curto, aviso, lerNumero, limitar, botaoIcone } from './util.js';
+import { $, $$, el, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone } from './util.js';
 import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, velas, tempo } from './mercado.js';
 import { carregarMercados, seguirMarcas, nomeCorretora } from './corretoras.js';
 import { ler, estado, local, gravarLocal, mudou, mudarPrefs } from './loja.js';
@@ -9,6 +9,7 @@ import * as srv from './servidor.js';
 import { iniciarSync } from './sincronizar.js';
 import { Grafico, FONTES_RSI } from './grafico.js';
 import { Desenhos } from './desenhos.js';
+import { Pegas } from './pegas.js';
 import { ecraDesenhos } from './ecra-desenhos.js';
 import { seguirFunding, contagem } from './funding.js';
 import { criarCaixa } from './caixa.js';
@@ -19,7 +20,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.5.3';
+const VERSAO = '1.6.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -229,6 +230,7 @@ const grafico = new Grafico($('#tela'), {
   ajustar: (q) => ajustarIndicador(q),
 });
 $('#g-agora').onclick = () => grafico.aoPresente();
+const pegas = new Pegas(grafico); // etiquetas para arrastar o stop e o alvo das posições abertas
 function montarGrafico() { corpo.classList.toggle('sem-velas', !vista().preco); grafico.montar(); linhas(); avisoGrafico(); }
 
 // Faixa por cima do gráfico: diz o que se está a fazer e traz os botões para isso. Sem texto, esconde-se.
@@ -285,11 +287,12 @@ function linhas() {
     l.push({ preco: p.entrada, cor: 'texto-2', texto: `${p.lado === 'long' ? 'Long' : 'Short'} ${nomeCorretora(p.corretora)}` }, { preco: p.stop, cor: 'short', texto: 'Stop' }, { preco: p.alvo, cor: 'long', texto: 'Alvo' }, { preco: contas.liquidacao(p), cor: 'short', texto: 'Liquidação', tracejada: true });
   }
   if (ecra() !== 'indicadores') {
-    for (const o of contas.ordens()) if (o.moeda === local.moeda) l.push({ preco: o.preco, cor: 'texto-2', texto: `Ordem ${o.lado}`, tracejada: true });
+    for (const o of contas.ordens()) if (o.moeda === local.moeda) l.push({ preco: o.preco, cor: 'texto-2', texto: o.tipo === 'fecho' ? 'Fecho' : `Ordem ${o.lado}`, tracejada: true });
     l.push(...rascunho);
   }
   const s = JSON.stringify(l);
   if (s !== linhasPostas) { linhasPostas = s; grafico.porLinhas(l); }
+  pegas.desenhar(ecra() !== 'indicadores');
 }
 // O que o bilhete e as posições podem pedir ao gráfico
 const noGrafico = {
@@ -409,6 +412,8 @@ let pararMarcas = () => {}, vigiados = '';
 const FEITO = {
   stop: (p) => [`${p.moeda}: saiu no stop a ${preco(p.saida)}.`, 'mau'], alvo: (p) => [`${p.moeda}: chegou ao alvo, a ${preco(p.saida)}.`, 'bom'],
   liquidada: (p) => [`${p.moeda}: posição liquidada, a margem perdeu-se.`, 'mau'], limite: (p) => [`${p.moeda}: ordem ${p.lado} executada a ${preco(p.entrada)}.`, 'bom'],
+  // Ordem a limite que fechou a posição, ou parte dela
+  fecho: (p) => { const u = p.eventos.at(-1); return [`${p.moeda}: ordem de fecho executada a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau']; },
 };
 const contar = (feito, sufixo = '') => { for (const f of feito) { const [t, c] = FEITO[f.que](f.p); aviso(t + sufixo, c); } };
 

@@ -107,7 +107,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     dl.replaceChildren(...[
       v > 0 && linha('Posição', `${dolar(v)} com ${dolar(v / f.alav)} de margem`),
       custo && linha('Custo de abrir e fechar', `${dolar(custo.total)} (${pct(custo.total / v, 3)})`),
-      perde !== null && linha('Se bater no stop', dolarSinal(perde), '.short'),
+      perde !== null ? linha('Se bater no stop', dolarSinal(perde), '.short') : v > 0 && linha('Sem stop, podes perder até', dolar(v / f.alav), '.short'),
       ganha !== null && linha('Se chegar ao alvo', dolarSinal(ganha), '.long'),
       perde < 0 && ganha > 0 && linha('Ganho por dólar arriscado', num(ganha / -perde, 2) + ' $'),
       liq > 0 && linha('Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`, '.ambar'),

@@ -7,7 +7,7 @@ import * as sim from './conta.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import { iniciarSync } from './sincronizar.js';
-import { Grafico } from './grafico.js';
+import { Grafico, FONTES_RSI } from './grafico.js';
 import { Desenhos } from './desenhos.js';
 import { ecraDesenhos } from './ecra-desenhos.js';
 import { seguirFunding, contagem } from './funding.js';
@@ -19,7 +19,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.4.0';
+const VERSAO = '1.5.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -32,7 +32,10 @@ const ecra = () => corpo.dataset.ecra;
 // Abre na aba em que ficou, ou na que se escolheu ao carregar sem largar no ícone da app (?ir=posicoes)
 const pedida = new URLSearchParams(location.search).get('ir');
 if (pedida) history.replaceState(history.state, '', location.pathname);
-corpo.dataset.ecra = [...ABAS, 'posicoes'].includes(pedida) ? pedida : ABAS.includes(local.ecra) ? local.ecra : 'grafico';
+// Se a entrada do histórico em que se está já traz um ecrã e uma moeda (recarregou-se a app, ou voltou-se atrás depois disso), abre aí
+const guardado = !pedida && history.state?.fc === 1 ? history.state.e : null;
+if (guardado?.moeda) local.moeda = guardado.moeda;
+corpo.dataset.ecra = [...ABAS, 'posicoes'].includes(pedida) ? pedida : [...ABAS, 'posicoes', 'conta'].includes(guardado?.ecra) ? guardado.ecra : ABAS.includes(local.ecra) ? local.ecra : 'grafico';
 
 function ir(novo) {
   const antes = ecra();
@@ -106,28 +109,77 @@ $('#g-cheio').onclick = () => ecraInteiro(!inteiro());
 $('#g-moeda').onclick = () => trocarMoeda();
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) ecraInteiro(false); });
 
-// O botão de voltar do telemóvel fecha o que estiver aberto, ou volta ao gráfico, em vez de sair da app. Para isso há sempre
-// uma entrada a mais no histórico enquanto houver alguma coisa para fechar.
-const haParaFechar = () => troca.open || $('#caixa').open || inteiro() || !!desenhos.modo || corpo.classList.contains('ordem-aberta') || (!largo.matches && (corpo.classList.contains('trade-aberto') || ecra() !== 'grafico'));
-let recuos = 0;
-function guardarVolta() {
-  const ha = haParaFechar();
-  if (ha && (!history.state?.dentro || recuos)) history.pushState({ dentro: true }, '');
-  else if (!ha && history.state?.dentro && !recuos) { recuos++; history.back(); }
+// ---------- Botão de voltar ----------
+// O histórico do browser acompanha a app, para o botão de voltar do telemóvel desfazer o último passo em vez de sair dela. Cada ecrã
+// ou moeda por onde se passa fica como uma entrada do histórico, e o que se abre por cima (lista de moedas, bilhete, janela, ecrã
+// inteiro) como outra. As entradas nascem quando se toca em alguma coisa: ao voltar, o Chrome salta as que uma página cria sozinha.
+// Fechar pelo ecrã o que se abriu recua no histórico, para não ficarem lá entradas a mais.
+const VISTAS = ['grafico', 'indicadores']; // ecrãs em que a moeda faz parte do que se vê
+let ordemSuspensa = false; // o bilhete está escondido só enquanto se escolhe um preço no gráfico
+const aberto = () => [corpo.classList.contains('conta-aberta') && 'conta', inteiro() && 'inteiro', (corpo.classList.contains('ordem-aberta') || ordemSuspensa) && 'ordem',
+  corpo.classList.contains('trade-aberto') && !largo.matches && 'trade', grafico.aEscolher && 'escolher', (desenhos.modo || desenhos.escolhido) && 'desenho', troca.open && 'troca', $('#caixa').open && 'caixa'].filter(Boolean);
+const agora = () => { const e = ecra(); return { ecra: e, moeda: VISTAS.includes(e) ? local.moeda : '', aberto: aberto().join(' ') }; };
+const igual = (a, b) => !!a && !!b && a.ecra === b.ecra && a.moeda === b.moeda && a.aberto === b.aberto;
+const lista = (s) => (s.aberto ? s.aberto.split(' ') : []);
+const pilha = []; // o estado de cada entrada do histórico (as que se conhecem); 'pos' é aquela em que se está
+let pos = history.state?.fc === 1 ? history.state.n : 0, aRecuar = false, aRepor = false, aConferir = false;
+const entrada = (n) => ({ fc: 1, n, e: pilha[n] });
+const trocarEntrada = (s) => { pilha[pos] = s; history.replaceState(entrada(pos), ''); };
+function recuar(n) { aRecuar = true; pos -= n; history.go(-n); }
+// Chama-se sempre que muda o que está à vista. A conferência faz-se no fim do gesto, para vários passos seguidos darem uma entrada só.
+function guardarVolta() { if (aConferir) return; aConferir = true; queueMicrotask(() => { aConferir = false; conferir(); }); }
+function conferir() {
+  if (aRecuar || aRepor) return; // confere-se outra vez quando acabar
+  const s = agora(), t = pilha[pos];
+  if (igual(s, t)) return;
+  if (!t) return trocarEntrada(s); // arranque
+  const cs = lista(s), ct = lista(t), fechou = ct.some((c) => !cs.includes(c)), abriu = cs.some((c) => !ct.includes(c)), sitio = s.ecra !== t.ecra || s.moeda !== t.moeda;
+  if (fechou && !abriu && !sitio) {
+    // Fechou-se pelo ecrã o que estava aberto: recua-se até à entrada de antes de se abrir
+    let k = pos - 1;
+    while (k >= 0 && pilha[k] && pilha[k].ecra === s.ecra && pilha[k].moeda === s.moeda && !igual(s, pilha[k])) k--;
+    return igual(s, pilha[k]) ? recuar(pos - k) : trocarEntrada(s);
+  }
+  // Fechou-se e mudou-se de sítio no mesmo gesto (escolher uma moeda na lista): a entrada do que se fechou passa a ser a do sítio novo
+  if (fechou) return trocarEntrada(s);
+  // Andar de um lado para o outro entre os mesmos dois sítios não enche o histórico
+  if (!abriu && !ct.length && pos >= 2 && igual(s, pilha[pos - 1]) && igual(t, pilha[pos - 2])) return recuar(1);
+  pilha.length = pos + 1; pilha.push(s); pos++; history.pushState(entrada(pos), '');
 }
-addEventListener('popstate', () => {
-  if (recuos) { recuos--; return; }
-  if (troca.open) troca.close(); else if ($('#caixa').open) caixa.fechar(); else if (desenhos.modo) desenhos.largar(); else if (inteiro()) ecraInteiro(false); else if (corpo.classList.contains('ordem-aberta')) esconderOrdem();
-  else if (corpo.classList.contains('trade-aberto') && !largo.matches) ecras.resultados.fecharTrade(); else ir('grafico');
-  guardarVolta();
+// Põe a app como estava numa entrada do histórico
+function repor(s) {
+  aRepor = true;
+  try {
+    const quer = lista(s), fora = (nome) => !quer.includes(nome);
+    // Fecha o que estiver aberto e não fizer parte desse estado, começando pelo que está mais por cima
+    if ($('#caixa').open && fora('caixa')) caixa.fechar();
+    if (troca.open && fora('troca')) troca.close();
+    if ((desenhos.modo || desenhos.escolhido) && fora('desenho')) desenhos.largar();
+    if (grafico.aEscolher && fora('escolher')) grafico.aEscolher(null);
+    if (corpo.classList.contains('trade-aberto') && fora('trade')) ecras.resultados.fecharTrade();
+    if (corpo.classList.contains('ordem-aberta') && fora('ordem')) esconderOrdem();
+    if (inteiro() && fora('inteiro')) ecraInteiro(false);
+    if (corpo.classList.contains('conta-aberta') && fora('conta') && s.ecra !== 'conta') corpo.classList.remove('conta-aberta');
+    if (s.ecra !== ecra()) ir(s.ecra);
+    if (s.moeda && s.moeda !== local.moeda) mudarMoeda(s.moeda);
+  } catch (e) { console.warn(e); } finally { aRepor = false; }
+  guardarVolta(); // o que não deu para repor (uma janela que já não existe) deixa de constar dessa entrada
+}
+addEventListener('popstate', (e) => {
+  const st = e.state?.fc === 1 ? e.state : null;
+  if (aRecuar) { aRecuar = false; if (st) { pos = st.n; pilha[pos] ||= st.e; } return conferir(); } // foi a própria app a recuar
+  if (!st) { pos = 0; pilha.length = 0; return conferir(); } // entrada que não é da app: fica-se como se está
+  pos = st.n; pilha[pos] = st.e;
+  repor(st.e);
 });
 for (const b of $$('#barra button, #abas button')) b.onclick = () => ir(b.dataset.ir);
-$('#abrir-conta').onclick = () => { if (corpo.classList.contains('conta-aberta')) corpo.classList.remove('conta-aberta'); else ir('conta'); };
+$('#abrir-conta').onclick = () => { if (corpo.classList.contains('conta-aberta')) fecharConta(); else ir('conta'); };
+function fecharConta() { corpo.classList.remove('conta-aberta'); guardarVolta(); }
 for (const b of $$('.modo')) b.onclick = () => ir('conta');
 $('#escolher-moeda').onclick = trocarMoeda;
 document.addEventListener('pointerdown', (e) => { if (e.target === corpo && corpo.classList.contains('ordem-aberta')) esconderOrdem(); });
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (inteiro() && !document.fullscreenElement && !desenhos.modo) ecraInteiro(false); corpo.classList.remove('conta-aberta'); }
+  if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (inteiro() && !document.fullscreenElement && !desenhos.modo) ecraInteiro(false); fecharConta(); }
   if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !troca.open && ecra() !== 'resultados') { e.preventDefault(); trocarMoeda(); }
 });
 
@@ -166,7 +218,7 @@ const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, peso: $('
 const AVISOS = { erro: 'Não consegui carregar as velas. Vou tentar outra vez daqui a pouco.', 'sem grafico': 'Não há dados desta moeda nas fontes que a app usa.' };
 function avisoGrafico() {
   const a = $('#g-aviso'), v = vista();
-  a.textContent = avisoRede || AVISOS[estadoGrafico] || (v.preco || v.rsi || v.cvd || v.oi ? '' : 'Escolhe em cima o que queres ver.');
+  a.textContent = avisoRede || AVISOS[estadoGrafico] || (v.preco || v.rsi || v.cvd || v.oi || v.liq ? '' : 'Escolhe em cima o que queres ver.');
   a.hidden = !a.textContent;
 }
 const grafico = new Grafico($('#tela'), {
@@ -218,7 +270,7 @@ function vigiarFunding() {
 setInterval(pintarFunding, 1000);
 
 // Botões da aba Indicadores: cada um liga ou desliga um painel. Um indicador novo só precisa de uma linha aqui.
-const VER = [['cvd', 'CVD', 'CVD: comprado a mercado menos vendido a mercado, somado'], ['rsi', 'RSI', 'RSI: força do movimento, de 0 a 100'], ['oi', 'OI', 'Open interest: contratos abertos'], ['preco', 'Gráfico', 'As velas']];
+const VER = [['rsi', 'RSI', 'RSI: força do movimento, de 0 a 100'], ['cvd', 'CVD', 'CVD: comprado a mercado menos vendido a mercado, somado'], ['oi', 'OI', 'Open interest: contratos abertos'], ['liq', 'Liq', 'Liquidações: posições que as bolsas fecharam à força'], ['preco', 'Gráfico', 'As velas']];
 for (const [q, nome, title] of VER) {
   $('#g-ver').append(el('button.ver', { dataset: { q }, title, onclick: () => { mudarPrefs({ aba: { ...estado.prefs.aba, [q]: !estado.prefs.aba[q] } }); montarGrafico(); } }, nome));
 }
@@ -243,22 +295,33 @@ const noGrafico = {
   rascunho(l) { rascunho = l; linhas(); },
   async pedirPreco(texto) {
     const tinha = corpo.classList.contains('ordem-aberta');
-    corpo.classList.remove('ordem-aberta');
+    corpo.classList.remove('ordem-aberta'); ordemSuspensa = tinha;
     if (ecra() !== 'grafico') ir('grafico');
     desenhos.largar(); ecraInteiro(false);
     faixa(texto, [el('button.mini', { onclick: () => grafico.aEscolher?.(null) }, 'Cancelar')], 'a-fazer');
-    const p = await grafico.escolherPreco();
+    const espera = grafico.escolherPreco();
+    guardarVolta(); // o botão de voltar cancela a escolha
+    const p = await espera;
     faixa(null);
     if (tinha) corpo.classList.add('ordem-aberta');
+    ordemSuspensa = false; guardarVolta();
     return p;
   },
 };
+const NOMES_FONTE_RSI = { c: 'Fecho', o: 'Abertura', h: 'Máximo', l: 'Mínimo', hl2: '(Máximo + Mínimo) / 2', hlc3: '(Máximo + Mínimo + Fecho) / 3', ohlc4: '(Abertura + Máximo + Mínimo + Fecho) / 4' };
 function indicadores() {
-  const p = estado.prefs, campo = (rotulo, k, min, max) => {
-    const i = el('input', { type: 'text', inputmode: 'numeric', value: String(p[k]), 'aria-label': rotulo });
-    return { k, el: el('label.campo', {}, el('span.rotulo', {}, rotulo), el('div.entrada', {}, i)), ler: () => { const x = Math.round(lerNumero(i.value)); return Number.isFinite(x) ? limitar(x, min, max) : p[k]; } };
+  const p = estado.prefs, d = p.div;
+  const numero = (rotulo, valor, min, max) => {
+    const i = el('input', { type: 'text', inputmode: 'numeric', value: String(valor), 'aria-label': rotulo });
+    return { el: el('label.campo', {}, el('span.rotulo', {}, rotulo), el('div.entrada', {}, i)), ler: () => { const x = Math.round(lerNumero(i.value)); return Number.isFinite(x) ? limitar(x, min, max) : valor; } };
   };
-  const cs = [campo('Período do RSI', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
+  const campo = (rotulo, k, min, max) => ({ k, ...numero(rotulo, p[k], min, max) });
+  const cs = [campo('Período', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
+  const fonte = el('select', { 'aria-label': 'Preço de que se faz o RSI' }, ...Object.keys(FONTES_RSI).map((q) => el('option', { value: q, selected: q === p.rsiFonte }, NOMES_FONTE_RSI[q])));
+  // Divergências: os mesmos valores do "RSI Divergence Indicator" do TradingView
+  const dv = { esq: numero('Velas à esquerda do pivot', d.esq, 1, 50), dir: numero('Velas à direita do pivot', d.dir, 1, 50), min: numero('Distância mínima', d.min, 0, 500), max: numero('Distância máxima', d.max, 1, 500) };
+  const caixinha = (texto, ligada) => { const i = el('input', { type: 'checkbox', checked: ligada }); return { el: el('label.escolha', {}, i, texto), i }; };
+  const tipos = { bull: caixinha('Bullish', d.bull), bullEscondida: caixinha('Bullish escondida', d.bullEscondida), bear: caixinha('Bearish', d.bear), bearEscondida: caixinha('Bearish escondida', d.bearEscondida) };
   const escolha = (nome, opcoes, atual) => {
     const s = el('div.seg', { role: 'radiogroup', 'aria-label': nome }), marcar = () => { for (const b of s.children) b.setAttribute('aria-checked', String(b.dataset.q === s.valor)); };
     s.valor = atual;
@@ -267,11 +330,21 @@ function indicadores() {
   };
   const zero = escolha('Quando o CVD volta a zero', [['nunca', 'Nunca'], ['dia', 'Todos os dias']], p.cvd);
   const so = escolha('Bolsas do open interest', [['todas', 'Binance, Bybit e Gate'], ['binance', 'Só a Binance']], p.oi.so), em = escolha('Unidade do open interest', [['moeda', 'Moedas'], ['dolar', 'Dólares']], p.oi.em);
+  const liq = escolha('Bolsas das liquidações', [['todas', 'Binance, Bybit, OKX e Gate'], ['binance', 'Só a Binance']], p.liq.so);
+  const guardar = () => {
+    const min = dv.min.ler(), max = Math.max(min, dv.max.ler());
+    mudarPrefs({ ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), rsiFonte: fonte.value, div: { esq: dv.esq.ler(), dir: dv.dir.ler(), min, max, ...Object.fromEntries(Object.entries(tipos).map(([k, c]) => [k, c.i.checked])) },
+      cvd: zero.valor, oi: { so: so.valor, em: em.valor }, liq: { so: liq.valor } });
+    montarGrafico();
+  };
   caixa.abrir('Ajustar indicadores', [
-    el('div.campo', {}, el('h3', {}, 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el))),
+    el('div.campo', {}, el('h3', {}, 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el)), el('label.campo', {}, el('span.rotulo', {}, 'Feito com o preço de'), el('div.entrada.com-lista', {}, fonte))),
+    el('div.campo', {}, el('h3', {}, 'Divergências do RSI'), el('div.linha-2', {}, dv.esq.el, dv.dir.el, dv.min.el, dv.max.el), el('div.linha-2', {}, ...Object.values(tipos).map((c) => c.el)),
+      el('small.s', {}, 'Ligam dois pivots do RSI quando o preço faz um novo extremo e o RSI não o acompanha: bullish nos fundos (aviso de subida), bearish nos topos (aviso de descida). As escondidas são o contrário e apontam para a continuação. Seguem as regras do bot de 15 minutos. A distância conta as velas entre os dois pivots. Um pivot só fica confirmado depois de fecharem as velas à direita dele.')),
     el('div.campo', {}, el('h3', {}, 'CVD'), el('span.rotulo', {}, 'Volta a zero'), zero, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.')),
     el('div.campo', {}, el('h3', {}, 'Open interest (OI)'), el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.')),
-  ], [['Cancelar'], ['Guardar', () => { mudarPrefs({ ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), cvd: zero.valor, oi: { so: so.valor, em: em.valor } }); montarGrafico(); }]]);
+    el('div.campo', {}, el('h3', {}, 'Liquidações (Liq)'), el('span.rotulo', {}, 'Somar'), liq, el('small.s', {}, 'São as posições que as bolsas fecharam à força, em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo. A Binance e a Bybit só as dão em direto, por isso só contam enquanto tiveres a app aberta nesta moeda. Para trás há o que a Gate e a OKX guardam, em barras mais apagadas. A Binance só publica a maior liquidação de cada segundo: numa cascata, o total fica abaixo do real.')),
+  ], [['Cancelar'], ['Guardar', guardar]]);
 }
 $('#g-indicadores').onclick = indicadores;
 
@@ -286,7 +359,7 @@ function ligacaoTradingView() {
 
 // ---------- Moeda e tempo ----------
 async function mudarMoeda(m) {
-  local.moeda = m; gravarLocal(); precoAtual = NaN;
+  local.moeda = m; gravarLocal(); precoAtual = NaN; guardarVolta();
   topo(); ecras.moedas.desenhar(); linhas();
   await garantirMoeda(m);
   if (m !== local.moeda) return;
@@ -312,7 +385,7 @@ ecras.moedas = ecraMoedas($('#moedas'), { escolher: (m) => mudarMoeda(m) });
 ecras.troca = ecraMoedas($('#troca-lista'), { escolher: (m) => { troca.close(); if (!['grafico', 'indicadores'].includes(ecra())) ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.resultados = ecraResultados($('#resultados'), { prefs: () => estado.prefs, mudou: guardarVolta });
-ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, fecharPainel: () => corpo.classList.remove('conta-aberta'), mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
+ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, fecharPainel: fecharConta, mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
 for (const b of $$('#g-abrir .cta')) b.onclick = () => abrirOrdem(b.dataset.lado);
 
 // As contas do bilhete são refeitas no máximo quatro vezes por segundo

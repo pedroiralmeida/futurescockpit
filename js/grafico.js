@@ -1,9 +1,11 @@
-// O gráfico: velas, CVD, RSI e open interest, cada um no seu painel. Mostra só os que a aba em uso pedir. Desenhado com a biblioteca
+// O gráfico: velas, CVD, RSI, open interest e liquidações, cada um no seu painel. Mostra só os que a aba em uso pedir. Desenhado com a biblioteca
 // aberta do TradingView (Lightweight Charts). O que se desenha por cima das velas está em desenhos.js.
-import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
+import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
 import { velas as pedirVelas, seguirVelas, garantirMoeda, tempo, TEMPOS, fonteDe, NOMES_FONTE } from './mercado.js';
 import { Rsi, cvd, delta } from './indicadores.js';
 import { OpenInterest, NOMES_OI } from './oi.js';
+import { Liquidacoes, NOMES_LIQ } from './liquidacoes.js';
+import { divergencias, ETIQUETAS } from './divergencias.js';
 import { el, num, comSinal, curto, preco, casasDoPreco, adiar } from './util.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -12,7 +14,11 @@ const DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' })
 const COMPLETA = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 // Open interest: com casas que cheguem para se ver mexer
 const grande = (x) => (Math.abs(x) >= 1e12 ? num(x / 1e12, 3) + ' biliões' : Math.abs(x) >= 1e9 ? num(x / 1e9, 3) + ' mil M' : Math.abs(x) >= 1e6 ? num(x / 1e6, 2) + ' M' : num(x, Math.abs(x) >= 1000 ? 0 : 1));
-const PAINEIS = ['preco', 'cvd', 'rsi', 'oi'];
+const PAINEIS = ['preco', 'rsi', 'cvd', 'oi', 'liq'];
+// De que preço de cada vela se faz o RSI
+export const FONTES_RSI = { c: (v) => v.c, o: (v) => v.o, h: (v) => v.h, l: (v) => v.l, hl2: (v) => (v.h + v.l) / 2, hlc3: (v) => (v.h + v.l + v.c) / 3, ohlc4: (v) => (v.o + v.h + v.l + v.c) / 4 };
+// Dólares sem sinal e sem cêntimos, para as liquidações (os longs liquidados desenham-se para baixo, mas o valor é positivo)
+const dolares = (x) => { const a = Math.abs(x); return a < 0.5 ? '0' : a < 1e4 ? num(a, 0) : curto(a); };
 export const LETRA = "Inter, 'Segoe UI', system-ui, sans-serif";
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
@@ -61,7 +67,7 @@ export class Grafico {
     const panes = this.chart.panes(), n = this.paineis.length, peso = v.preco && n > 1 ? v.peso ?? 0.62 : 0;
     this.paineis.forEach((q, i) => panes[i].setStretchFactor(q === 'preco' ? peso || 1 : (1 - peso) / (n - (v.preco ? 1 : 0))));
     if (this.velas.length) { this.recalcular(); this.pintar(); if (janela) this.chart.timeScale().setVisibleLogicalRange(janela); }
-    this.desenharLinhas(); this.marcarTrade(); this.desenhos?.ligar(this.series.preco); this.abrirOi();
+    this.desenharLinhas(); this.marcarTrade(); this.desenhos?.ligar(this.series.preco); this.abrirOi(); this.abrirLiq();
     requestAnimationFrame(() => requestAnimationFrame(() => this.arrumarLegendas()));
   }
   formatoPreco() { return { type: 'custom', minMove: 10 ** -this.casas, formatter: (p) => preco(p, this.casas) }; }
@@ -81,13 +87,54 @@ export class Grafico {
     for (const [x, cor, estilo] of [[this.prefs().sobrecompra, css('--texto-3'), LineStyle.Dashed], [50, css('--aceso'), LineStyle.Dotted], [this.prefs().sobrevenda, css('--texto-3'), LineStyle.Dashed]]) {
       s.createPriceLine({ price: x, color: cor, lineWidth: 1, lineStyle: estilo, axisLabelVisible: x !== 50, axisLabelColor: css('--painel'), axisLabelTextColor: css('--texto-2'), title: '' });
     }
+    s.attachPrimitive({ paneViews: () => [{ zOrder: () => 'top', renderer: () => ({ draw: (alvo) => this.pintarDivs(alvo) }) }] });
     return s;
+  }
+  // Divergências por cima do RSI, como nos gráficos do bot: uma linha entre os dois pivots (tracejada nas escondidas), uma bolinha em
+  // cada um e a etiqueta junto ao pivot novo, por baixo nas bull e por cima nas bear.
+  pintarDivs(alvo) {
+    const s = this.series.rsi, r = this.rsi?.valores;
+    if (!s || !r || !this.divs?.length) return;
+    alvo.useMediaCoordinateSpace(({ context: c, mediaSize: m }) => {
+      const ts = this.chart.timeScale(), postas = [], cores = { true: [css('--long'), css('--long-botao')], false: [css('--short'), css('--short-botao')] };
+      c.save(); c.lineWidth = 1.5; c.lineCap = 'round'; c.font = `600 10px ${LETRA}`; c.textBaseline = 'middle'; c.textAlign = 'center';
+      for (const d of this.divs) {
+        const x1 = ts.logicalToCoordinate(d.de), x2 = ts.logicalToCoordinate(d.ate);
+        if (x1 === null || x2 === null || x2 < -30 || x1 > m.width + 30) continue;
+        const y1 = s.priceToCoordinate(r[d.de]), y2 = s.priceToCoordinate(r[d.ate]);
+        if (y1 === null || y2 === null) continue;
+        const bull = d.tipo.startsWith('bull'), [cor, fundo] = cores[bull];
+        c.strokeStyle = c.fillStyle = cor;
+        c.setLineDash(d.tipo.endsWith('Escondida') ? [4, 3] : []);
+        c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); c.setLineDash([]);
+        for (const [x, y] of [[x1, y1], [x2, y2]]) { c.beginPath(); c.arc(x, y, 2.5, 0, 2 * Math.PI); c.fill(); }
+        // A etiqueta afasta-se do pivot enquanto calhar em cima de outra, e nunca sai do painel
+        const texto = ETIQUETAS[d.tipo], w = Math.ceil(c.measureText(texto).width) + 10, h = 15, lado = bull ? 1 : -1;
+        let y = y2 + lado * 14;
+        for (let k = 0; k < 4 && postas.some((p) => Math.abs(p.x - x2) < (p.w + w) / 2 + 2 && Math.abs(p.y - y) < h + 1); k++) y += lado * (h + 2);
+        y = Math.max(h / 2 + 1, Math.min(m.height - h / 2 - 1, y));
+        postas.push({ x: x2, y, w });
+        c.fillStyle = fundo; c.beginPath(); c.roundRect(x2 - w / 2, y - h / 2, w, h, 4); c.fill();
+        c.fillStyle = '#fff'; c.fillText(texto, x2, y + 0.5);
+      }
+      c.restore();
+    });
   }
 
   serie_oi(i) {
     // Em velas: verde quando entram contratos nessa vela, vermelha quando saem
     const verde = css('--long'), vermelho = css('--short');
     return this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceLineVisible: false, priceFormat: { type: 'custom', minMove: 1e-6, formatter: curto } }, i);
+  }
+
+  // Liquidações em barras: para cima e a verde, os shorts liquidados (compras forçadas); para baixo e a vermelho, os longs liquidados
+  // (vendas forçadas). São duas séries na mesma escala; a escala mostra os dólares sem sinal.
+  serie_liq(i) {
+    const barras = (cor) => this.chart.addSeries(HistogramSeries, { color: cor, base: 0, priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'custom', minMove: 1, formatter: dolares } }, i);
+    this.series.liqLongs = barras(css('--short'));
+    const s = barras(css('--long'));
+    s.createPriceLine({ price: 0, color: css('--texto-3'), lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false });
+    return s;
   }
 
   // ---------- Dados ----------
@@ -99,6 +146,7 @@ export class Grafico {
     this.legendar();
     this.aoEstado('a carregar');
     const f = fonteDe(moeda);
+    this.aoVivo = !!f; this.abrirLiq(); // as liquidações seguem-se desde já, sem esperar pelas velas
     if (!f) { this.limpar(); this.aoEstado('sem grafico'); return; }
     let v;
     try { v = await pedirVelas(moeda, tf, { limite: 1000 }); } catch (e) {
@@ -113,7 +161,7 @@ export class Grafico {
     this.casas = f.passo ? Math.max(0, Math.round(-Math.log10(f.passo) + 0.499)) : casasDoPreco(v.at(-1)?.c);
     this.series.preco?.applyOptions({ priceFormat: this.formatoPreco() });
     for (const s of Object.values(this.series)) s.priceScale().applyOptions({ autoScale: true });
-    this.recalcular(); this.pintar(); this.desenharLinhas(); this.abrirOi();
+    this.recalcular(); this.pintar(); this.desenharLinhas(); this.abrirOi(); this.abrirLiq();
     requestAnimationFrame(() => this.arrumarLegendas());
     const largura = this.tela.clientWidth - 70;
     this.chart.timeScale().applyOptions({ barSpacing: largura < 500 ? 5.5 : 7 });
@@ -127,7 +175,7 @@ export class Grafico {
   // Mostra um trade já fechado: as velas à volta dele, com a entrada e as saídas marcadas. Não segue o preço em direto.
   async abrirTrade(t) {
     const n = ++this.pedido, ini = t.aberta / 1000, fim = t.fechada / 1000, ANTES = 40, DEPOIS = 25, AQUECER = 250; // velas (as de aquecer são para o RSI)
-    this.parar?.(); this.parar = null; this.trade = null;
+    this.parar?.(); this.parar = null; this.trade = null; this.aoVivo = false;
     // O tempo de cada vela é escolhido de modo a que o trade caiba em 60
     const tf = (TEMPOS.find((x) => (fim - ini) / x.s <= 60) || TEMPOS.at(-1)).id, s = tempo(tf).s;
     Object.assign(this, { moeda: t.moeda, tf, velas: [], linhas: [], semMais: true, aCarregar: true, cursor: null });
@@ -179,16 +227,24 @@ export class Grafico {
   recalcular() {
     const p = this.prefs();
     this.versao++;
-    this.rsi = new Rsi(p.rsi).carregar(this.velas.map((v) => v.c));
+    this.rsi = new Rsi(p.rsi).carregar(this.velas.map(this.fonteRsi()));
+    this.calcularDivs();
     this.temCvd = this.velas.some((v) => v.vc !== null);
     this.cvd = this.temCvd ? cvd(this.velas, { reinicio: p.cvd, ancora: this.ancora }) : [];
+  }
+  fonteRsi() { return FONTES_RSI[this.prefs().rsiFonte] || FONTES_RSI.c; }
+  // Divergências do RSI, só com velas fechadas: a que está a decorrer ainda pode mudar, e assim nada do que se desenha desaparece depois
+  calcularDivs() {
+    const d = this.prefs().div, n = this.velas.length - (this.trade ? 0 : 1);
+    this.divs = n > 2 && (d.bull || d.bear || d.bullEscondida || d.bearEscondida)
+      ? divergencias(this.velas, this.rsi.valores, { esq: d.esq, dir: d.dir, min: d.min, max: d.max, bull: d.bull, bear: d.bear, bullEscondida: d.bullEscondida, bearEscondida: d.bearEscondida, fim: n }).divs : [];
   }
   pintar() {
     const linha = (vals) => this.velas.map((v, i) => (vals[i] === null || vals[i] === undefined ? { time: v.t } : { time: v.t, value: vals[i] }));
     this.series.preco?.setData(this.velas.map((v) => ({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c })));
     this.series.rsi?.setData(linha(this.rsi.valores));
     this.series.cvd?.setData(this.temCvd ? linha(this.cvd) : []);
-    this.pintarOi();
+    this.pintarOi(); this.pintarLiq();
     this.legendar();
   }
 
@@ -206,7 +262,8 @@ export class Grafico {
     const i = v.t === u.t ? this.velas.length - 1 : this.velas.length;
     const nova = i === this.velas.length;
     this.velas[i] = v; this.versao++;
-    const r = nova ? this.rsi.novaVela(v.c) : this.rsi.atualizar(v.c);
+    const x = this.fonteRsi()(v), r = nova ? this.rsi.novaVela(x) : this.rsi.atualizar(x);
+    if (nova) this.calcularDivs(); // fechou uma vela: pode ter ficado confirmado um pivot
     if (this.temCvd) {
       const dia = this.prefs().cvd === 'dia' && Math.floor(v.t / 86400) !== Math.floor((this.velas[i - 1]?.t ?? 0) / 86400);
       this.cvd[i] = (dia ? 0 : this.cvd[i - 1] ?? 0) + (delta(v) ?? 0);
@@ -214,7 +271,7 @@ export class Grafico {
     }
     this.series.preco?.update({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c });
     if (r !== null) this.series.rsi?.update({ time: v.t, value: r });
-    if (nova) this.pintarOi();
+    if (nova) { this.pintarOi(); this.pintarLiq(); }
     this.legendar();
     this.aoPreco(v.c);
   }
@@ -231,10 +288,10 @@ export class Grafico {
       // Mais tempo parado do que as velas pedidas alcançam: recomeça do princípio
       if (antes.length && v[0].t - antes.at(-1).t > tempo(this.tf).s * 1.5) return this.abrir(this.moeda, this.tf);
       this.velas = [...antes, ...v];
-      this.recalcular(); this.pintar(); this.abrirOi(); this.aoPreco(v.at(-1).c);
+      this.recalcular(); this.pintar(); this.abrirOi(); this.abrirLiq(); this.aoPreco(v.at(-1).c);
     } catch (e) { console.warn(e); } finally { this.aTapar = false; }
   }
-  acordar() { if (this.velas.length && !this.aCarregar) this.buraco(); }
+  acordar() { this.liq?.acordar(); if (this.velas.length && !this.aCarregar) this.buraco(); }
 
   async maisAntigas() {
     if (this.aCarregar || this.semMais || !this.velas.length) return;
@@ -245,7 +302,7 @@ export class Grafico {
       if (n !== this.pedido) return;
       if (v.length < 2) { this.semMais = true; return; }
       this.velas = [...v, ...this.velas];
-      this.recalcular(); this.pintar(); this.abrirOi();
+      this.recalcular(); this.pintar(); this.abrirOi(); this.abrirLiq();
     } catch (e) { console.warn(e); } finally { if (n === this.pedido) this.aCarregar = false; }
   }
 
@@ -284,6 +341,56 @@ export class Grafico {
       muda === null ? null : el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${muda >= 0 ? 'long' : 'short'}`, {}, `${comSinal(muda)} %`)), oi.fontes.length === 3 ? el('span', { title: nomes(oi.fontes) }, el('span.folga', {}, nomes(oi.fontes)), el('span.aperto', {}, '3 bolsas')) : el('span', {}, nomes(oi.fontes))].filter(Boolean);
   }
 
+  // ---------- Liquidações ----------
+  // Seguem-se desde que se abre a moeda e enquanto o indicador estiver ligado, mesmo com o painel escondido (noutra aba): a Binance e
+  // a Bybit não guardam história, por isso delas só se tem o que chegar com a app aberta nessa moeda.
+  async abrirLiq() {
+    clearInterval(this.relogioLiq);
+    const so = this.prefs().liq.so, chave = `${this.moeda}|${so}`;
+    if (!this.aoVivo || !this.prefs().aba.liq) { this.liq?.parar(); this.liq = null; return this.pintarLiq(); }
+    if (this.liq?.chave !== chave) {
+      this.liq?.parar();
+      this.liq = Object.assign(new Liquidacoes(this.moeda, { so, mudou: () => this.pintarLiq() }), { chave });
+      this.liq.seguir();
+    }
+    this.pintarLiq();
+    if (!this.series.liq || !this.velas.length) return; // o que as bolsas guardam para trás só se pede com o painel à vista
+    const liq = this.liq, certo = () => this.liq === liq && this.series.liq && this.velas.length;
+    // Um pedido de cada vez: mudar de aba e carregar velas podem pedir quase ao mesmo tempo
+    const historia = () => (liq.fila = (liq.fila || Promise.resolve()).then(() => (certo() ? liq.historia(this.velas[0].t, tempo(this.tf).s) : null)).then(() => { if (certo()) this.pintarLiq(); }, (e) => console.warn(e)));
+    // De 5 em 5 minutos, as somas certas da Gate tomam o lugar das liquidações soltas
+    this.relogioLiq = setInterval(() => { if (!certo()) return clearInterval(this.relogioLiq); if (!document.hidden) historia(); }, 300000);
+    await historia();
+  }
+  pintarLiq() {
+    if (!this.series.liq) return;
+    const v = this.liq ? this.liq.porVela(this.velas, tempo(this.tf).s) : [], antes = this.liqDe === this.series.liq ? this.liqVelas : null, u = v.length - 1;
+    const verde = css('--long'), vermelho = css('--short');
+    // As velas em que falta alguma bolsa ficam mais apagadas
+    const barra = (x, campo, sinal, cor) => (x[campo] > 0 ? { time: x.t, value: sinal * x[campo], color: cor + (x.parcial ? '99' : '') } : { time: x.t });
+    const igual = (x, y) => x.t === y.t && x.longs === y.longs && x.shorts === y.shorts && x.parcial === y.parcial;
+    this.liqVelas = v; this.liqDe = this.series.liq;
+    // Em direto quase sempre só muda a vela que está a decorrer: troca-se só essa, em vez de refazer as barras todas
+    if (antes && u >= 0 && antes.length === v.length && v.every((x, i) => i === u || igual(x, antes[i]))) {
+      if (!igual(v[u], antes[u])) { this.series.liq.update(barra(v[u], 'shorts', 1, verde)); this.series.liqLongs.update(barra(v[u], 'longs', -1, vermelho)); }
+    } else { this.series.liq.setData(v.map((x) => barra(x, 'shorts', 1, verde))); this.series.liqLongs.setData(v.map((x) => barra(x, 'longs', -1, vermelho))); }
+    this.legendar();
+  }
+  legendaLiq(i) {
+    const { liq } = this, x = this.liqVelas?.[i];
+    if (!liq) return [];
+    const nomes = (l) => l.map((b) => NOMES_LIQ[b]).join(' + '), ativas = liq.bolsas.filter((b) => liq.estado[b] !== 'não tem'), uma = liq.bolsas.length === 1;
+    if (!ativas.length) return [el('span', {}, `esta moeda não tem futuros ${uma ? 'na Binance' : 'na Binance, na Bybit, na OKX nem na Gate'}`)];
+    if (!x) return [el('span', {}, 'a carregar')];
+    // As bolsas que têm esta vela inteira. As outras ainda não estavam a ser seguidas, ou a ligação caiu a meio.
+    const s = tempo(this.tf).s, tem = ativas.filter((b) => liq.cobre(b, x.t * 1000, (x.t + s) * 1000)), total = x.longs + x.shorts;
+    // Sem nenhuma bolsa a cobrir a vela e sem nada contado, não se sabe se houve liquidações
+    if (!tem.length && !total) return [el('span', {}, !liq.fontes().length ? 'a ligar' : 'sem dados aqui', uma && liq.fontes().length ? el('span.folga', {}, ': a Binance só dá as liquidações em direto') : null)];
+    // Em ecrãs estreitos não cabem os nomes: quando falta alguma bolsa, o total fica mais apagado, como as barras
+    const falta = tem.length < ativas.length, quais = el('span.folga', {}, !tem.length ? 'incompleta' : falta ? `só ${nomes(tem)}` : nomes(tem));
+    return [el(`b${falta ? '.parcial' : ''}`, {}, `${dolares(total)}\u202f$`), el('span', {}, 'longs ', el('b.short', {}, dolares(x.longs)), el('span.folga', {}, '\u202f$')), el('span', {}, 'shorts ', el('b.long', {}, dolares(x.shorts)), el('span.folga', {}, '\u202f$')), quais];
+  }
+
   // ---------- Legendas ----------
   arrumarLegendas() {
     const topo = this.tela.getBoundingClientRect().top, ps = this.chart.panes(), es = ps.map((p) => p.getHTMLElement()).filter(Boolean);
@@ -319,6 +426,7 @@ export class Grafico {
         : [el('span', {}, 'não existe para esta moeda: a Hyperliquid não diz quem comprou a mercado em cada vela')]));
     }
     if (this.series.oi) L.oi.replaceChildren('OI', ...this.legendaOi(i));
+    if (this.series.liq) L.liq.replaceChildren('Liq', ...this.legendaLiq(i));
     if (this.series.rsi) L.rsi.replaceChildren(`RSI ${this.prefs().rsi}`, el('b', {}, num(this.rsi.valores[i] ?? NaN, 1)));
   }
 

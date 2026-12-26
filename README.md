@@ -24,21 +24,48 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
   mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
 - **Gerir posições**: stop, alvo, fechar em partes, stop na entrada, e uma régua que mostra a distância à liquidação.
-- **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo.
-  - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView.
+- **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo. Os valores de cada um
+  mudam-se na janela Ajustar.
+  - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView. Pode fazer-se com o fecho ou com outro
+    preço da vela.
+  - Divergências do RSI, desenhadas por cima dele: uma linha entre dois pivots do RSI e a etiqueta Bull ou Bear no pivot novo. É o
+    sistema do bot de 15 minutos, com os valores do "RSI Divergence Indicator" do TradingView: 5 velas de cada lado do pivot, 5 a
+    60 velas entre os dois, bullish e bearish ligadas, escondidas desligadas. As regras estão no princípio de `js/divergencias.js`.
   - CVD: soma `2 × volume comprador − volume` de cada vela.
   - Open interest, em velas: verde quando entram contratos nessa vela, vermelha quando saem. Binance + Bybit + Gate, ou só a Binance,
     em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
+  - Liquidações, em barras por vela e em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo.
+    Binance + Bybit + OKX + Gate, ou só a Binance. Os limites estão mais abaixo.
 - **Aba Hot coins**: só as moedas que estão a negociar muito mais do que o normal delas. Compara o volume das últimas 24 horas com
   o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é; entra quem passar de 3 vezes e negociar o
   bastante para se entrar e sair. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
   acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
 - **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
+- **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
+  estiver aberto) e só sai da app quando já não houver nada para trás.
 - **Aba Resultados**: evolução do PnL por dia ou por trade, e o gráfico de cada trade passado com a entrada e a saída marcadas.
 - **Conta simulada**, que é a de origem: preços e livros de ordens verdadeiros, dinheiro a fingir.
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
 Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal como estão.
+
+## O que mudou na versão 1.5
+
+- **Liquidações**, indicador novo na aba Indicadores (botão "Liq"). O que convém saber:
+  - Só contam as bolsas que publicam as liquidações sem pedir chave: Binance, Bybit, OKX e Gate. Não é o mercado inteiro.
+  - A Binance e a Bybit só as dão em direto. Contam desde que se abre a moeda com o indicador ligado, mesmo noutra aba da app.
+  - Para trás há o que a Gate guarda (somas por período, até 180 dias) e o que a OKX guarda (cerca de um dia). Essas barras ficam
+    mais apagadas, e a legenda diz de que bolsas é o número ("só OKX + Gate").
+  - A Binance só publica a maior liquidação de cada segundo em cada moeda: numa cascata, o total fica abaixo do real.
+  - Se uma ligação cair, o tempo em baixo fica marcado: na Gate e na OKX vai-se buscar o que faltou; na Binance e na Bybit essa
+    vela fica como incompleta.
+- **Divergências no RSI**, pelo sistema do bot de 15 minutos, e o **RSI por cima do CVD**.
+- **RSI configurável** na janela Ajustar: período, preço de que se faz, linhas de cima e de baixo, e os valores das divergências
+  (velas de cada lado do pivot, distância mínima e máxima entre pivots, e que tipos se desenham).
+- **Botão de voltar do telemóvel.** Antes saía da app quando se estava no gráfico. Agora cada ecrã e cada moeda por onde se passa
+  fica no histórico, e voltar desfaz o último passo. Abrir uma moeda a partir das Hot coins ou das posições e voltar leva de novo
+  à lista.
+- **Janelas compridas** (a de Ajustar): os botões Cancelar e Guardar ficam sempre à vista em baixo.
 
 ## O que mudou na versão 1.4
 
@@ -66,7 +93,9 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | --- | --- |
 | `js/mercado.js` | Velas e lista de moedas: Binance futuros; se não houver, Binance à vista; depois Hyperliquid |
 | `js/indicadores.js` | RSI e CVD |
+| `js/divergencias.js` | Pivots e divergências do RSI, pelas regras do bot de 15 minutos |
 | `js/oi.js` | Open interest de cada bolsa, e as velas que se fazem com ele |
+| `js/liquidacoes.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela |
 | `js/funding.js` | Funding da Binance e da MEXC |
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
@@ -96,6 +125,8 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
    node testes/analise.test.mjs
    node testes/calculos.test.mjs
    node testes/oi.test.mjs
+   node testes/liquidacoes.test.mjs
+   node testes/divergencias.test.mjs
    node testes/quentes.test.mjs
    python3 testes/indicadores.py        # precisa de TA-Lib
    python3 servidor/testes/teste_servidor.py

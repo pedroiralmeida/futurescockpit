@@ -7,10 +7,13 @@ import { NIVEIS } from './calculos.js';
 const CHAVE = 'futurescockpit.estado.v1', CHAVE_LOCAL = 'futurescockpit.local.v1';
 
 export const PREFS = {
-  rsi: 14, sobrecompra: 70, sobrevenda: 30,
+  rsi: 14, sobrecompra: 70, sobrevenda: 30, rsiFonte: 'c', // de que preço se faz o RSI: fecho (c), abertura, máximo, mínimo ou médias
+  // Divergências do RSI: velas de cada lado de um pivot, velas entre os dois pivots, e que tipos se desenham
+  div: { esq: 5, dir: 5, min: 5, max: 60, bull: true, bear: true, bullEscondida: false, bearEscondida: false },
   cvd: 'nunca', // quando volta a zero: 'nunca' ou 'dia'
   oi: { so: 'todas', em: 'moeda' }, // so: 'todas' (Binance, Bybit e Gate) ou 'binance'; em: 'moeda' ou 'dolar'
-  aba: { rsi: true, cvd: true, oi: true, preco: false }, // o que se vê na aba Indicadores
+  liq: { so: 'todas' }, // liquidações: 'todas' (Binance, Bybit, OKX e Gate) ou 'binance'
+  aba: { rsi: true, cvd: true, oi: true, liq: true, preco: false }, // o que se vê na aba Indicadores
   iman: true, // o que se desenha acerta à ponta da wick mais próxima
   fib: { niveis: NIVEIS, direita: true }, vwap: { fonte: 'h' }, perfil: { linhas: 24, zona: 70 },
   ativas: ['kraken', 'bitstamp', 'hyperliquid'], // no máximo três
@@ -34,7 +37,7 @@ export function completar(e) {
   if (!obj(e)) return b;
   return {
     v: 1,
-    prefs: { ...b.prefs, ...(e.prefs || {}), ...Object.fromEntries(['oi', 'aba', 'fib', 'vwap', 'perfil'].map((k) => [k, { ...b.prefs[k], ...(e.prefs?.[k] || {}) }])) },
+    prefs: { ...b.prefs, ...(e.prefs || {}), ...Object.fromEntries(['oi', 'liq', 'div', 'aba', 'fib', 'vwap', 'perfil'].map((k) => [k, { ...b.prefs[k], ...(e.prefs?.[k] || {}) }])) },
     desenhos: { ...(e.desenhos || {}) },
     sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) } },
   };

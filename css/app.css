@@ -209,6 +209,8 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
 #g-moeda { padding: 0 8px 0 10px; font-size: 17px; }
 body:not(.so-indicadores, .inteiro) #g-moeda, body:not(.so-indicadores) :is(#g-ver, #g-indicadores), .so-indicadores.sem-velas #g-desenhar { display: none !important; }
 @container grafico (max-width: 1120px) { .ferr .curto { display: inline; } .ferr .longo { display: none; } }
+/* Telemóvel deitado: com cinco indicadores na barra, os tempos e os botões apertam-se para caber tudo numa linha */
+@container grafico (min-width: 701px) and (max-width: 900px) { .so-indicadores .tempos button { padding: 0 6px; } .so-indicadores .ver { padding: 0 8px; } .so-indicadores #g-ferramentas > :is(#g-ver, #g-desenhar)::before { margin: 0 2px; } }
 @container grafico (max-width: 700px) {
   #g-ferramentas { padding: 4px 8px; gap: 2px 4px; } #g-ferramentas > :is(#g-ver, #g-desenhar)::before { display: none; }
   .tempos { flex: 1 1 0; min-width: 0; gap: 0; overflow-x: auto; scrollbar-width: none; } .tempos button { flex: 1 0 auto; min-width: 28px; padding: 0 3px; }
@@ -220,13 +222,13 @@ body:not(.so-indicadores, .inteiro) #g-moeda, body:not(.so-indicadores) :is(#g-v
   .so-indicadores .icone { width: 34px; } .ver { padding: 0 9px; font-size: 13px; }
   /* Em ecrã inteiro na aba Gráfico, o botão de sair fica na linha das ferramentas */
   body.inteiro:not(.so-indicadores) #g-ferramentas > #g-desenhar { flex: 1 1 0; } body.inteiro:not(.so-indicadores) #g-fim { order: 3; }
-  .legenda .folga { display: none; } .legenda .aperto { display: inline; }
+  .legenda .folga { display: none; } .legenda .aperto { display: inline; } .legenda > b.parcial { color: var(--texto-2); }
   /* A barra do desenho escolhido fica numa linha só, de lado a lado */
   #g-faixa.escolhido { left: 8px; right: 8px; transform: none; width: auto; max-width: none; flex-wrap: nowrap; justify-content: space-between; }
   #g-faixa.escolhido > span { min-width: 0; white-space: nowrap; overflow: hidden; } #g-faixa.escolhido small { overflow: hidden; text-overflow: ellipsis; } #g-faixa.escolhido > div { flex: none; flex-wrap: nowrap; }
   #g-faixa.a-fazer { padding: 8px 10px; } .par button { padding: 0 8px; } #g-faixa .iman { width: 38px; padding: 0; font-size: 0; gap: 0; } /* o íman fica só com o ícone */
 }
-@container grafico (max-width: 385px) { .so-indicadores:not(.sem-velas) #g-ferramentas > #g-desenhar { order: 2; flex: 1 1 100%; } .so-indicadores .ferr { flex: 1; } .so-indicadores .ferr .curto { display: inline; } }
+@container grafico (max-width: 430px) { .so-indicadores:not(.sem-velas) #g-ferramentas > #g-desenhar { order: 2; flex: 1 1 100%; } .so-indicadores .ferr { flex: 1; } .so-indicadores .ferr .curto { display: inline; } }
 /* Diz o que se está a fazer no gráfico, com os botões para isso */
 #g-faixa { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--campo); box-shadow: 0 10px 34px #000c; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; font-size: 13.5px; font-weight: 500; }
 #g-faixa > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } #g-faixa .mini { background: var(--aceso); } #g-faixa .mini:hover { background: #414959; }
@@ -334,7 +336,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 
 /* ---------- Resultados ---------- */
 .r-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: var(--painel); padding: 10px 16px; } .r-filtros .seg { flex: 0 1 400px; }
-.r-moeda { min-height: 38px; padding: 0 8px 0 12px; } .r-moeda select { appearance: none; border: 0; outline: 0; font-weight: 500; min-height: 36px; width: 100%; padding-right: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%238f98a7'/%3E%3C/svg%3E") no-repeat right 6px center / 9px; } .r-moeda option { background: var(--cartao); color: var(--texto); }
+.r-moeda { min-height: 38px; } .r-moeda, .com-lista { padding: 0 8px 0 12px; } :is(.r-moeda, .com-lista) select { appearance: none; border: 0; outline: 0; font-weight: 500; min-height: 36px; width: 100%; padding-right: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%238f98a7'/%3E%3C/svg%3E") no-repeat right 6px center / 9px; } :is(.r-moeda, .com-lista) option { background: var(--cartao); color: var(--texto); }
 #resultados > .vazio { background: var(--painel); max-width: none; padding: 22px 16px; }
 .r-cheio { display: grid; gap: 4px; min-height: 0; } .r-cheio > * { background: var(--painel); min-width: 0; min-height: 0; }
 .r-nums { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px 12px; padding: 14px 16px; } .r-nums div { display: grid; line-height: 1.5; } .r-nums dt { color: var(--texto-2); font-size: 12.5px; white-space: nowrap; } .r-nums dd { font-size: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
@@ -452,7 +454,9 @@ button.fechada:hover { background: var(--cartao); } button.fechada[aria-current=
 /* ---------- Caixas e avisos ---------- */
 dialog { border: 0; border-radius: 18px; background: var(--cartao); color: inherit; padding: 22px; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-shadow: 0 24px 80px #000c; }
 dialog::backdrop { background: #000b; }
-.d-corpo { display: grid; gap: 16px; } .d-corpo h2:focus { outline: 0; } .d-fim { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 4px; } .d-fim .cta { width: auto; min-height: 42px; font-size: 15px; } .d-fim .simples { min-height: 42px; }
+.d-corpo { display: grid; gap: 16px; } .d-corpo h2:focus { outline: 0; } .d-fim { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+/* Numa janela comprida, os botões ficam sempre à vista em baixo, e o que passa por trás deles esbate-se */
+#caixa .d-fim { position: sticky; bottom: -22px; z-index: 1; margin: -6px -22px -22px; padding: 14px 22px 22px; background: linear-gradient(to top, var(--cartao) 78%, #171a2000); } .d-fim .cta { width: auto; min-height: 42px; font-size: 15px; } .d-fim .simples { min-height: 42px; }
 #avisos { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(80px + var(--fundo-seguro)); display: grid; gap: 8px; justify-items: center; pointer-events: none; width: min(460px, calc(100vw - 24px)); }
 @media (min-width: 1080px) { #avisos { bottom: 24px; } }
 @media (max-width: 1079px) {
@@ -464,7 +468,7 @@ dialog::backdrop { background: #000b; }
 .aviso button { pointer-events: auto; color: #8ab4ff; font-weight: 600; margin-left: 12px; padding: 4px 6px; }
 /* Com o dedo, tudo o que se toca tem pelo menos 40 px de altura */
 @media (pointer: coarse) {
-  .tempos button, .ver, .ferr, .seg button, .abas button, .simples, .perigo, .mini, .i-sim, .r-moeda select, .p-cab button { min-height: 40px; }
+  .tempos button, .ver, .ferr, .seg button, .abas button, .simples, .perigo, .mini, .i-sim, .r-moeda select, .com-lista select, .p-cab button { min-height: 40px; }
   .icone { height: 40px; } .fichas button:not(.simples) { min-height: 36px; } .aviso button { min-height: 40px; margin-block: -8px; }
   .estrela { width: 36px; } .m-linha { grid-template-columns: 36px minmax(0, 1fr); } .mira { width: 40px; margin-right: -12px; }
 }

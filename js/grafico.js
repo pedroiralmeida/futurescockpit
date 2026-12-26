@@ -1,7 +1,7 @@
-// O gráfico: velas em cima, CVD no meio, RSI em baixo. Desenhado com a biblioteca aberta do TradingView
+// O gráfico: velas, CVD e RSI, cada um no seu painel. Mostra só os que a aba em uso pedir. Desenhado com a biblioteca aberta do TradingView
 // (Lightweight Charts).
-import { createChart, CandlestickSeries, LineSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
-import { velas as pedirVelas, seguirVelas, tempo, fonteDe, NOMES_FONTE } from './mercado.js';
+import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
+import { velas as pedirVelas, seguirVelas, garantirMoeda, tempo, TEMPOS, fonteDe, NOMES_FONTE } from './mercado.js';
 import { Rsi, cvd, delta } from './indicadores.js';
 import { el, num, comSinal, curto, preco, casasDoPreco, adiar } from './util.js';
 
@@ -12,8 +12,8 @@ const COMPLETA = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-di
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
 export class Grafico {
-  constructor(tela, { prefs, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {} }) {
-    Object.assign(this, { tela, prefs, aoPreco, aoEstado, aoAfastar, velas: [], pedido: 0, linhas: [], casas: 2 });
+  constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {} }) {
+    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, velas: [], pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
     this.chart = createChart(tela, {
       autoSize: true,
       layout: { background: { color: css('--ecra') }, textColor: css('--texto-2'), fontFamily: "B612, 'Segoe UI', sans-serif", fontSize: 11, attributionLogo: true,
@@ -29,7 +29,7 @@ export class Grafico {
     });
     this.legendas = { preco: el('div.legenda'), cvd: el('div.legenda'), rsi: el('div.legenda') };
     tela.append(...Object.values(this.legendas));
-    this.montar();
+    this.recalcular(); this.montar();
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r) return;
       if (r.from < 60) this.maisAntigas();
@@ -37,39 +37,45 @@ export class Grafico {
     });
     this.chart.subscribeCrosshairMove((p) => { this.cursor = p.time && p.point ? p.time : null; this.legendar(); });
     this.chart.subscribeClick((p) => {
-      if (!this.aEscolher || !p.point || (p.paneIndex ?? 0) !== 0) return;
-      const px = this.sVelas.coordinateToPrice(p.point.y);
+      if (!this.aEscolher || !this.series.preco || !p.point || (p.paneIndex ?? 0) !== 0) return;
+      const px = this.series.preco.coordinateToPrice(p.point.y);
       if (px > 0) this.aEscolher(Number(px.toFixed(this.casas)));
     });
     new ResizeObserver(adiar(() => this.arrumarLegendas(), 60)).observe(tela);
   }
 
-  // (Re)cria as séries conforme os indicadores ligados
+  // (Re)cria os painéis que a aba em uso quer ver: { preco, cvd, rsi, peso }. peso é a parte da altura que fica para as velas
   montar() {
-    for (const s of [this.sVelas, this.sCvd, this.sRsi]) if (s) this.chart.removeSeries(s);
-    const verde = css('--long'), vermelho = css('--short');
-    const formato = { type: 'custom', minMove: 10 ** -this.casas, formatter: (p) => preco(p, this.casas) };
-    this.sVelas = this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceFormat: formato }, 0);
-    let pane = 1;
-    this.sCvd = this.sRsi = null;
-    if (this.prefs().mostrar.cvd) {
-      this.sCvd = this.chart.addSeries(LineSeries, { color: css('--ceu'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: { type: 'custom', minMove: 1e-6, formatter: curto } }, pane++);
-      this.sCvd.createPriceLine({ price: 0, color: '#46565f', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false });
-    }
-    if (this.prefs().mostrar.rsi) {
-      this.sRsi = this.chart.addSeries(LineSeries, { color: css('--terra'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: { type: 'custom', minMove: 0.1, formatter: (x) => num(x, 1), tickmarksFormatter: (v) => v.map(() => '') },
-        autoscaleInfoProvider: () => ({ priceRange: { minValue: 8, maxValue: 92 } }) }, pane++);
-      for (const [x, cor, estilo] of [[this.prefs().sobrecompra, '#7f929d', LineStyle.Dashed], [50, '#33434c', LineStyle.Dotted], [this.prefs().sobrevenda, '#7f929d', LineStyle.Dashed]]) {
-        this.sRsi.createPriceLine({ price: x, color: cor, lineWidth: 1, lineStyle: estilo, axisLabelVisible: x !== 50, axisLabelColor: css('--ecra'), axisLabelTextColor: css('--texto-2'), title: '' });
-      }
-    }
-    const panes = this.chart.panes();
-    panes[0].setStretchFactor(pane === 1 ? 1 : 0.62);
-    for (let i = 1; i < panes.length; i++) panes[i].setStretchFactor(0.38 / (pane - 1));
-    this.linhasFeitas = [];
-    if (this.velas.length) { this.recalcular(); this.pintar(); }
-    this.desenharLinhas();
+    const janela = this.velas.length ? this.chart.timeScale().getVisibleLogicalRange() : null;
+    for (const s of Object.values(this.series)) this.chart.removeSeries(s);
+    this.series = {}; this.linhasFeitas = [];
+    const v = this.vista();
+    this.paineis = ['preco', 'cvd', 'rsi'].filter((q) => v[q]);
+    this.paineis.forEach((q, i) => { this.series[q] = this[`serie_${q}`](i); });
+    const panes = this.chart.panes(), n = this.paineis.length, peso = v.preco && n > 1 ? v.peso ?? 0.62 : 0;
+    this.paineis.forEach((q, i) => panes[i].setStretchFactor(q === 'preco' ? peso || 1 : (1 - peso) / (n - (v.preco ? 1 : 0))));
+    if (this.velas.length) { this.recalcular(); this.pintar(); if (janela) this.chart.timeScale().setVisibleLogicalRange(janela); }
+    this.desenharLinhas(); this.marcarTrade();
     requestAnimationFrame(() => requestAnimationFrame(() => this.arrumarLegendas()));
+  }
+  formatoPreco() { return { type: 'custom', minMove: 10 ** -this.casas, formatter: (p) => preco(p, this.casas) }; }
+  serie_preco(i) {
+    const verde = css('--long'), vermelho = css('--short');
+    return this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceFormat: this.formatoPreco(),
+      lastValueVisible: !this.trade, priceLineVisible: !this.trade }, i); // num trade passado, o último preço à vista não interessa
+  }
+  serie_cvd(i) {
+    const s = this.chart.addSeries(LineSeries, { color: css('--ceu'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: { type: 'custom', minMove: 1e-6, formatter: curto } }, i);
+    s.createPriceLine({ price: 0, color: '#46565f', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false });
+    return s;
+  }
+  serie_rsi(i) {
+    const s = this.chart.addSeries(LineSeries, { color: css('--terra'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: { type: 'custom', minMove: 0.1, formatter: (x) => num(x, 1), tickmarksFormatter: (v) => v.map(() => '') },
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 8, maxValue: 92 } }) }, i);
+    for (const [x, cor, estilo] of [[this.prefs().sobrecompra, '#7f929d', LineStyle.Dashed], [50, '#33434c', LineStyle.Dotted], [this.prefs().sobrevenda, '#7f929d', LineStyle.Dashed]]) {
+      s.createPriceLine({ price: x, color: cor, lineWidth: 1, lineStyle: estilo, axisLabelVisible: x !== 50, axisLabelColor: css('--ecra'), axisLabelTextColor: css('--texto-2'), title: '' });
+    }
+    return s;
   }
 
   // ---------- Dados ----------
@@ -92,8 +98,8 @@ export class Grafico {
     this.velas = v; this.fonte = f.fonte; this.aCarregar = false;
     this.ancora = v[0]?.t; // o CVD vale zero aqui, mesmo que depois se carreguem velas mais antigas
     this.casas = f.passo ? Math.max(0, Math.round(-Math.log10(f.passo) + 0.499)) : casasDoPreco(v.at(-1)?.c);
-    this.sVelas.applyOptions({ priceFormat: { type: 'custom', minMove: 10 ** -this.casas, formatter: (p) => preco(p, this.casas) } });
-    this.sVelas.priceScale().applyOptions({ autoScale: true });
+    this.series.preco?.applyOptions({ priceFormat: this.formatoPreco() });
+    for (const s of Object.values(this.series)) s.priceScale().applyOptions({ autoScale: true });
     this.recalcular(); this.pintar(); this.desenharLinhas();
     const largura = this.tela.clientWidth - 70;
     this.chart.timeScale().applyOptions({ barSpacing: largura < 500 ? 5.5 : 7 });
@@ -104,6 +110,48 @@ export class Grafico {
   }
   limpar() { this.velas = []; this.recalcular(); this.pintar(); }
 
+  // Mostra um trade já fechado: as velas à volta dele, com a entrada e as saídas marcadas. Não segue o preço em direto.
+  async abrirTrade(t) {
+    const n = ++this.pedido, ini = t.aberta / 1000, fim = t.fechada / 1000, ANTES = 40, DEPOIS = 25, AQUECER = 250; // velas (as de aquecer são para o RSI)
+    this.parar?.(); this.parar = null; this.trade = null;
+    // O tempo de cada vela é escolhido de modo a que o trade caiba em 60
+    const tf = (TEMPOS.find((x) => (fim - ini) / x.s <= 60) || TEMPOS.at(-1)).id, s = tempo(tf).s;
+    Object.assign(this, { moeda: t.moeda, tf, velas: [], linhas: [], semMais: true, aCarregar: true, cursor: null });
+    this.montar(); this.legendar(); this.aoEstado('a carregar');
+    let v = [], f;
+    try {
+      await garantirMoeda(t.moeda); f = fonteDe(t.moeda);
+      if (f) v = await pedirVelas(t.moeda, tf, { desde: Math.floor(ini / s) * s - (ANTES + AQUECER) * s, ate: Math.floor(Math.min(Date.now() / 1000, fim + DEPOIS * s)), limite: 1000 });
+    } catch (e) { console.warn(e); if (n === this.pedido) this.aoEstado('erro'); return; }
+    if (n !== this.pedido) return;
+    if (!v.length) return this.aoEstado('sem grafico');
+    Object.assign(this, { velas: v, fonte: f.fonte, aCarregar: false, trade: t, casas: f.passo ? Math.max(0, Math.round(-Math.log10(f.passo) + 0.499)) : casasDoPreco(t.entrada) });
+    const i = this.indiceEm(ini), j = this.indiceEm(fim);
+    this.ancora = v[Math.max(0, i - ANTES)].t; // o CVD começa do zero onde começa o que se vê
+    // Se saiu no stop ou no alvo, a linha da saída já é essa
+    this.linhas = [{ preco: t.entrada, cor: 'texto-2', texto: 'Entrada' }, { preco: t.saida, cor: t.pnl >= 0 ? 'long' : 'short', texto: 'Saída' },
+      { preco: t.motivo === 'stop' ? null : t.stop, cor: 'ciano', texto: 'Stop', tracejada: true }, { preco: t.motivo === 'alvo' ? null : t.alvo, cor: 'ciano', texto: 'Alvo', tracejada: true }];
+    this.montar();
+    this.chart.timeScale().setVisibleLogicalRange({ from: i - ANTES, to: Math.min(j + DEPOIS, v.length + 4) });
+    this.aoEstado('ligado');
+  }
+  // Vela onde calha um instante (em segundos)
+  indiceEm(seg) { let i = this.velas.findLastIndex((v) => v.t <= seg); return i < 0 ? 0 : i; }
+  marcarTrade() {
+    const s = this.series.preco, t = this.trade;
+    if (!s || !t || !this.velas.length) return;
+    const NOMES = { reforço: 'Reforço', parcial: 'Saída parcial' }; // a entrada e a saída já têm uma linha com o nome
+    const vela = (ms) => this.velas[this.indiceEm(ms / 1000)].t;
+    createSeriesMarkers(s, [...t.eventos].sort((a, b) => a.t - b.t).map((e) => {
+      const entra = e.pnl === undefined, compra = (t.lado === 'long') === entra;
+      return { time: vela(e.t), price: e.preco, position: compra ? 'atPriceBottom' : 'atPriceTop', shape: compra ? 'arrowUp' : 'arrowDown', size: 1.4, color: css(entra ? '--texto' : e.pnl >= 0 ? '--long' : '--short'), text: NOMES[e.tipo] ? `${NOMES[e.tipo]} ${preco(e.preco, this.casas)}` : '' };
+    }));
+    const [a, b] = [vela(t.aberta), vela(t.fechada)];
+    if (a === b) return;
+    this.series.ligacao = this.chart.addSeries(LineSeries, { color: css(t.pnl >= 0 ? '--long' : '--short'), lineWidth: 2, lineStyle: LineStyle.Dotted, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat: this.formatoPreco() }, 0);
+    this.series.ligacao.setData([{ time: a, value: t.entrada }, { time: b, value: t.saida }]);
+  }
+
   recalcular() {
     const p = this.prefs();
     this.rsi = new Rsi(p.rsi).carregar(this.velas.map((v) => v.c));
@@ -112,9 +160,9 @@ export class Grafico {
   }
   pintar() {
     const linha = (vals) => this.velas.map((v, i) => (vals[i] === null || vals[i] === undefined ? { time: v.t } : { time: v.t, value: vals[i] }));
-    this.sVelas.setData(this.velas.map((v) => ({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c })));
-    this.sRsi?.setData(linha(this.rsi.valores));
-    this.sCvd?.setData(this.temCvd ? linha(this.cvd) : []);
+    this.series.preco?.setData(this.velas.map((v) => ({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c })));
+    this.series.rsi?.setData(linha(this.rsi.valores));
+    this.series.cvd?.setData(this.temCvd ? linha(this.cvd) : []);
     this.legendar();
   }
 
@@ -136,10 +184,10 @@ export class Grafico {
     if (this.temCvd) {
       const dia = this.prefs().cvd === 'dia' && Math.floor(v.t / 86400) !== Math.floor((this.velas[i - 1]?.t ?? 0) / 86400);
       this.cvd[i] = (dia ? 0 : this.cvd[i - 1] ?? 0) + (delta(v) ?? 0);
-      this.sCvd?.update({ time: v.t, value: this.cvd[i] });
+      this.series.cvd?.update({ time: v.t, value: this.cvd[i] });
     }
-    this.sVelas.update({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c });
-    if (r !== null) this.sRsi?.update({ time: v.t, value: r });
+    this.series.preco?.update({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c });
+    if (r !== null) this.series.rsi?.update({ time: v.t, value: r });
     this.legendar();
     this.aoPreco(v.c);
   }
@@ -177,11 +225,10 @@ export class Grafico {
   // ---------- Legendas ----------
   arrumarLegendas() {
     const topo = this.tela.getBoundingClientRect().top, ps = this.chart.panes();
-    const por = [['preco', ps[0]], ['cvd', this.sCvd ? ps[1] : null], ['rsi', this.sRsi ? ps[this.sCvd ? 2 : 1] : null]];
-    for (const [q, p] of por) {
-      const e = p?.getHTMLElement();
-      this.legendas[q].hidden = !e;
-      if (e) this.legendas[q].style.top = `${e.getBoundingClientRect().top - topo + 4}px`;
+    for (const [q, legenda] of Object.entries(this.legendas)) {
+      const e = this.paineis.includes(q) ? ps[this.paineis.indexOf(q)]?.getHTMLElement() : null;
+      legenda.hidden = !e;
+      if (e) legenda.style.top = `${e.getBoundingClientRect().top - topo + 4}px`;
     }
     if (!this.observador) this.observador = new ResizeObserver(adiar(() => this.arrumarLegendas(), 30));
     this.observador.disconnect();
@@ -195,20 +242,22 @@ export class Grafico {
     const cor = v.c >= v.o ? 'long' : 'short', p = (x) => preco(x, this.casas);
     L.preco.replaceChildren(...(this.cursor ? [['A', v.o], ['Máx', v.h], ['Mín', v.l], ['F', v.c]] : []).map(([n, x]) => el('span', {}, n + ' ', el(`b.${cor}`, {}, p(x)))),
       this.cursor ? el(`b.${cor}`, {}, comSinal((v.c / v.o - 1) * 100) + ' %') : el('span', {}, NOMES_FONTE[this.fonte] || ''));
-    if (this.sCvd) {
+    if (this.series.cvd) {
       const d = delta(v);
       L.cvd.replaceChildren('CVD', ...(this.temCvd ? [el('b.l-cvd', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, 'nesta vela ', el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
         : [el('span', {}, 'não existe para esta moeda: a Hyperliquid não diz quem comprou a mercado em cada vela')]));
     }
-    if (this.sRsi) L.rsi.replaceChildren(`RSI ${this.prefs().rsi}`, el('b.l-rsi', {}, num(this.rsi.valores[i] ?? NaN, 1)));
+    if (this.series.rsi) L.rsi.replaceChildren(`RSI ${this.prefs().rsi}`, el('b.l-rsi', {}, num(this.rsi.valores[i] ?? NaN, 1)));
   }
 
   // ---------- Linhas de preço ----------
   // lista: [{ preco, cor, texto, tracejada }]
   porLinhas(lista) { this.linhas = lista; this.desenharLinhas(); }
   desenharLinhas() {
-    for (const l of this.linhasFeitas || []) this.sVelas.removePriceLine(l);
-    this.linhasFeitas = (this.linhas || []).filter((l) => l.preco > 0).map((l) => this.sVelas.createPriceLine({
+    const s = this.series.preco;
+    if (!s) return;
+    for (const l of this.linhasFeitas || []) s.removePriceLine(l);
+    this.linhasFeitas = (this.linhas || []).filter((l) => l.preco > 0).map((l) => s.createPriceLine({
       price: l.preco, color: css(`--${l.cor}`), lineWidth: 1, lineStyle: l.tracejada ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true, axisLabelTextColor: '#04161a', title: l.texto }));
   }
   // Espera por um toque no gráfico e devolve esse preço (null se for cancelado)

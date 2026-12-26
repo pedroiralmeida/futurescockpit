@@ -206,14 +206,3 @@ export function recuperar(moeda, velas) {
   }
   return feito;
 }
-
-// ---------- Resumo ----------
-export function resumo() {
-  const h = historico();
-  const liquido = (p) => p.realizado - p.comissoes;
-  const ganhos = h.filter((p) => liquido(p) > 0).length;
-  return {
-    n: h.length, ganhos, total: h.reduce((s, p) => s + liquido(p), 0),
-    comissoes: Object.values(estado.sim.posicoes).reduce((s, p) => s + (p.comissoes || 0), 0),
-  };
-}

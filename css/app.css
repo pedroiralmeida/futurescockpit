@@ -51,7 +51,7 @@ button:disabled { opacity: .5; cursor: default; }
 /* Interruptor de várias posições: a escolhida acende */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; background: var(--painel-3); padding: 2px; border-radius: var(--raio); }
 .seg button { border: 0; background: none; border-radius: 3px; min-height: 34px; padding: 0 8px; color: var(--texto-2); }
-.seg button[aria-checked=true], .seg button[aria-pressed=true] { background: var(--ecra); color: var(--ciano); font-weight: 700; }
+.seg button[aria-checked=true], .seg button[aria-current=page] { background: var(--ecra); color: var(--ciano); font-weight: 700; }
 .seg button.long[aria-checked=true] { color: var(--long); } .seg button.short[aria-checked=true] { color: var(--short); }
 
 .campo { display: grid; gap: 5px; }
@@ -90,15 +90,25 @@ input[type=range]::-moz-range-thumb { width: 14px; height: 24px; border: 0; bord
 /* ---------- Disposição ---------- */
 main { min-height: 0; display: grid; gap: 8px; padding: 0 8px 8px; }
 main > * { min-width: 0; min-height: 0; }
-#moedas, #posicoes, #ordem, #conta { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--painel-3) transparent; scrollbar-width: thin; }
-#barra { display: none; }
+#moedas, #posicoes, #resultados, #ordem, #conta { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--painel-3) transparent; scrollbar-width: thin; }
+#barra, #t-titulo { display: none; }
+#t-titulo { font-size: 20px; margin: 0; line-height: 40px; }
 
 @media (min-width: 1080px) {
   main { grid-template: minmax(0, 1fr) minmax(170px, 36%) / 236px minmax(0, 1fr) 336px; grid-template-areas: 'moedas grafico ordem' 'moedas posicoes ordem'; }
   #moedas { grid-area: moedas; } #grafico { grid-area: grafico; } #posicoes { grid-area: posicoes; } #ordem { grid-area: ordem; padding-right: 4px; }
   #conta { position: fixed; inset: 0 0 0 auto; width: 460px; background: var(--painel-2); box-shadow: -12px 0 32px #0008; padding: 16px 20px; z-index: 5; display: none; }
   body.conta-aberta #conta { display: block; }
+  /* As outras duas abas ocupam o ecrã todo */
+  #resultados { display: none; }
+  body:not([data-ecra=grafico]) main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta) { display: none; }
+  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados { grid-area: 1 / 1; }
+  body[data-ecra=resultados] #resultados { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  body[data-ecra=resultados] :is(#escolher-moeda, .leitura, #tempos) { display: none; }
+  .so-movel { display: none; }
 }
+@media (min-width: 1080px) and (max-width: 1239px) { #topo { gap: 8px; } #abas button { padding: 0 8px; } .tempos button { min-width: 32px; padding: 0 5px; } }
 @media (min-width: 1080px) and (max-height: 700px) { main { grid-template-rows: minmax(0, 1fr) minmax(150px, 32%); } }
 
 @media (max-width: 1079px) {
@@ -106,14 +116,16 @@ main > * { min-width: 0; min-height: 0; }
   .so-largo.so-largo { display: none; }
   main { padding: 0; }
   main > * { grid-area: 1 / 1; display: none; }
-  #moedas, #posicoes, #conta { padding: 4px 12px 16px; }
-  body[data-ecra=moedas] #moedas, body[data-ecra=posicoes] #posicoes, body[data-ecra=conta] #conta { display: block; }
-  body:not([data-ecra=grafico]) #grafico { display: none; }
-  body[data-ecra=conta] #tempos, body[data-ecra=posicoes] #tempos, body[data-ecra=moedas] #tempos { display: none; }
+  #posicoes, #resultados, #conta { padding: 4px 12px 16px; }
+  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta { display: block; }
+  body:not([data-ecra=grafico], [data-ecra=indicadores]) #grafico, body:not([data-ecra=grafico], [data-ecra=indicadores]) #tempos { display: none; }
+  body[data-ecra=resultados] #t-titulo { display: block; } body[data-ecra=resultados] :is(#escolher-moeda, .leitura) { display: none; }
+  /* Na aba Indicadores, a moeda e os tempos cabem numa linha só */
+  .so-indicadores .tempos { flex: 1 1 280px; } .so-indicadores .tempos button { min-width: 29px; padding: 0 2px; }
   #topo { flex-wrap: wrap; gap: 6px 10px; padding: 6px 12px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); }
   .tempos { order: 9; flex: 1 1 100%; overflow-x: auto; scrollbar-width: none; background: none; padding: 0; }
   .tempos button { flex: 1 0 auto; min-width: 38px; min-height: 36px; padding: 0 6px; }
-  #barra { display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px 4px calc(4px + var(--fundo-seguro)); background: var(--painel); border-top: 1px solid var(--linha); }
+  #barra { display: grid; grid-template-columns: repeat(5, 1fr); padding: 4px 2px calc(4px + var(--fundo-seguro)); background: var(--painel); border-top: 1px solid var(--linha); }
   #barra button { position: relative; border: 0; background: none; min-height: 50px; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 12px; color: var(--texto-2); }
   #barra svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   #barra button[aria-current=page] { color: var(--ciano); }
@@ -138,12 +150,22 @@ main > * { min-width: 0; min-height: 0; }
 #g-ferramentas { grid-row: 1; display: flex; gap: 6px; padding: 6px 8px 4px; }
 #g-ferramentas .mini { background: #18232a; color: var(--texto-2); }
 #g-ferramentas .mini:hover { color: var(--texto); }
-#g-agora { margin-left: auto; }
+#g-agora { position: absolute; right: 80px; bottom: 38px; z-index: 3; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: var(--painel-3); display: grid; place-items: center; }
+#g-agora svg { width: 18px; fill: none; stroke: var(--texto); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .legenda { position: absolute; left: 8px; top: 4px; z-index: 3; font-size: 12px; line-height: 1.35; pointer-events: none; display: flex; flex-wrap: wrap; gap: 0 10px; padding-right: 74px; color: var(--texto-2); }
 .legenda b { font-weight: 700; }
 .legenda .l-cvd { color: var(--ceu); } .legenda .l-rsi { color: var(--terra); }
 #g-abrir { grid-row: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px; background: var(--painel); }
 @media (min-width: 1080px) { #g-abrir { display: none; } }
+
+/* Aba Indicadores: só o que se escolheu ver, e nada mais */
+#g-ver { display: none; flex-wrap: wrap; gap: 6px; }
+.so-indicadores #g-ver { display: flex; } .so-indicadores #g-indicadores { margin-left: auto; }
+.so-indicadores .leitura, .so-indicadores .topo-fim, .so-indicadores #g-abrir, .so-indicadores #g-tradingview { display: none; }
+.ver { border: 0; border-radius: var(--raio); min-height: 32px; padding: 0 12px 0 10px; background: none; color: var(--texto-2); box-shadow: inset 0 0 0 1px #2c3b44; display: inline-flex; align-items: center; gap: 8px; }
+.ver::before { content: ''; width: 14px; height: 3px; border-radius: 2px; background: #46565f; }
+.ver[aria-pressed=true] { background: #18232a; color: var(--texto); box-shadow: none; } .ver[aria-pressed=true]::before { background: var(--cor); }
+.so-indicadores .legenda { font-size: 13px; align-items: baseline; } .so-indicadores .legenda > b { font-size: 20px; }
 #g-escolha { position: absolute; z-index: 4; top: 40px; left: 50%; transform: translateX(-50%); background: var(--ciano); color: #04161a; font-weight: 700; border-radius: var(--raio); padding: 6px 6px 6px 12px; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); }
 #g-escolha .mini { background: #04161a22; color: inherit; }
 #g-aviso { position: absolute; z-index: 3; inset: 40% 24px auto; text-align: center; color: var(--ambar); }
@@ -219,6 +241,44 @@ main > * { min-width: 0; min-height: 0; }
 .fechada > :nth-child(2n) { text-align: right; white-space: nowrap; }
 .p-resumo { color: var(--texto-2); font-size: 13px; }
 @media (max-width: 1079px) { .p-topo { gap: 6px 12px; } .p-topo .seg { flex: 1 1 100%; min-width: 0; } .p-acoes .mini { min-height: 40px; } }
+
+/* ---------- Resultados ---------- */
+.r-filtros { display: flex; gap: 8px; flex-wrap: wrap; } .r-filtros .seg { flex: 0 1 380px; }
+.r-moeda { min-height: 38px; padding: 0 4px 0 8px; } .r-moeda select { background: none; border: 0; outline: 0; color: var(--ciano); font-weight: 700; min-height: 36px; width: 100%; } .r-moeda option { background: var(--painel-2); color: var(--texto); }
+.r-cheio { display: grid; gap: 8px; min-height: 0; }
+.r-nums { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px 12px; margin: 0; padding: 4px 2px; } .r-nums div { display: grid; line-height: 1.35; } .r-nums dt { color: var(--texto-2); font-size: 13px; white-space: nowrap; } .r-nums dd { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; }
+.r-pnl, .r-trade { background: var(--ecra); border-radius: var(--raio); min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.r-cab { display: flex; padding: 6px 8px 0; } .r-cab .seg { background: #18232a; } .r-cab .seg button { min-height: 30px; min-width: 92px; font-size: 13px; }
+.r-tela, .t-tela { position: relative; flex: 1; min-height: 0; }
+.r-tela .legenda { font-size: 13px; align-items: baseline; } .r-tela .legenda > b { font-size: 22px; } .r-tela .legenda strong { font-weight: 700; }
+.t-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.t-botoes { display: flex; gap: 6px; } .t-botoes .mini { width: 34px; font-size: 18px; padding: 0 0 2px; }
+.r-trade { padding: 8px 10px 0; gap: 4px; } .r-trade .t-cab, .r-trade > .s, .t-tela { display: none; } .r-trade.com-trade .t-cab { display: flex; } .r-trade.com-trade > .s, .r-trade.com-trade .t-tela { display: block; } .r-trade.com-trade > .vazio { display: none; }
+.r-trade > .s { font-size: 13px; } .t-titulo b { font-size: 17px; } .t-tela { margin: 0 -10px; }
+.r-lista { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--painel-3) transparent; scrollbar-width: thin; }
+button.fechada { border: 0; border-bottom: 1px solid var(--linha); background: none; width: 100%; text-align: left; padding: 8px 10px; content-visibility: auto; contain-intrinsic-size: auto 58px; }
+button.fechada:hover { background: var(--painel-2); } button.fechada[aria-current=true] { background: var(--ecra); box-shadow: inset 3px 0 0 var(--ciano); }
+@media (min-width: 1080px) {
+  .r-cheio { grid-template: auto minmax(0, 1.1fr) minmax(0, 1fr) / minmax(0, 1fr) 380px; grid-template-areas: 'nums nums' 'pnl lista' 'trade lista'; }
+  .r-cheio:has(.com-trade) { grid-template-rows: auto minmax(0, .8fr) minmax(0, 1.2fr); }
+  .r-nums { grid-area: nums; } .r-pnl { grid-area: pnl; } .r-trade { grid-area: trade; } .r-lista { grid-area: lista; }
+}
+@media (max-width: 599px) { .r-nums.r-nums { grid-template-columns: repeat(3, 1fr); } .r-nums dt { font-size: 12px; } }
+@media (max-width: 1079px) {
+  .r-filtros { margin-bottom: 10px; } .r-filtros .seg { flex: 1 1 100%; } .r-moeda { flex: 1; }
+  .r-nums { grid-template-columns: repeat(4, 1fr); } .r-tela { flex: none; height: min(340px, 48dvh); } .r-cab .seg { flex: 1; }
+  .r-lista { overflow: visible; }
+  .r-nums { order: 1; } .r-lista { order: 2; } /* o gráfico primeiro */
+  /* No telemóvel, o trade abre-se por cima de tudo */
+  .r-trade { display: none; } body.trade-aberto .r-trade { display: flex; position: fixed; inset: 0; z-index: 7; border-radius: 0; background: var(--painel); padding: calc(10px + env(safe-area-inset-top, 0px)) 12px var(--fundo-seguro); gap: 8px; } .t-tela { margin: 0 -12px; background: var(--ecra); }
+  .t-botoes .mini { min-height: 38px; width: 40px; }
+}
+
+/* ---------- Janela para trocar de moeda ---------- */
+#troca { padding: 0; width: min(440px, calc(100vw - 24px)); height: min(700px, calc(100dvh - 48px)); overflow: hidden; } #troca[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#troca .t-cab { padding: 12px 14px 10px; } #troca-lista { overflow: auto; overscroll-behavior: contain; padding: 0 14px 14px; scrollbar-color: var(--painel-3) transparent; scrollbar-width: thin; }
+#troca .procura { background: var(--painel-2); } #troca .m-linha:hover { background: var(--painel-3); } #troca .m-linha.atual { background: var(--ecra); }
+@media (max-width: 1079px) { #troca { width: 100vw; max-width: none; height: 90dvh; max-height: none; margin: auto 0 0; border-radius: 10px 10px 0 0; } #troca-lista { padding-bottom: calc(14px + var(--fundo-seguro)); } }
 
 /* ---------- Conta ---------- */
 .c-bloco { display: grid; gap: 10px; padding: 16px 0; border-bottom: 1px solid var(--linha); max-width: 620px; }

@@ -1,18 +1,15 @@
-// Posições abertas, ordens à espera e histórico.
+// Posições abertas e ordens à espera. As fechadas estão na aba Resultados.
 import { el, mira, preco, dolar, dolarSinal, pct, pctSinal, num, quantidade, duracao, diaHora, lerNumero, paraCampo, casasDoPreco, aviso } from './util.js';
 import { nomeCorretora } from './corretoras.js';
 import { mudou } from './loja.js';
 import { servidor } from './servidor.js';
 import * as contas from './contas.js';
-import { resumo } from './conta.js';
 import { regua } from './regua.js';
-
-const MOTIVOS = { stop: 'saiu no stop', alvo: 'chegou ao alvo', liquidada: 'liquidada', 'fechada por ti': 'fechada por ti' };
 
 export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   let aba = 'abertas';
   const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), corpo = el('div');
-  const ABAS = ['abertas', 'ordens', 'historico'];
+  const ABAS = ['abertas', 'ordens'];
   for (const a of ABAS) seg.append(el('button', { role: 'radio', dataset: { a }, onclick: () => { aba = a; desenhar(); } }));
   raiz.append(el('div.p-topo', {}, seg, total), corpo);
   let cartoes = new Map(), desenhado = '';
@@ -77,42 +74,29 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   // ---------- Listas ----------
   const chave = (p) => `${p.id}|${p.lado}|${num(p.alav, 1)}`; // o que está escrito no topo do cartão
   function desenhar() {
-    const ps = contas.posicoes(), os = contas.ordens(), hs = contas.historico();
-    const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}`, historico: 'Histórico' };
+    const ps = contas.posicoes(), os = contas.ordens();
+    const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}` };
     for (const b of seg.children) { b.textContent = nomes[b.dataset.a]; b.setAttribute('aria-checked', b.dataset.a === aba); }
     // Só se refaz o que mudou: as contas reais leem-se de cinco em cinco segundos e um toque a meio disso perdia-se
-    const marca = `${aba}|${contas.real()}|${servidor.erro}|${aba === 'abertas' ? ps.map(chave) : JSON.stringify(aba === 'ordens' ? os : hs.slice(0, 200))}`;
+    const marca = `${aba}|${contas.real()}|${servidor.erro}|${aba === 'abertas' ? ps.map(chave) : JSON.stringify(os)}`;
     if (marca === desenhado) return numeros();
     desenhado = marca;
     if (aba === 'abertas') {
       const antes = cartoes;
       cartoes = new Map(ps.map((p) => [chave(p), antes.get(chave(p)) || cartao(p)]));
       corpo.replaceChildren(ps.length ? el('div.p-lista', {}, ...[...cartoes.values()].map((c) => c.el)) : el('p.vazio', {}, contas.real() && servidor.erro ? servidor.erro : 'Não tens posições abertas. Escolhe uma moeda e abre um long ou um short: aparece aqui com o stop, o alvo e a liquidação à escala.'));
-    } else if (aba === 'ordens') {
+    } else {
       corpo.replaceChildren(os.length ? el('div.fechadas', {}, ...os.map((o) => el('div.fechada', {}, el('span', {}, el('b', {}, o.moeda), ' ', el(`span.${o.lado}`, {}, o.lado === 'long' ? 'Long' : 'Short'), ` a ${preco(o.preco)}`), el('button.mini', { onclick: async () => { try { await contas.cancelar(o); aviso(`Ordem de ${o.moeda} cancelada.`); } catch (e) { aviso(e.message, 'erro'); } } }, 'Cancelar'),
         el('span.s', {}, `${dolar(o.valor)} a ${num(o.alav, 0)}x na ${nomeCorretora(o.corretora)}`), el('span.s', {}, o.criada ? diaHora(o.criada) : ''))))
         : el('p.vazio', {}, 'Não tens ordens limite à espera.'));
-    } else if (contas.real()) {
-      corpo.replaceChildren(el('p.vazio', {}, 'O histórico da conta real ainda não está na app. Por agora vê-se no site de cada corretora.'));
-    } else {
-      corpo.replaceChildren(hs.length ? el('div.fechadas', {}, ...hs.slice(0, 200).map((p) => {
-        const l = p.realizado - p.comissoes;
-        return el('div.fechada', {}, el('span', {}, el('b', {}, p.moeda), ' ', el(`span.${p.lado}`, {}, p.lado === 'long' ? 'Long' : 'Short'), ` ${preco(p.entrada)} a ${preco(p.saida)}`), el(`b.${l >= 0 ? 'long' : 'short'}`, {}, dolarSinal(l)),
-          el('span.s', {}, `${MOTIVOS[p.motivo] || p.motivo} na ${nomeCorretora(p.corretora)}, ${duracao(p.fechada - p.aberta)}${p.eventos.at(-1)?.estimado ? ', com a app fechada' : ''}`), el('span.s', {}, diaHora(p.fechada)));
-      })) : el('p.vazio', {}, 'Ainda não fechaste nenhuma posição.'));
     }
     numeros();
   }
   function numeros() {
     const ps = contas.posicoes();
     for (const p of ps) cartoes.get(chave(p))?.atualizar(p);
-    if (aba === 'historico' && !contas.real()) {
-      const r = resumo();
-      total.textContent = r.n ? `${r.n} ${r.n === 1 ? 'fechada' : 'fechadas'}, ${pct(r.ganhos / r.n, 0)} com ganho, ${dolarSinal(r.total)} depois de ${dolar(r.comissoes)} em comissões` : '';
-    } else {
-      const g = ps.map(contas.ganho).filter(Boolean).reduce((s, x) => s + x.liquido, 0);
-      total.textContent = ps.length ? `Em aberto: ${dolarSinal(g)}` : '';
-    }
+    const g = ps.map(contas.ganho).filter(Boolean).reduce((s, x) => s + x.liquido, 0);
+    total.textContent = ps.length ? `Em aberto: ${dolarSinal(g)}` : '';
   }
   mudou.ouvir(desenhar);
   servidor.mudou.ouvir(() => { if (contas.real()) desenhar(); });

@@ -11,6 +11,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
   mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
 - **Gerir posições**: stop, alvo, fechar em partes, stop na entrada, e uma régua que mostra a distância à liquidação.
+- **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo.
+- **Aba Resultados**: evolução do PnL por dia ou por trade, e o gráfico de cada trade passado com a entrada e a saída marcadas.
 - **Conta simulada**, que é a de origem: preços e livros de ordens verdadeiros, dinheiro a fingir.
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
@@ -26,6 +28,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | `js/rota.js` | Escolha da corretora |
 | `js/conta.js` | Conta simulada |
 | `js/contas.js`, `js/servidor.js` | Conta em uso (simulada ou real) e ligação ao servidor |
+| `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
 | `js/loja.js`, `js/sincronizar.js` | O que fica guardado, e a cópia entre dispositivos |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
@@ -40,6 +43,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
    ```
    node testes/ficheiros.mjs
    node testes/conta.test.mjs
+   node testes/analise.test.mjs
    python3 testes/indicadores.py        # precisa de TA-Lib
    python3 servidor/testes/teste_servidor.py
    ```

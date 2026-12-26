@@ -1,4 +1,5 @@
-// Lista de moedas: procurar, favoritas e onde se pode negociar cada uma.
+// Lista de moedas: procurar, favoritas e onde se pode negociar cada uma. Há duas: a que está sempre à vista e a que se
+// abre por cima de qualquer aba para trocar de moeda.
 import { el, preco, pctSinal } from './util.js';
 import { moedas, mudouLista } from './mercado.js';
 import { corretorasDe, nomeCorretora, moedasNegociaveis } from './corretoras.js';
@@ -12,7 +13,7 @@ export function ecraMoedas(raiz, { escolher }) {
   let filtro = 'negociar', termo = '';
   const campo = el('input', { type: 'search', placeholder: 'Procurar moeda', 'aria-label': 'Procurar moeda', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go',
     oninput: () => { termo = campo.value.trim().toUpperCase(); desenhar(); },
-    onkeydown: (e) => { if (e.key === 'Enter') lista.querySelector('.m-abrir')?.click(); } });
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); lista.querySelector('.m-abrir')?.click(); } } });
   const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'Que moedas mostrar' });
   const FILTROS = [['favoritas', 'Favoritas'], ['negociar', 'Negociáveis'], ['todas', 'Todas']];
   for (const [id, nome] of FILTROS) seg.append(el('button', { role: 'radio', onclick: () => { filtro = id; desenhar(); }, dataset: { f: id } }, nome));
@@ -38,7 +39,9 @@ export function ecraMoedas(raiz, { escolher }) {
     if (uso.length) return uso.map(nomeCorretora).join(', ');
     return c.length ? `Só na ${c.map(nomeCorretora).join(' e ')}` : 'Só para ver';
   }
+  const escondida = () => !!raiz.closest('dialog:not([open])') || getComputedStyle(raiz).display === 'none';
   function desenhar() {
+    if (escondida()) return; // desenha-se quando aparecer
     for (const b of seg.children) b.setAttribute('aria-checked', b.dataset.f === filtro && !termo);
     const v = escolhidas();
     if (!v.length) {
@@ -57,5 +60,5 @@ export function ecraMoedas(raiz, { escolher }) {
   mudouLista.ouvir(desenhar);
   mudou.ouvir(desenhar);
   desenhar();
-  return { desenhar, focar: () => campo.focus() };
+  return { desenhar, focar: () => campo.focus(), limpar: () => { campo.value = termo = ''; lista.scrollTop = 0; } };
 }

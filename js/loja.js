@@ -7,7 +7,8 @@ const CHAVE = 'futurescockpit.estado.v1', CHAVE_LOCAL = 'futurescockpit.local.v1
 export const PREFS = {
   rsi: 14, sobrecompra: 70, sobrevenda: 30,
   cvd: 'nunca', // quando volta a zero: 'nunca' ou 'dia'
-  mostrar: { cvd: true, rsi: true },
+  mostrar: { cvd: true, rsi: true }, // por baixo das velas, onde se negoceia
+  aba: { rsi: true, cvd: true, preco: false }, // na aba Indicadores
   ativas: ['kraken', 'bitstamp', 'hyperliquid'], // no máximo três
   folga: 0.0002, // paga até 0,02% a mais para ficar numa corretora regulada
   alav: 3, risco: 1, // alavancagem e risco por negócio (% do saldo) com que o bilhete abre
@@ -29,7 +30,7 @@ export function completar(e) {
   if (!obj(e)) return b;
   return {
     v: 1,
-    prefs: { ...b.prefs, ...(e.prefs || {}), mostrar: { ...b.prefs.mostrar, ...(e.prefs?.mostrar || {}) } },
+    prefs: { ...b.prefs, ...(e.prefs || {}), mostrar: { ...b.prefs.mostrar, ...(e.prefs?.mostrar || {}) }, aba: { ...b.prefs.aba, ...(e.prefs?.aba || {}) } },
     sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) } },
   };
 }

@@ -54,6 +54,9 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 
 ## O que mudou na versão 1.6
 
+- **Ordens: tocar no nome da moeda** abre-a no gráfico (1.6.4).
+- **Correção** (1.6.4): no preço da ordem limite não se conseguia escrever um valor começado por "0,0". A app trocava-o pelo preço
+  atual a meio da escrita.
 - **Hot coins com 30 moedas** (1.6.3). Antes só apareciam as que passavam de 3 vezes o normal com bastante volume, e eram poucas.
   Agora a lista completa-se com as seguintes, que podem ter menos volume (a partir de 5 M$ nos futuros da Binance e de 1 M$ nas
   outras fontes) ou estar só um pouco acima do normal.

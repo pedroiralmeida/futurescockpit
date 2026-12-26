@@ -82,7 +82,8 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     for (const s of [sLado, sTipo, sTam]) s.marcar();
     const ids = disponiveis(), v = valor(), p = ref();
     cPreco.hidden = f.tipo !== 'limite';
-    if (f.tipo === 'limite' && !(f.preco > 0) && precoLivre()) ePreco.por(precoLivre());
+    // Sem preço na ordem limite, sugere-se o atual. Nunca enquanto se escreve: o "0" e o "0,0" de um 0,09601 ainda valem zero.
+    if (f.tipo === 'limite' && !(f.preco > 0) && document.activeElement !== ePreco.i && precoLivre()) ePreco.por(precoLivre());
     const manual = f.corretora !== 'auto' && ids.includes(f.corretora) ? f.corretora : null;
     const teto = Math.max(0, ...(manual ? [manual] : ids).map((id) => mercadoEm(id, f.moeda).lev)) || 10;
     alcance.max = teto; if (f.alav > teto) f.alav = teto;

@@ -391,6 +391,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .t-botoes { display: flex; gap: 6px; } .t-botoes .mini { width: 34px; font-size: 18px; padding: 0 0 2px; }
 .r-trade { padding: 12px 16px 0; gap: 6px; } .r-trade .t-cab, .r-trade > .s, .t-tela { display: none; } .r-trade.com-trade .t-cab { display: flex; } .r-trade.com-trade > .s, .r-trade.com-trade .t-tela { display: block; } .r-trade.com-trade > .vazio { display: none; }
 .r-trade > .s { font-size: 13px; } .t-titulo b { font-size: 16px; } .t-tela { margin: 0 -16px; }
+.f-moeda { padding: 6px; margin: -6px; border-radius: 6px; } .f-moeda:hover { background: var(--aceso); }
 button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visibility: auto; contain-intrinsic-size: auto 66px; }
 button.fechada:hover { background: var(--cartao); } button.fechada[aria-current=true] { background: var(--campo); }
 @media (min-width: 1080px) {

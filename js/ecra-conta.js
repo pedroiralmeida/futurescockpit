@@ -6,6 +6,7 @@ import * as sim from './conta.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
+import { instalada, instalar, mudouInstalar } from './instalar.js';
 
 const MAX = 3;
 // O que cada corretora pede para se ligar. As chaves vão diretas para o teu servidor.
@@ -21,6 +22,10 @@ const CHAVES = {
 export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
   const corpo = el('div');
   raiz.append(el('div.c-cab.so-largo', {}, el('h2', {}, 'Conta e ligações'), el('button.simples', { onclick: fecharPainel }, 'Fechar')), corpo);
+
+  // ---------- Instalar ----------
+  const blocoInstalar = () => !instalada() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Instalar a app'), el('button.simples', { onclick: () => instalar(caixa) }, 'Instalar')),
+    el('p.s', {}, 'Fica com ícone próprio e abre em ecrã inteiro, sem a barra do browser.'));
 
   // ---------- Saldos e corretoras ----------
   function blocoCorretoras() {
@@ -103,7 +108,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
     if (!srv.configurado()) {
       return el('section.c-bloco', {}, el('h3', {}, 'Ligar às corretoras'),
         el('p.s', {}, 'As ordens verdadeiras passam por um pequeno servidor teu, que guarda as chaves. Uma página web não as pode guardar em segurança, e a Kraken nem aceita ordens vindas do browser.'),
-        el('ol.passos', {}, el('li', {}, 'Instala o servidor num VPS ou no teu PC. As instruções estão na pasta ', el('a.ciano', { href: 'servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'servidor'), '.'), el('li', {}, 'Escreve aqui o endereço e a senha que ele te der.'), el('li', {}, 'Liga cada corretora com uma chave que só possa negociar, sem levantamentos.')),
+        el('ol.passos', {}, el('li', {}, 'Instala o servidor num VPS ou no teu PC. As instruções estão na pasta ', el('a.ciano', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'servidor'), '.'), el('li', {}, 'Escreve aqui o endereço e a senha que ele te der.'), el('li', {}, 'Liga cada corretora com uma chave que só possa negociar, sem levantamentos.')),
         el('div', {}, el('button.simples', { onclick: ligarServidor }, 'Já instalei, ligar')));
     }
     const s = srv.servidor, lim = s.info?.limites;
@@ -150,10 +155,10 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
     const a = document.activeElement;
     if (a && corpo.contains(a) && a.matches('input[type=text]')) { pendente = true; return; }
     pendente = false;
-    corpo.replaceChildren(blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoFim());
+    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoFim()].filter(Boolean));
   }
   corpo.addEventListener('focusout', adiar(() => { if (pendente) desenhar(); }, 120));
-  mudou.ouvir(desenhar); srv.servidor.mudou.ouvir(desenhar); sync.mudouSync.ouvir(desenhar);
+  mudou.ouvir(desenhar); srv.servidor.mudou.ouvir(desenhar); sync.mudouSync.ouvir(desenhar); mudouInstalar.ouvir(desenhar);
   desenhar();
   return { desenhar };
 }

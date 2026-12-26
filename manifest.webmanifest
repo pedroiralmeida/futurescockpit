@@ -1,5 +1,5 @@
 {
- "id": "./",
+ "id": "/futurescockpit/",
  "name": "FuturesCockpit",
  "short_name": "FuturesCockpit",
  "description": "Análise de moedas e gestão de posições em futuros de cripto.",
@@ -34,6 +34,71 @@
    "src": "icons/icon.svg",
    "sizes": "any",
    "type": "image/svg+xml"
+  }
+ ],
+ "shortcuts": [
+  {
+   "name": "Indicadores",
+   "url": "./?ir=indicadores",
+   "icons": [
+    {
+     "src": "imagens/atalho-indicadores.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Posições",
+   "url": "./?ir=posicoes",
+   "icons": [
+    {
+     "src": "imagens/atalho-posicoes.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Resultados",
+   "url": "./?ir=resultados",
+   "icons": [
+    {
+     "src": "imagens/atalho-resultados.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
+ ],
+ "screenshots": [
+  {
+   "src": "imagens/telemovel-1.png",
+   "sizes": "786x1704",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Gráfico com CVD e RSI"
+  },
+  {
+   "src": "imagens/telemovel-2.png",
+   "sizes": "786x1704",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Abrir uma posição na corretora mais barata"
+  },
+  {
+   "src": "imagens/telemovel-3.png",
+   "sizes": "786x1704",
+   "type": "image/png",
+   "form_factor": "narrow",
+   "label": "Só os indicadores"
+  },
+  {
+   "src": "imagens/pc-1.png",
+   "sizes": "1440x900",
+   "type": "image/png",
+   "form_factor": "wide",
+   "label": "No computador"
   }
  ]
 }

@@ -14,8 +14,9 @@ import { ecraOrdem } from './ecra-ordem.js';
 import { ecraPosicoes } from './ecra-posicoes.js';
 import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
+import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.1';
+const VERSAO = '1.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -25,7 +26,10 @@ const caixa = criarCaixa({ mudou: () => guardarVolta() });
 // resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
 const ABAS = ['grafico', 'indicadores', 'resultados'], troca = $('#troca');
 const ecra = () => corpo.dataset.ecra;
-corpo.dataset.ecra = ABAS.includes(local.ecra) ? local.ecra : 'grafico'; // abre na aba em que ficou
+// Abre na aba em que ficou, ou na que se escolheu ao carregar sem largar no ícone da app (?ir=posicoes)
+const pedida = new URLSearchParams(location.search).get('ir');
+if (pedida) history.replaceState(history.state, '', location.pathname);
+corpo.dataset.ecra = [...ABAS, 'posicoes'].includes(pedida) ? pedida : ABAS.includes(local.ecra) ? local.ecra : 'grafico';
 
 function ir(novo) {
   const antes = ecra();
@@ -316,7 +320,7 @@ async function comecar() {
   await recuperar(); tudo();
 }
 
-topo(); modo(); mudouLargura();
+topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa);
 (async () => {
   await carregarMercados();
   ordem.reiniciar(); ecras.conta.desenhar(); ecras.moedas.desenhar();

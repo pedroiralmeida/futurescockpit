@@ -1,7 +1,14 @@
 # FuturesCockpit
 
 App para analisar moedas e gerir posições em futuros de cripto, no telemóvel e no computador. Abre em
-<https://pedroiralmeida.github.io/futurescockpit/> e instala-se como uma app (Adicionar ao ecrã principal).
+<https://pedroiralmeida.github.io/futurescockpit/> e instala-se como uma app.
+
+## Instalar
+
+- **Android (Chrome):** abre o link e toca em **Instalar**, na barra de cima. Também dá pelo menu ⋮, em **Instalar app** ou
+  **Adicionar ao ecrã principal** e depois **Instalar**. "Criar atalho" só põe um link.
+- **iPhone (Safari):** Partilhar e depois **Adicionar ao ecrã principal**.
+- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço.
 
 ## O que faz
 
@@ -30,6 +37,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | `js/contas.js`, `js/servidor.js` | Conta em uso (simulada ou real) e ligação ao servidor |
 | `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
+| `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone e as imagens da janela de instalação |
 | `js/loja.js`, `js/sincronizar.js` | O que fica guardado, e a cópia entre dispositivos |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
 | `servidor/` | O servidor das ordens verdadeiras (Python) |
@@ -46,6 +54,12 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
    node testes/analise.test.mjs
    python3 testes/indicadores.py        # precisa de TA-Lib
    python3 servidor/testes/teste_servidor.py
+   ```
+
+4. Publica nos dois ramos, que são iguais. O site sai do `gh-pages`:
+
+   ```
+   git push origin main main:gh-pages
    ```
 
 Este repositório é público: não pode ter chaves, senhas nem dados pessoais.

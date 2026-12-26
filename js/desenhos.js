@@ -1,15 +1,20 @@
 // O que se desenha por cima das velas: retrações de Fibonacci, VWAP ancorado e perfil de volume ancorado. Aqui trata-se de os
 // pintar, de os criar com toques no gráfico, de os escolher e de arrastar as pontas. As contas estão em calculos.js.
 //
-// Um desenho é { id, moeda, tipo: 'fib' | 'vwap' | 'perfil', a, b? }. Um ponto é { t, p, s, lado }: instante e preço, quantos segundos
+// Um desenho é { id, moeda, tipo: 'fib' | 'vwap' | 'perfil', a, b?, fonte? }. No VWAP, fonte é 'h' (High) ou 'l' (Low). Um ponto é { t, p, s, lado }: instante e preço, quantos segundos
 // tinha a vela onde foi posto, e 'h' ou 'l' se acertou num máximo ou num mínimo.
 import { precoNoNivel, arrumarNomes, corLegivel, acertar, vwap, somar, perfil } from './calculos.js';
 import { velas as pedirVelas, velasFinas, tempo } from './mercado.js';
 import { desenhosDe, guardarDesenho, apagarDesenho } from './loja.js';
 import { id as novoId, preco, limitar } from './util.js';
 
-const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const LETRA = "12px B612, 'Segoe UI', sans-serif", LETRA_P = "11px B612, 'Segoe UI', sans-serif", AZUL = '#4a7dff', CINZA = '#787b86';
+// As cores do tema leem-se uma vez: não mudam com a app aberta, e isto corre a cada pintura
+const cores = new Map();
+const css = (v) => { let c = cores.get(v); if (!c) { c = getComputedStyle(document.documentElement).getPropertyValue(v).trim(); if (c) cores.set(v, c); } return c; };
+const LETRA = "500 12px Inter, 'Segoe UI', sans-serif", LETRA_P = "500 11px Inter, 'Segoe UI', sans-serif", CINZA = '#787b86';
+// A High VWAP é laranja-escura e a Low VWAP verde-escura
+export const VWAP = { h: { nome: 'High', cor: '#e65100' }, l: { nome: 'Low', cor: '#2e7d32' } };
+export const ladoVwap = (d) => (d.fonte === 'l' || (!d.fonte && d.a.lado === 'l') ? 'l' : 'h');
 export const nomeNivel = (v) => String(Number(v.toFixed(4))).replace('.', ',');
 
 export class Desenhos {
@@ -56,7 +61,7 @@ export class Desenhos {
       if (!m.a) { m.a = pt; this.previa = null; this.mudou(); return this.redesenhar(); }
       if (pt.p === m.a.p) return; // o mesmo ponto duas vezes não é uma retração
     }
-    const d = { id: novoId(), moeda: this.g.moeda, tipo: m.tipo, a: m.a || pt, ...(m.a ? { b: pt } : {}) };
+    const d = { id: novoId(), moeda: this.g.moeda, tipo: m.tipo, a: m.a || pt, ...(m.a ? { b: pt } : {}), ...(m.tipo === 'vwap' ? { fonte: this.prefs().vwap.fonte } : {}) };
     this.modo = this.previa = null; this.escolhido = d.id;
     guardarDesenho(d); this.mudou(); this.redesenhar();
   }
@@ -125,7 +130,7 @@ export class Desenhos {
   ponta(d, q) {
     if (d.tipo === 'fib') return [this.x(this.vela(d[q])), this.y(d[q].p)];
     const i = this.g.posicaoDe(d.a.t), v = this.g.velas[limitar(i, 0, this.g.velas.length - 1)];
-    return [this.x(i), this.y(d.tipo === 'vwap' ? this.contaVwap(d)?.meio[0] ?? v.c : v.l)];
+    return [this.x(i), this.y(d.tipo === 'vwap' ? this.contaVwap(d)?.linha[0] ?? v[ladoVwap(d)] : v.l)];
   }
   medidasFib(d) {
     const f = this.prefs().fib, [xa, ya] = this.ponta(d, 'a'), [xb, yb] = this.ponta(d, 'b'), x0 = Math.min(xa, xb);
@@ -155,7 +160,7 @@ export class Desenhos {
         if (Math.hypot(m.xa + q * (m.xb - m.xa) - x, m.ya + q * (m.yb - m.ya) - y) <= tol) return { d };
       } else if (d.tipo === 'vwap') {
         const r = this.contaVwap(d), k = Math.round(this.g.chart.timeScale().coordinateToLogical(x) ?? -1) - (r?.i0 ?? 0);
-        if (r && k >= 0 && k < r.meio.length && Math.abs(this.y(r.meio[k]) - y) <= tol) return { d };
+        if (r && k >= 0 && k < r.linha.length && Math.abs(this.y(r.linha[k]) - y) <= tol) return { d };
       } else {
         const r = this.contaPerfil(d), m = this.medidasPerfil(d), j = r ? Math.floor((this.serie.coordinateToPrice(y) - r.min) / r.passo) : -1;
         if (!r || x < m.x0 || m.xa > m.W) continue;
@@ -167,20 +172,20 @@ export class Desenhos {
 
   // ---------- Contas de cada desenho ----------
   contaVwap(d) {
-    const { g } = this, v0 = g.velas[0].t, antigo = d.a.t < v0, antes = antigo ? this.resto(d, v0) : undefined, i0 = antigo ? 0 : g.posicaoDe(d.a.t);
+    const { g } = this, lado = ladoVwap(d), v0 = g.velas[0].t, antigo = d.a.t < v0, antes = antigo ? this.resto(d, v0, lado) : undefined, i0 = antigo ? 0 : g.posicaoDe(d.a.t);
     if ((antigo && !antes) || i0 >= g.velas.length) return null;
-    const k = `${g.versao}|${i0}|${antes?.v ?? 0}`;
+    const k = `${g.versao}|${i0}|${lado}|${antes?.v ?? 0}`;
     let c = this.vwaps.get(d.id);
-    if (c?.k !== k) this.vwaps.set(d.id, (c = { k, i0, ...vwap(g.velas, i0, antes) }));
+    if (c?.k !== k) this.vwaps.set(d.id, (c = { k, i0, lado, linha: vwap(g.velas, lado, i0, antes) }));
     return c;
   }
   // Âncora anterior às velas carregadas: soma-se o que falta com velas maiores, em vez de carregar o gráfico todo até lá
-  resto(d, v0) {
-    const k = `${d.a.t}|${v0}`, c = this.restos.get(d.id);
+  resto(d, v0, lado) {
+    const k = `${d.a.t}|${v0}|${lado}`, c = this.restos.get(d.id);
     if (c?.k === k) return c.soma;
     const novo = { k, soma: null }, { moeda } = this.g;
     this.restos.set(d.id, novo);
-    velasFinas(moeda, d.a.t, { ate: v0 - 1, max: 1400 }).then((r) => { novo.soma = somar(r.velas.filter((v) => v.t >= d.a.t && v.t < v0)); this.redesenhar(); })
+    velasFinas(moeda, d.a.t, { ate: v0 - 1, max: 1400 }).then((r) => { novo.soma = somar(r.velas.filter((v) => v.t >= d.a.t && v.t < v0), lado); this.redesenhar(); })
       .catch((e) => { console.warn(e); setTimeout(() => { if (this.restos.get(d.id) === novo) { this.restos.delete(d.id); this.redesenhar(); } }, 15000); });
     return null;
   }
@@ -243,29 +248,27 @@ export class Desenhos {
     this.traco(c, m.xa, m.ya, m.xb, m.yb, CINZA, 1.5, [7, 6]);
     for (const n of m.niveis) this.traco(c, m.x0, Math.round(n.y), m.x1, Math.round(n.y), n.cor, 2);
     c.font = LETRA; c.textBaseline = 'middle';
-    const nomes = m.niveis.map((n) => `${nomeNivel(n.v)} (${preco(n.p, this.g.casas)})`), largo = Math.max(0, ...nomes.map((t) => c.measureText(t).width));
+    const nomes = m.niveis.map((n) => `${nomeNivel(n.v)} (${preco(n.p, this.g.casas)})`), larguras = nomes.map((t) => c.measureText(t).width), largo = Math.max(0, ...larguras);
     // Os nomes ficam à esquerda da linha, como no TradingView; se aí não couberem, ficam em cima dela
     const cabem = m.x0 >= largo + 10, ys = arrumarNomes(m.niveis.map((n) => ({ v: n.v, y: n.y - (cabem ? 0 : 8) })));
     c.textAlign = cabem ? 'right' : 'left';
     nomes.forEach((t, i) => {
       if (ys[i] === null) return;
-      const x = cabem ? m.x0 - 6 : Math.max(0, m.x0) + 6, w = c.measureText(t).width;
-      c.fillStyle = '#05080aa0'; c.fillRect(cabem ? x - w - 2 : x - 2, ys[i] - 6, w + 4, 12); // apaga um pouco as velas por trás do nome
+      const x = cabem ? m.x0 - 6 : Math.max(0, m.x0) + 6, w = larguras[i];
+      c.fillStyle = css('--painel') + 'b0'; c.fillRect(cabem ? x - w - 2 : x - 2, ys[i] - 6, w + 4, 12); // apaga um pouco as velas por trás do nome
       c.fillStyle = corLegivel(m.niveis[i].cor); c.fillText(t, x, ys[i]);
     });
   }
+  // Só a linha, como no TradingView: sem bandas nem fundo
   pintarVwap(c, d, visivel) {
     const r = this.contaVwap(d);
     if (!r) return;
-    const de = Math.max(0, Math.floor(visivel.from) - r.i0), ate = Math.min(r.meio.length - 1, Math.ceil(visivel.to) - r.i0);
+    const de = Math.max(0, Math.floor(visivel.from) - r.i0), ate = Math.min(r.linha.length - 1, Math.ceil(visivel.to) - r.i0), { nome, cor } = VWAP[r.lado];
     if (ate < de) return;
-    const caminho = (k, volta) => { for (let q = 0; q <= ate - de; q++) { const j = volta ? ate - q : de + q; c[q || volta ? 'lineTo' : 'moveTo'](this.x(r.i0 + j), this.y(r.meio[j] + k * r.desvio[j])); } };
-    for (let k = this.prefs().vwap.bandas; k > 0; k--) {
-      c.beginPath(); caminho(k); caminho(-k, true); c.closePath(); c.fillStyle = '#4a7dff12'; c.fill();
-      for (const q of [k, -k]) { c.beginPath(); caminho(q); c.lineWidth = 1; c.strokeStyle = '#4a7dffa0'; c.stroke(); }
-    }
-    c.beginPath(); caminho(0); c.lineWidth = 2; c.strokeStyle = AZUL; c.stroke();
-    this.nomeNaPonta(c, 'VWAP', this.y(r.meio.at(-1)), AZUL);
+    c.beginPath();
+    for (let j = de; j <= ate; j++) c[j > de ? 'lineTo' : 'moveTo'](this.x(r.i0 + j), this.y(r.linha[j]));
+    c.lineWidth = 2; c.strokeStyle = cor; c.stroke();
+    this.nomeNaPonta(c, `VWAP ${nome}`, this.y(r.linha.at(-1)), corLegivel(cor));
   }
   pintarBarras(c, d) {
     const r = this.contaPerfil(d), m = this.medidasPerfil(d);
@@ -294,11 +297,13 @@ export class Desenhos {
     const w = c.measureText(nome).width;
     let x = this.largura() - 5;
     for (const o of [...this.nomes].sort((a, b) => b.x - a.x)) if (Math.abs(o.y - y) < 12 && x > o.x - o.w - 7 && x - w < o.x) x = o.x - o.w - 7;
-    this.nomes.push({ x, y, w }); c.fillText(nome, x, y - 4);
+    this.nomes.push({ x, y, w });
+    c.fillStyle = css('--painel') + 'b0'; c.fillRect(x - w - 2, y - 15, w + 4, 12); // apaga um pouco as velas por trás do nome
+    c.fillStyle = cor; c.fillText(nome, x, y - 4);
   }
   // As pontas do que está escolhido e o que se está a desenhar
   pintarMao(c) {
-    const bola = (x, y, r = 6) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#05080a'; c.fill(); c.lineWidth = 2; c.strokeStyle = css('--ciano'); c.stroke(); };
+    const bola = (x, y, r = 6) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = css('--painel'); c.fill(); c.lineWidth = 2; c.strokeStyle = css('--azul-letra'); c.stroke(); };
     const esc = this.atual(), m = this.modo;
     if (esc) for (const q of esc.tipo === 'fib' ? ['a', 'b'] : ['a']) bola(...this.ponta(esc, q));
     if (!m) return;
@@ -306,7 +311,7 @@ export class Desenhos {
     for (const pt of [m.a, this.previa]) if (pt) {
       const x = this.x(this.vela(pt)), y = this.y(pt.p);
       bola(x, y, 5);
-      if (m.tipo === 'fib') { c.font = LETRA; c.textBaseline = 'middle'; const cabe = x + 90 < this.largura(); c.textAlign = cabe ? 'left' : 'right'; c.fillStyle = css('--ciano'); c.fillText(preco(pt.p, this.g.casas), x + (cabe ? 11 : -11), y); }
+      if (m.tipo === 'fib') { c.font = LETRA; c.textBaseline = 'middle'; const cabe = x + 90 < this.largura(); c.textAlign = cabe ? 'left' : 'right'; c.fillStyle = css('--texto'); c.fillText(preco(pt.p, this.g.casas), x + (cabe ? 11 : -11), y); }
     }
   }
   // Valores na escala do preço
@@ -314,9 +319,10 @@ export class Desenhos {
     if (!this.serie || !this.g.velas.length) return [];
     const e = (p, fundo, letra) => ({ coordinate: () => this.y(p), text: () => preco(p, this.g.casas), textColor: () => letra, backColor: () => fundo });
     const perfis = this.lista().filter((d) => d.tipo === 'perfil').map((d) => this.contaPerfil(d)).filter(Boolean), vwaps = this.lista().filter((d) => d.tipo === 'vwap').map((d) => this.contaVwap(d)).filter(Boolean);
-    const todas = [...vwaps.map((r) => e(r.meio.at(-1), AZUL, '#ffffff')), ...perfis.map((r) => e(r.pPoc, css('--texto'), '#05080a')), ...perfis.flatMap((r) => [r.vah, r.val]).map((p) => e(p, css('--painel-3'), css('--texto')))], ficam = [];
-    // As que ficariam por cima de outra não se mostram: primeiro o VWAP, depois o POC, depois as pontas da zona de valor
-    for (const x of todas) if (ficam.every((o) => Math.abs(o.coordinate() - x.coordinate()) > 15)) ficam.push(x);
+    const todas = [...vwaps.map((r) => e(r.linha.at(-1), VWAP[r.lado].cor, '#ffffff')), ...perfis.map((r) => e(r.pPoc, css('--texto'), '#0b0d10')), ...perfis.flatMap((r) => [r.vah, r.val]).map((p) => e(p, css('--aceso'), css('--texto')))], ficam = [];
+    // As que ficariam por cima de outra, ou do último preço, não se mostram: primeiro o VWAP, depois o POC, depois as pontas da zona de valor
+    const ocupados = [this.y(this.g.velas.at(-1).c)];
+    for (const x of todas) { const y = x.coordinate(); if (ocupados.every((o) => Math.abs(o - y) > 15)) { ocupados.push(y); ficam.push(x); } }
     return ficam;
   }
 }

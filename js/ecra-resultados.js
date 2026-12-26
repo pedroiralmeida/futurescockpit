@@ -6,7 +6,7 @@ import { nomeCorretora } from './corretoras.js';
 import { mudou } from './loja.js';
 import * as contas from './contas.js';
 import { trade, filtrar, resumo, porTrade, porDia, diasComTrades } from './analise.js';
-import { Grafico } from './grafico.js';
+import { Grafico, LETRA } from './grafico.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const MOTIVOS = { stop: 'saiu no stop', alvo: 'chegou ao alvo', liquidada: 'foi liquidado', 'fechada por ti': 'fechado por ti' };
@@ -40,19 +40,19 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   function criar() {
     chart = createChart(tela, {
       autoSize: true,
-      layout: { background: { color: css('--ecra') }, textColor: css('--texto-2'), fontFamily: "B612, 'Segoe UI', sans-serif", fontSize: 11, attributionLogo: false, panes: { separatorColor: css('--linha'), enableResize: false } },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#10181d' } },
-      crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: '#7f929d', labelBackgroundColor: css('--painel-3') }, horzLine: { visible: false, labelVisible: false } },
-      rightPriceScale: { borderColor: css('--ecra-linha'), minimumWidth: 66 },
-      timeScale: { borderColor: css('--ecra-linha'), timeVisible: true, secondsVisible: false, maxBarSpacing: 56, minBarSpacing: 0.5, lockVisibleTimeRangeOnResize: true,
+      layout: { background: { color: css('--painel') }, textColor: css('--texto-2'), fontFamily: LETRA, fontSize: 11, attributionLogo: false, panes: { separatorColor: css('--linha'), enableResize: false } },
+      grid: { vertLines: { visible: false }, horzLines: { color: css('--grelha') } },
+      crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: css('--texto-3'), labelBackgroundColor: css('--aceso') }, horzLine: { visible: false, labelVisible: false } },
+      rightPriceScale: { borderColor: css('--linha'), minimumWidth: 66 },
+      timeScale: { borderColor: css('--linha'), timeVisible: true, secondsVisible: false, maxBarSpacing: 56, minBarSpacing: 0.5, lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: (t, tipo) => (porQue() === 'dia' ? SO_DIA.format(t * 1000) : tipo >= 3 ? HORA.format(t * 1000) : DIA_LOCAL.format(t * 1000)) },
       localization: { timeFormatter: (t) => (porQue() === 'dia' ? SO_DIA.format(t * 1000) : diaHora(t * 1000)) },
       handleScroll: { vertTouchDrag: false }, // arrastar para cima e para baixo continua a mover a página
     });
     const formato = { type: 'custom', minMove: 0.01, formatter: (x) => dolarSinal(x, Math.abs(x) >= 1000 ? 0 : 2) };
     linha = chart.addSeries(BaselineSeries, { baseValue: { type: 'price', price: 0 }, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerRadius: 4, priceFormat: formato, // o total já está escrito em cima
-      topLineColor: css('--long'), topFillColor1: '#3ddc8433', topFillColor2: '#3ddc8408', bottomLineColor: css('--short'), bottomFillColor1: '#ff6a6308', bottomFillColor2: '#ff6a6333' }, 0);
-    linha.createPriceLine({ price: 0, color: '#5b707d', lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false });
+      topLineColor: css('--long'), topFillColor1: css('--long') + '33', topFillColor2: css('--long') + '05', bottomLineColor: css('--short'), bottomFillColor1: css('--short') + '05', bottomFillColor2: css('--short') + '33' }, 0);
+    linha.createPriceLine({ price: 0, color: css('--texto-3'), lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false });
     barras = chart.addSeries(HistogramSeries, { base: 0, priceLineVisible: false, lastValueVisible: false, priceFormat: formato }, 1);
     const [a, b] = chart.panes(); a.setStretchFactor(0.66); b.setStretchFactor(0.34);
     chart.subscribeCrosshairMove((p) => { cursor = p.point && p.time ? pontos.find((x) => x.t === p.time) : null; ler(); });
@@ -135,7 +135,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
     antes.disabled = i <= 0; depois.disabled = i >= ts.length - 1;
     tTitulo.replaceChildren(el('b', {}, t.moeda), ' ', el(`span.${t.lado}`, {}, `${t.lado === 'long' ? 'Long' : 'Short'} ${num(t.alav, t.alav % 1 > 0.05 ? 1 : 0)}x`), ' ', el(`b.${cor(t.pnl)}`, {}, dolarSinal(t.pnl)), el('span.s', {}, ` ${pctSinal(t.daMargem, 1)} da margem`));
     tDados.textContent = `${dolar(t.valor)} na ${nomeCorretora(t.corretora)}. Entrada a ${preco(t.entrada)}, em ${diaHora(t.aberta)}. ${maiuscula(MOTIVOS[t.motivo] || t.motivo)} a ${preco(t.saida)}, ${duracao(t.fechada - t.aberta)} depois${t.estimado ? ', com a app fechada' : ''}. Comissões: ${dolar(t.comissoes)}.`;
-    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const { cvd, rsi } = prefs().aba, cabe = tTela.clientHeight > 300; return { preco: true, cvd: cvd && cabe, rsi: rsi && cabe }; }, // os indicadores só se houver altura para eles
+    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const { cvd, rsi } = prefs().aba, cabe = tTela.clientHeight > 430; return { preco: true, cvd: cvd && cabe, rsi: rsi && cabe }; }, // os indicadores só se houver altura para eles
       aoEstado: (e) => { tTela.classList.toggle('parado', e === 'erro' || e === 'sem grafico'); } });
     grafico.abrirTrade(t);
   }

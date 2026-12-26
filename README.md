@@ -12,10 +12,13 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 
 ## O que faz
 
-- **Gráfico** em direto, com o funding da Binance e da MEXC em cima e três ferramentas para desenhar:
+- **Gráfico** em direto. Em cima, como nas corretoras: a moeda, o preço em grande (verde se subiu nas últimas 24 horas, vermelho se
+  desceu), a variação de 24 horas e o funding da Binance e da MEXC, com o tempo que falta para o próximo pagamento.
+- **Três ferramentas para desenhar** no gráfico. Tocar num desenho mostra uma barra com as opções dele e um caixote do lixo para o apagar.
   - **Retração de Fibonacci**, com os níveis e as cores à escolha. Cada ponto salta para o topo ou o fundo mais próximo, contando com as
     wicks (dá para desligar).
-  - **VWAP ancorado**, com bandas. É a conta do `ta.vwap(hlc3)` do TradingView.
+  - **VWAP ancorado**, High ou Low, como no TradingView: é a conta do `ta.vwap(high)` e do `ta.vwap(low)`. É só uma linha, sem bandas:
+    laranja-escura na High, verde-escura na Low.
   - **Perfil de volume ancorado**, com POC, VAH e VAL, feito com as velas mais finas que couberem desde a âncora.
 - **Abrir posições** a mercado ou com ordem limite, com tamanho por valor, por margem ou pelo risco até ao stop.
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
@@ -24,7 +27,12 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo.
   - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView.
   - CVD: soma `2 × volume comprador − volume` de cada vela.
-  - Open interest: Binance + Bybit + Gate, ou só a Binance, em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
+  - Open interest, em velas: verde quando entram contratos nessa vela, vermelha quando saem. Binance + Bybit + Gate, ou só a Binance,
+    em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
+- **Aba Hot coins**: só as moedas que estão a negociar muito mais do que o normal delas. Compara o volume das últimas 24 horas com
+  o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é; entra quem passar de 3 vezes e negociar o
+  bastante para se entrar e sair. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
+  acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
 - **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Aba Resultados**: evolução do PnL por dia ou por trade, e o gráfico de cada trade passado com a entrada e a saída marcadas.
 - **Conta simulada**, que é a de origem: preços e livros de ordens verdadeiros, dinheiro a fingir.
@@ -32,14 +40,35 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 
 Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal como estão.
 
+## O que mudou na versão 1.4
+
+- **Visual novo.** Tema escuro de corretora: painéis quase pretos, letra branca e cinzenta. Só há uma cor de destaque, o azul. O verde
+  e o vermelho ficam para subir e descer, ganho e perda, long e short. Fora disso, só os desenhos têm cores próprias: os níveis da
+  Fibonacci e as duas linhas do VWAP. A letra passou a ser a Inter.
+- **Aba Hot coins**, nova: as moedas com volume fora do normal. As contas estão explicadas no princípio de `js/quentes.js`.
+- **Topo do gráfico como nas corretoras**: moeda, preço em grande com a cor do dia, variação de 24 horas, volume de 24 horas (no
+  PC) e funding.
+- **Open interest em velas**, em vez de uma linha. Cada vela abre onde a anterior fechou. O máximo e o mínimo saem de pontos mais
+  finos do que a vela. As bolsas não dão pontos abaixo de 5 minutos: nas velas de 1 e de 5 minutos, os pavios só se fazem com o que
+  a app lê em direto.
+- **VWAP ancorado com High ou Low**, só com a linha. Deixou de ter bandas. Os que já tinhas desenhado passam a High, ou a Low se a
+  âncora estava presa a um fundo.
+- **Caixote do lixo** na barra do desenho escolhido, para o apagar.
+- **O símbolo da TradingView saiu de cima do gráfico.** O crédito que a licença da biblioteca pede está no fundo do ecrã Conta.
+- **Correção:** a aba Indicadores repintava o gráfico cerca de 30 vezes por segundo sem haver nada novo. Já não o faz.
+- **Arranque:** o `index.html` pede os módulos todos de uma vez (`modulepreload`), em vez de o browser os ir descobrindo uns dentro
+  dos outros. O código da aba Hot coins só se carrega quando ela se abre.
+- **Posições no PC** em linhas, com os botões todos à vista, e os botões do telemóvel com pelo menos 40 px de altura.
+
 ## Onde está cada coisa
 
 | Ficheiro | Para quê |
 | --- | --- |
 | `js/mercado.js` | Velas e lista de moedas: Binance futuros; se não houver, Binance à vista; depois Hyperliquid |
 | `js/indicadores.js` | RSI e CVD |
-| `js/oi.js` | Open interest de cada bolsa |
+| `js/oi.js` | Open interest de cada bolsa, e as velas que se fazem com ele |
 | `js/funding.js` | Funding da Binance e da MEXC |
+| `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
 | `js/desenhos.js`, `js/ecra-desenhos.js` | Desenhar no gráfico: o que se pinta e os toques; os botões e as janelas |
 | `js/corretoras.js` | Comissões, livros de ordens e preço mark de cada corretora |
@@ -48,6 +77,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | `js/contas.js`, `js/servidor.js` | Conta em uso (simulada ou real) e ligação ao servidor |
 | `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
+| `css/app.css`, `fonts/` | O visual: as cores do tema (no princípio do ficheiro), a disposição de cada ecrã e a letra |
 | `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone e as imagens da janela de instalação |
 | `js/loja.js`, `js/sincronizar.js` | O que fica guardado (preferências, desenhos, simulação), e a cópia entre dispositivos |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
@@ -56,7 +86,8 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 ## Mudar alguma coisa
 
 1. Muda os ficheiros.
-2. Sobe `VERSAO` no `sw.js`, e em `js/main.js`. Sem isso, os dispositivos ficam com a versão antiga.
+2. Sobe `VERSAO` no `sw.js`, e em `js/main.js`. Sem isso, os dispositivos ficam com a versão antiga. Se mudares a letra, um ícone ou
+   a biblioteca do gráfico, sobe também `FIXOS`, no `sw.js`.
 3. Corre os testes:
 
    ```
@@ -65,6 +96,7 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
    node testes/analise.test.mjs
    node testes/calculos.test.mjs
    node testes/oi.test.mjs
+   node testes/quentes.test.mjs
    python3 testes/indicadores.py        # precisa de TA-Lib
    python3 servidor/testes/teste_servidor.py
    ```
@@ -80,4 +112,9 @@ Este repositório é público: não pode ter chaves, senhas nem dados pessoais.
 ## Bibliotecas
 
 [Lightweight Charts](https://github.com/tradingview/lightweight-charts), da TradingView (Apache 2.0), e a letra
-[B612](https://github.com/polarsys/b612), da Airbus (SIL OFL). As licenças estão ao lado dos ficheiros.
+[Inter](https://github.com/rsms/inter) (SIL OFL). As licenças estão ao lado dos ficheiros.
+
+A licença da Lightweight Charts pede que a app mostre este aviso, com um link para <https://www.tradingview.com/>. Está no fundo do
+ecrã Conta, e por isso o símbolo da TradingView já não aparece em cima do gráfico:
+
+> TradingView Lightweight Charts™. Copyright © 2025 TradingView, Inc.

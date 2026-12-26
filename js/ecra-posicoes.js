@@ -8,7 +8,7 @@ import { regua } from './regua.js';
 
 export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   let aba = 'abertas';
-  const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), corpo = el('div');
+  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), corpo = el('div');
   const ABAS = ['abertas', 'ordens'];
   for (const a of ABAS) seg.append(el('button', { role: 'radio', dataset: { a }, onclick: () => { aba = a; desenhar(); } }));
   raiz.append(el('div.p-topo', {}, seg, total), corpo);
@@ -56,7 +56,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
       const nota = el('small.s');
       return { n, i, nota, el: el('div.campo', {}, el('span.rotulo', {}, rotulo), el('div.entrada', {}, i, mira(async () => {
         caixa.fechar(); verMoeda(p.moeda);
-        const px = await grafico.pedirPreco(`Toca no gráfico para escolher: ${rotulo.toLowerCase()}`);
+        const px = await grafico.pedirPreco(`${matchMedia('(pointer: coarse)').matches ? 'Toca' : 'Clica'} no gráfico para escolher: ${rotulo.toLowerCase()}`);
         if (px > 0) { try { await contas.ajustar(p, { [n]: px }); aviso(`${rotulo} de ${p.moeda} em ${preco(px)}.`, 'bom'); } catch (e) { aviso(e.message, 'erro'); } }
       })), nota) };
     };

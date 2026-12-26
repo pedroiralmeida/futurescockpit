@@ -11,7 +11,7 @@ export function criarCaixa({ mudou = () => {} } = {}) {
   // botoes: [texto, função, classe]. Sem função, só fecha. Se a função devolver false, a caixa fica aberta.
   function abrir(titulo, corpo, botoes = [['Fechar']]) {
     fechar();
-    const fim = botoes.map(([texto, fn, classe = fn ? 'cta.neutro' : 'simples']) => el(`button.${classe}`, { onclick: async (e) => {
+    const fim = botoes.map(([texto, fn, classe = fn ? 'cta' : 'simples']) => el(`button.${classe}`, { onclick: async (e) => {
       if (!fn) return fechar();
       const b = e.currentTarget; b.disabled = true;
       try { if ((await fn()) !== false) fechar(); } catch (x) { aviso(x.message, 'erro'); } finally { b.disabled = false; }

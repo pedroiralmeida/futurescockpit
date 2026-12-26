@@ -16,13 +16,18 @@ export const NIVEIS = [
 // Algumas destas cores são escuras de mais para se ler uma letra em fundo preto. A linha fica com a cor exata; o nome fica com a mesma
 // cor, clareada só até se ler (contraste de 4,5 para 1).
 const luz = (rgb) => rgb.map((x) => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((s, x, i) => s + x * [0.2126, 0.7152, 0.0722][i], 0);
-export function corLegivel(cor, fundo = [5, 8, 10]) {
+const legiveis = new Map(); // a conta é sempre a mesma para a mesma cor, e pede-se a cada pintura
+export function corLegivel(cor, fundo = [16, 18, 22]) {
+  const chave = `${cor}|${fundo}`;
+  if (legiveis.has(chave)) return legiveis.get(chave);
   const rgb = [1, 3, 5].map((i) => parseInt(cor.slice(i, i + 2), 16)), chao = luz(fundo) + 0.05;
+  let legivel = '#ffffff';
   for (let q = 0; q < 1; q += 0.05) {
     const c = rgb.map((x) => Math.round(x + (255 - x) * q));
-    if ((luz(c) + 0.05) / chao >= 4.5) return `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+    if ((luz(c) + 0.05) / chao >= 4.5) { legivel = `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}`; break; }
   }
-  return '#ffffff';
+  legiveis.set(chave, legivel);
+  return legivel;
 }
 
 // Numa retração pequena os nomes dos níveis não cabem todos: estes aparecem primeiro
@@ -70,21 +75,21 @@ export function acertar(velas, { x, y, xDe, yDe, de = 0, ate = velas.length - 1,
 }
 
 // ---------- VWAP ancorado ----------
-const NADA = { v: 0, pv: 0, ppv: 0 };
-export const somar = (velas, de = NADA) => velas.reduce((s, k) => { const p = (k.h + k.l + k.c) / 3; return { v: s.v + k.v, pv: s.pv + p * k.v, ppv: s.ppv + p * p * k.v }; }, de);
-// Média do preço de cada vela, (máximo + mínimo + fecho) / 3, pesada pelo volume e contada a partir da vela i0. É a conta do
-// ta.vwap(hlc3) do TradingView. 'antes' são as somas das velas entre a âncora e i0 que não estão carregadas.
-// Devolve { meio, desvio }: um valor por vela; o desvio-padrão é a distância a que ficam as bandas.
-export function vwap(velas, i0 = 0, antes = NADA) {
-  const meio = [], desvio = [];
-  let { v, pv, ppv } = antes;
+// Preço médio desde uma vela, pesado pelo volume. Como no TradingView, conta com o máximo de cada vela ('h', a High VWAP) ou com
+// o mínimo ('l', a Low VWAP): é a conta do ta.vwap(high) e do ta.vwap(low).
+const NADA = { v: 0, pv: 0 };
+// Somas de um conjunto de velas, para juntar às de outro
+export const somar = (velas, lado = 'h', de = NADA) => velas.reduce((s, k) => ({ v: s.v + k.v, pv: s.pv + k[lado] * k.v }), de);
+// Um valor por vela, a partir da vela i0. 'antes' são as somas das velas entre a âncora e i0 que não estão carregadas.
+export function vwap(velas, lado = 'h', i0 = 0, antes = NADA) {
+  const linha = [];
+  let { v, pv } = antes;
   for (let i = i0; i < velas.length; i++) {
-    const k = velas[i], p = (k.h + k.l + k.c) / 3;
-    v += k.v; pv += p * k.v; ppv += p * p * k.v;
-    const m = v > 0 ? pv / v : p;
-    meio.push(m); desvio.push(v > 0 ? Math.sqrt(Math.max(0, ppv / v - m * m)) : 0);
+    const k = velas[i];
+    v += k.v; pv += k[lado] * k.v;
+    linha.push(v > 0 ? pv / v : k[lado]);
   }
-  return { meio, desvio };
+  return linha;
 }
 
 // ---------- Perfil de volume ----------

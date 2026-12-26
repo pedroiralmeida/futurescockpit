@@ -33,16 +33,18 @@ globalThis.fetch = async (url) => {
   return dar(r);
 };
 const velas = (s, n) => { const u = Math.floor(agora / s) * s; return Array.from({ length: n }, (_, i) => ({ t: u - (n - 1 - i) * s })); };
-const abrir = async (moeda, tf, s, n, so = false) => { const v = velas(s, n), oi = new OpenInterest(moeda, tf, so); await oi.carregar(v[0].t, v.at(-1).t + s); return { v, oi, r: oi.valores(v, s) }; };
+const abrir = async (moeda, tf, s, n, so = false) => { const v = velas(s, n), oi = new OpenInterest(moeda, tf, so); await oi.carregar(v[0].t, v.at(-1).t + s); return { v, oi, r: oi.velas(v, s).map((k) => k && k.c), k: oi.velas(v, s) }; };
 
 let x = await abrir('BTC', '15m', 900, 700);
 certo('soma as três bolsas, cada contrato uma vez', x.oi.fontes.join() === 'binance,bybit,gate' && perto(x.r[500], bin(x.v[500].t + 900) + 500 + 200), `${x.r[500]}`);
 certo('o valor é o do fecho da vela', perto(x.r[300] - 700, bin(x.v[301].t)));
 certo('a vela em formação, sem leitura de agora, fica com o último ponto', x.r.at(-1) !== undefined);
-await x.oi.atualizar(); x.r = x.oi.valores(x.v, 900);
+await x.oi.atualizar(); x.r = x.oi.velas(x.v, 900).map((k) => k && k.c);
 certo('a vela em formação fica com o valor deste momento', x.r.at(-1) === 1111 + 500 + 200, x.r.at(-1));
 const quantos = pedidos.length; await x.oi.carregar(x.v[0].t, x.v.at(-1).t + 900);
-certo('não volta a pedir o que já tem', pedidos.length - quantos <= 3 && pedidos.slice(quantos).every(([, , q]) => !q.startTime || q.endTime - q.startTime <= 900e3 * 2));
+certo('cada vela abre onde a anterior fechou', x.k.slice(301, 600).every((k, i) => k.o === x.k[300 + i].c));
+certo('o máximo e o mínimo apanham os pontos de 5 minutos dentro da vela', (() => { const t = x.v[500].t, ps = [300, 600, 900].map((d) => bin(t + d) + 700), k = x.k[500]; return perto(k.h, Math.max(k.o, ...ps)) && perto(k.l, Math.min(k.o, ...ps)) && k.h >= Math.max(k.o, k.c) && k.l <= Math.min(k.o, k.c); })());
+certo('não volta a pedir o que já tem', pedidos.length - quantos <= 3 && pedidos.slice(quantos).every(([, , q]) => !q.startTime || q.endTime - q.startTime <= 300e3 * 2));
 
 x = await abrir('BTC', '1h', 3600, 1000);
 certo('antes dos 30 dias não há valor', x.r[0] === null && x.r[100] === null && x.r[400] > 0);

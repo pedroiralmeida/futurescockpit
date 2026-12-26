@@ -35,11 +35,11 @@ certo('com o dedo, o fundo a sério ganha ao degrau do lado', acertar(degrau, { 
 certo('em cheio no degrau, fica no degrau', acertar(degrau, { x: xDe(13), y: yDe(degrau[13].l), xDe, yDe, margem: 8 })?.i === 13);
 
 // ---------- VWAP ancorado: igual ao do TradingView ----------
-const d = JSON.parse(readFileSync(new URL('vwap.json', import.meta.url))), velas = d.velas.map(([t, o, h, l, c, v, vc]) => ({ t, o, h, l, c, v, vc })), r = vwap(velas);
-for (const [i, [meio, cima, baixo]] of Object.entries(d.tradingview)) certo(`VWAP e bandas na vela ${i}`, perto(r.meio[i], meio, 1e-10) && perto(r.meio[i] + r.desvio[i], cima, 1e-8) && perto(r.meio[i] - r.desvio[i], baixo, 1e-8), `${r.meio[i]} ${meio}`);
-const p2 = vwap(velas, 30, somar(velas.slice(0, 30)));
-certo('VWAP com o princípio somado à parte dá o mesmo', p2.meio.length === 42 && p2.meio.every((x, j) => perto(x, r.meio[30 + j], 1e-12)) && p2.desvio.every((x, j) => perto(x, r.desvio[30 + j], 1e-6)));
-certo('VWAP sem volume não dá erro', vwap([{ h: 3, l: 1, c: 2, v: 0 }]).meio[0] === 2);
+const d = JSON.parse(readFileSync(new URL('vwap.json', import.meta.url))), velas = d.velas.map(([t, o, h, l, c, v, vc]) => ({ t, o, h, l, c, v, vc })), alto = vwap(velas, 'h'), baixo = vwap(velas, 'l');
+for (const [i, [h, l]] of Object.entries(d.tradingview_alto_baixo)) certo(`High VWAP e Low VWAP na vela ${i}, iguais aos do TradingView`, perto(alto[i], h, 1e-9) && perto(baixo[i], l, 1e-9), `${alto[i]} ${h} ${baixo[i]} ${l}`);
+const p2 = vwap(velas, 'l', 30, somar(velas.slice(0, 30), 'l'));
+certo('VWAP com o princípio somado à parte dá o mesmo', p2.length === 42 && p2.every((x, j) => perto(x, baixo[30 + j], 1e-12)));
+certo('VWAP sem volume não dá erro', vwap([{ h: 3, l: 1, c: 2, v: 0 }], 'h')[0] === 3);
 
 // ---------- Perfil de volume ----------
 const k = (l, h, v, vc = null, o = l, c = h) => ({ t: 0, o, h, l, c, v, vc });

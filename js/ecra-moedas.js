@@ -9,12 +9,20 @@ const ESTRELA = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.200l
 
 const semZeros = (t) => (/^0,/.test(t) ? t.replace(/0+$/, '') : t);
 
+// Em que corretoras se pode negociar uma moeda, dito em poucas palavras. Também se usa na aba Hot coins.
+export function onde(m) {
+  const c = corretorasDe(m), uso = c.filter((x) => estado.prefs.ativas.includes(x));
+  if (uso.length > 1 && uso.length === estado.prefs.ativas.length) return `Nas ${uso.length} corretoras`;
+  if (uso.length) return uso.map(nomeCorretora).join(', ');
+  return c.length ? `Só na ${c.map(nomeCorretora).join(' e ')}` : 'Só para ver';
+}
+
 export function ecraMoedas(raiz, { escolher }) {
   let filtro = 'negociar', termo = '';
   const campo = el('input', { type: 'search', placeholder: 'Procurar moeda', 'aria-label': 'Procurar moeda', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go',
     oninput: () => { termo = campo.value.trim().toUpperCase(); desenhar(); },
     onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); lista.querySelector('.m-abrir')?.click(); } } });
-  const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'Que moedas mostrar' });
+  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'Que moedas mostrar' });
   const FILTROS = [['favoritas', 'Favoritas'], ['negociar', 'Negociáveis'], ['todas', 'Todas']];
   for (const [id, nome] of FILTROS) seg.append(el('button', { role: 'radio', onclick: () => { filtro = id; desenhar(); }, dataset: { f: id } }, nome));
   const lista = el('div.m-lista');
@@ -34,11 +42,6 @@ export function ecraMoedas(raiz, { escolher }) {
     v.sort((a, b) => (termo ? (b.moeda === termo) - (a.moeda === termo) || b.moeda.startsWith(termo) - a.moeda.startsWith(termo) : 0) || (b.vol || 0) - (a.vol || 0));
     return v;
   }
-  function onde(m) {
-    const c = corretorasDe(m), uso = c.filter((x) => estado.prefs.ativas.includes(x));
-    if (uso.length) return uso.map(nomeCorretora).join(', ');
-    return c.length ? `Só na ${c.map(nomeCorretora).join(' e ')}` : 'Só para ver';
-  }
   const escondida = () => !!raiz.closest('dialog:not([open])') || getComputedStyle(raiz).display === 'none';
   function desenhar() {
     if (escondida()) return; // desenha-se quando aparecer
@@ -52,13 +55,13 @@ export function ecraMoedas(raiz, { escolher }) {
       const e = el('button.estrela', { 'aria-label': `Favorita: ${m.moeda}`, 'aria-pressed': String(favorita(m.moeda)), onclick: () => trocar(m.moeda) });
       e.innerHTML = ESTRELA;
       return el(`div.m-linha${m.moeda === local.moeda ? '.atual' : ''}`, {}, e,
-        el('button.m-abrir', { onclick: () => escolher(m.moeda) },
+        el('button.m-abrir', { onclick: () => { escolher(m.moeda); if (termo) { campo.value = termo = ''; desenhar(); } } }, // escolhida a moeda, a procura limpa-se
           el('span.m-nome', {}, el('b', {}, m.moeda), el('span', {}, onde(m.moeda))),
           el('span.m-px', {}, el('span', {}, m.px ? semZeros(preco(m.px)) : '–'), el(`span.${m.var24 >= 0 ? 'long' : 'short'}`, {}, m.px ? pctSinal(m.var24) : ''))));
     }));
   }
   mudouLista.ouvir(desenhar);
-  mudou.ouvir(desenhar);
+  mudou.ouvir((origem) => { if (origem !== 'desenho') desenhar(); }); // guardar um desenho não muda a lista
   desenhar();
   return { desenhar, focar: () => campo.focus(), limpar: () => { campo.value = termo = ''; lista.scrollTop = 0; } };
 }

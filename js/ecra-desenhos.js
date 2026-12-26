@@ -3,15 +3,16 @@
 import { el, preco, lerNumero, limitar, diaHora, aviso } from './util.js';
 import { estado, mudarPrefs, guardarDesenho } from './loja.js';
 import { NIVEIS } from './calculos.js';
-import { nomeNivel } from './desenhos.js';
+import { nomeNivel, VWAP, ladoVwap } from './desenhos.js';
 
 // Ícones desenhados para esta app, na ideia dos que se usam nos gráficos: níveis entre dois pontos, linha a partir de uma âncora e
 // barras de volume deitadas
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICONES = {
   fib: svg('<path d="M3 4.500h13.500M3 9.700h18M3 14.300h18M7.500 19.500H21"/><path d="M6.700 17.600 17.200 6.400" stroke-dasharray="1.600 2.600"/><circle cx="19" cy="4.500" r="2.200"/><circle cx="5" cy="19.500" r="2.200"/>'),
-  vwap: svg('<circle cx="4.700" cy="15.500" r="2.200"/><path d="M6.800 14.600c3.200-1.600 4-6.600 7.200-6.600 2.600 0 3.400 3.400 7 1.500"/><path d="M8 19c3-1.200 4-5.600 6.300-5.600 2.300 0 3.200 2.600 6.700 1.400M8.500 9.300C10.300 7 11 3.600 13.800 3.600c2.600 0 3.800 3 7.200 1.500" stroke-dasharray="1.600 2.600"/>'),
+  vwap: svg('<circle cx="4.700" cy="16.500" r="2.200"/><path d="M6.800 15.600c3.400-1.700 4-8.600 7.400-8.600 2.700 0 3.300 4.400 6.800 2.600"/>'),
   perfil: svg('<path d="M4.500 2.500v19"/><path d="M4.500 5h6M4.500 9h11.500M4.500 13H21M4.500 17h8.500" stroke-width="2.600"/>'),
+  lixo: svg('<path d="M4 6.500h16M9.500 6.500V4.200h5v2.300M6.200 6.500l.9 13.300h9.800l.9-13.300M10 10.500v5.800M14 10.500v5.800"/>'),
   iman: svg('<path d="M6 3.500v8a6 6 0 0 0 12 0v-8h-4v8a2 2 0 0 1-4 0v-8zM6 7.500h4M14 7.500h4"/>'),
 };
 const comIcone = (b, i) => { b.insertAdjacentHTML('afterbegin', ICONES[i]); return b; };
@@ -24,8 +25,14 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   const botoes = FERRAMENTAS.map(([tipo, curto, longo, nome]) => comIcone(el('button.ferr', { dataset: { tipo }, title: nome, 'aria-label': nome, onclick: () => (desenhos.modo?.tipo === tipo ? desenhos.largar() : desenhos.comecar(tipo)) }, el('span.curto', {}, curto), el('span.longo', {}, longo)), tipo));
   raiz.append(...botoes);
 
-  const AJUSTAR = { fib: ['Níveis', niveis], vwap: ['Bandas', bandas], perfil: ['Ajustar', ajustarPerfil] };
-  const botaoAjustar = (tipo) => el('button.mini', { onclick: AJUSTAR[tipo][1] }, AJUSTAR[tipo][0]);
+  const AJUSTAR = { fib: ['Níveis', niveis], perfil: ['Ajustar', ajustarPerfil] };
+  const botaoAjustar = (tipo) => AJUSTAR[tipo] && el('button.mini', { onclick: AJUSTAR[tipo][1] }, AJUSTAR[tipo][0]);
+  // VWAP: High ou Low. Sem desenho, fica escolhido para o próximo; com um desenho, muda esse.
+  function escolherFonte(d) {
+    const atual = d ? ladoVwap(d) : estado.prefs.vwap.fonte;
+    return el('div.par', { role: 'radiogroup', 'aria-label': 'Preço de cada vela que conta para o VWAP' }, ...['h', 'l'].map((q) => el('button', { role: 'radio', 'aria-checked': String(q === atual), title: q === 'h' ? 'Conta com o máximo de cada vela' : 'Conta com o mínimo de cada vela',
+      onclick: () => { if (d) { guardarDesenho({ ...d, fonte: q }); desenhos.redesenhar(); } else mudarPrefs({ vwap: { fonte: q } }); desenhar(); document.querySelector('#g-faixa .par [aria-checked=true]')?.focus(); } }, el('i', { style: `background: ${VWAP[q].cor}` }), VWAP[q].nome)));
+  }
   function botaoIman() {
     const ligado = estado.prefs.iman;
     return comIcone(el('button.mini.iman', { 'aria-pressed': String(ligado), title: 'Salta para o topo ou fundo mais próximo, contando com as wicks', onclick: () => { mudarPrefs({ iman: !ligado }); desenhar(); } }, ligado ? 'Acerta às wicks' : 'Preço exato'), 'iman');
@@ -33,15 +40,16 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   const PASSOS = { fib: ['Toca onde a retração começa (nível 1)', 'Agora toca onde ela acaba (nível 0)'], vwap: ['Toca na vela onde o VWAP começa'], perfil: ['Toca na vela onde o perfil começa'] };
   function descrever(d) {
     const p = (x) => preco(x, desenhos.g.casas);
-    if (d.tipo === 'fib') return `Fibonacci de ${p(d.a.p)} a ${p(d.b.p)}`;
+    if (d.tipo === 'fib') return [el('b', {}, 'Fibonacci'), el('small', {}, `${p(d.a.p)} a ${p(d.b.p)}`)];
     const e = d.tipo === 'perfil' ? desenhos.estadoPerfil(d) : '';
-    return `${d.tipo === 'vwap' ? 'VWAP' : 'Perfil de volume'} desde ${diaHora(d.a.t * 1000)}${e && ` (${e})`}`;
+    return [el('b', {}, d.tipo === 'vwap' ? 'VWAP' : 'Perfil de volume'), el('small', {}, `desde ${diaHora(d.a.t * 1000)}${e && ` (${e})`}`)];
   }
   function desenhar() {
     const { modo } = desenhos, d = desenhos.atual();
     for (const b of botoes) b.setAttribute('aria-pressed', String(b.dataset.tipo === modo?.tipo));
-    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [botaoIman(), botaoAjustar(modo.tipo), el('button.mini', { onclick: () => desenhos.largar() }, 'Cancelar')], 'a-fazer');
-    else if (d) faixa(descrever(d), [botaoAjustar(d.tipo), el('button.mini', { onclick: () => apagar(d) }, 'Apagar'), el('button.mini', { onclick: () => desenhos.largar() }, 'Fechar')]);
+    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [modo.tipo === 'vwap' && escolherFonte(), botaoIman(), botaoAjustar(modo.tipo), el('button.mini', { onclick: () => desenhos.largar() }, 'Cancelar')].filter(Boolean), 'a-fazer');
+    // Para largar o que está escolhido basta tocar fora dele
+    else if (d) faixa(descrever(d), [d.tipo === 'vwap' && escolherFonte(d), botaoAjustar(d.tipo), comIcone(el('button.icone.lixo', { title: 'Apagar', 'aria-label': 'Apagar', onclick: () => apagar(d) }), 'lixo')].filter(Boolean), 'escolhido');
     else faixa(null);
     mudou();
   }
@@ -80,7 +88,7 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
       const v = Number(lerNumero(novo.value).toFixed(4));
       if (!Number.isFinite(v) || Math.abs(v) > 20) throw new Error('Escreve o nível em número, por exemplo 0,702.');
       const ja = lista.find((n) => n.v === v);
-      if (ja) ja.on = true; else lista.push({ v, cor: '#ffb638', on: true });
+      if (ja) ja.on = true; else lista.push({ v, cor: '#9598a1', on: true });
       novo.value = ''; pintar();
     };
     novo.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !novo.value.trim()) return; e.preventDefault(); e.stopPropagation(); try { juntar(); } catch (x) { aviso(x.message, 'erro'); } });
@@ -89,11 +97,6 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
       el('div.campo', {}, el('span.rotulo', {}, 'Acrescentar um nível'), el('div.novo-nivel', {}, el('div.entrada', {}, novo), el('button.simples', { type: 'button', onclick: () => { try { juntar(); } catch (x) { aviso(x.message, 'erro'); } } }, 'Acrescentar'))),
       iman.el, direita.el, el('button.simples', { type: 'button', onclick: () => { lista = structuredClone(NIVEIS); pintar(); } }, 'Voltar aos níveis de origem'),
     ], [['Cancelar'], ['Guardar', () => { if (novo.value.trim()) juntar(); mudarPrefs({ iman: iman.i.checked, fib: { niveis: lista, direita: direita.i.checked } }); feito(); }]]);
-  }
-  function bandas() {
-    const s = escolha('Bandas', [[0, 'Sem'], [1, '±1'], [2, '±2'], [3, '±3']], estado.prefs.vwap.bandas);
-    caixa.abrir('VWAP ancorado', [el('p.s', {}, 'O VWAP é o preço médio desde a vela que escolheste, em que conta mais o preço a que se negociou mais volume.'), el('div.campo', {}, el('span.rotulo', {}, 'Bandas até'), s),
-      el('p.s', {}, 'As bandas mostram quanto o preço costuma afastar-se dessa média (o desvio-padrão). Passar a banda ±2 é pouco habitual.')], [['Cancelar'], ['Guardar', () => { mudarPrefs({ vwap: { bandas: s.valor } }); feito(); }]]);
   }
   function ajustarPerfil() {
     const p = estado.prefs.perfil, s = escolha('Linhas', [[24, '24'], [50, '50'], [100, '100'], [200, '200']], p.linhas), zona = el('input', { type: 'text', inputmode: 'numeric', value: String(p.zona), 'aria-label': 'Zona de valor' });

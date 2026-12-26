@@ -8,46 +8,76 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <title>FuturesCockpit</title>
 <meta name="description" content="Análise de moedas e gestão de posições em futuros de cripto.">
-<meta name="theme-color" content="#2B3841">
+<meta name="theme-color" content="#101216">
 <meta name="referrer" content="no-referrer">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="FuturesCockpit">
-<link rel="preload" href="fonts/b612-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
+<!-- Os módulos pedem-se todos de uma vez, em vez de o browser os ir descobrindo uns dentro dos outros -->
+<link rel="modulepreload" href="js/analise.js">
+<link rel="modulepreload" href="js/caixa.js">
+<link rel="modulepreload" href="js/calculos.js">
+<link rel="modulepreload" href="js/conta.js">
+<link rel="modulepreload" href="js/contas.js">
+<link rel="modulepreload" href="js/corretoras.js">
+<link rel="modulepreload" href="js/desenhos.js">
+<link rel="modulepreload" href="js/ecra-conta.js">
+<link rel="modulepreload" href="js/ecra-desenhos.js">
+<link rel="modulepreload" href="js/ecra-moedas.js">
+<link rel="modulepreload" href="js/ecra-ordem.js">
+<link rel="modulepreload" href="js/ecra-posicoes.js">
+<link rel="modulepreload" href="js/ecra-resultados.js">
+<link rel="modulepreload" href="js/funding.js">
+<link rel="modulepreload" href="js/grafico.js">
+<link rel="modulepreload" href="js/indicadores.js">
+<link rel="modulepreload" href="js/instalar.js">
+<link rel="modulepreload" href="js/loja.js">
+<link rel="modulepreload" href="js/mercado.js">
+<link rel="modulepreload" href="js/oi.js">
+<link rel="modulepreload" href="js/regua.js">
+<link rel="modulepreload" href="js/rota.js">
+<link rel="modulepreload" href="js/servidor.js">
+<link rel="modulepreload" href="js/sincronizar.js">
+<link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/vendor/lightweight-charts.mjs">
 </head>
 <body data-ecra="grafico">
 
 <header id="topo">
-  <nav id="abas" class="seg so-largo" aria-label="Abas"><button data-ir="grafico">Negociar</button><button data-ir="indicadores">Indicadores</button><button data-ir="resultados">Resultados</button></nav>
-  <h1 id="t-titulo">Resultados</h1>
-  <button id="escolher-moeda" class="moeda-atual" aria-label="Escolher moeda"><b id="t-moeda">BTC</b><svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1 1l5 5 5-5"/></svg></button>
-  <div class="leitura" aria-live="off"><span id="t-preco">–</span><span id="t-var"></span></div>
-  <div id="tempos" class="tempos" role="radiogroup" aria-label="Tempo de cada vela"></div>
-  <div class="topo-fim">
-    <button id="t-modo" class="modo" title="Ver a conta"></button>
-    <button id="abrir-conta" class="so-largo simples">Conta</button>
-  </div>
-  <div id="instalar" hidden></div>
+  <div id="marca" class="so-largo"><img src="icons/icon.svg" width="26" height="26" alt=""><b>FuturesCockpit</b></div>
+  <nav id="abas" class="so-largo" aria-label="Abas"><button data-ir="grafico">Negociar</button><button data-ir="indicadores">Indicadores</button><button data-ir="quentes">Hot coins</button><button data-ir="resultados">Resultados</button></nav>
+  <h1 id="t-titulo"></h1>
+  <button class="modo" title="Ver a conta"></button>
+  <button id="abrir-conta" class="so-largo simples">Conta</button>
 </header>
+<div id="instalar" hidden></div>
 
 <main>
   <section id="moedas" aria-label="Moedas"></section>
 
   <section id="grafico" aria-label="Gráfico">
-    <div id="tela"><button id="g-agora" aria-label="Voltar ao presente" title="Voltar ao presente" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5l5 5-5 5M10 5l5 5-5 5"/></svg></button></div>
-    <div id="g-ferramentas">
-      <div id="g-onde"><button id="g-moeda" class="mini" title="Escolher moeda"></button><select id="g-tempo" aria-label="Tempo de cada vela"></select></div>
+    <!-- A moeda, como nas corretoras: preço, variação e funding -->
+    <div id="g-topo">
+      <button id="escolher-moeda" class="moeda-atual" aria-label="Escolher moeda"><b id="t-moeda">BTC</b><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z"/></svg></button>
+      <button class="modo so-movel" title="Ver a conta"></button>
+      <div class="leitura" aria-live="off"><span id="t-preco">–</span><span id="t-var"></span><span id="t-vol"></span></div>
       <div id="g-funding" role="group" aria-label="Funding"></div>
+    </div>
+    <div id="g-ferramentas">
+      <button id="g-moeda" class="moeda-atual" title="Escolher moeda"><b></b><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M0 0h10L5 6z"/></svg></button>
+      <div id="tempos" class="tempos" role="radiogroup" aria-label="Tempo de cada vela"></div>
       <div id="g-ver" role="group" aria-label="O que mostrar"></div>
       <div id="g-desenhar" role="group" aria-label="Desenhar no gráfico"></div>
       <div id="g-fim">
-        <button id="g-indicadores" class="mini" title="Ajustar os indicadores" aria-label="Ajustar os indicadores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.700"/><circle cx="9" cy="17" r="2.700"/></svg><span>Ajustar</span></button>
-        <button id="g-cheio" class="mini" title="Ecrã inteiro" aria-label="Ecrã inteiro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="abre" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="fecha" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+        <button id="g-indicadores" class="icone" title="Ajustar os indicadores" aria-label="Ajustar os indicadores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.700"/><circle cx="9" cy="17" r="2.700"/></svg></button>
+        <button id="g-cheio" class="icone" title="Ecrã inteiro" aria-label="Ecrã inteiro" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="abre" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="fecha" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
       </div>
     </div>
+    <div id="tela"><button id="g-agora" aria-label="Voltar ao presente" title="Voltar ao presente" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5l5 5-5 5M10 5l5 5-5 5"/></svg></button></div>
     <div id="g-faixa" hidden></div>
     <div id="g-aviso" hidden></div>
     <div id="g-abrir"><button class="cta long" data-lado="long">Long</button><button class="cta short" data-lado="short">Short</button></div>
@@ -55,6 +85,7 @@
 
   <section id="posicoes" aria-label="Posições"></section>
   <section id="resultados" aria-label="Resultados"></section>
+  <section id="quentes" aria-label="Hot coins"></section>
   <aside id="ordem" aria-label="Abrir posição"></aside>
   <section id="conta" aria-label="Conta e ligações"></section>
 </main>
@@ -62,6 +93,7 @@
 <nav id="barra" aria-label="Ecrãs">
   <button data-ir="grafico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v4m0 7v5M4.5 8h5v7h-5zM17 3v5m0 6v6M14.500 8h5v6h-5z"/></svg>Gráfico</button>
   <button data-ir="indicadores"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 13h3l3-7 5 13 4-10 1.500 4h2.500"/></svg>Indicadores</button>
+  <button data-ir="quentes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-1.9.9-3.3 2-4.5.2 1.6.8 2.5 1.7 3-.4-3.4.2-6.4 1.3-9z"/></svg>Hot</button>
   <button data-ir="posicoes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 8.500v7M12 8.500v7M17 8.500v7M12 3l-3 3.500h6z"/></svg>Posições<span id="n-pos" hidden></span></button>
   <button data-ir="resultados"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7.500 15.500l4-5 3 2.500 5-7"/></svg>Resultados</button>
   <button data-ir="conta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M12 5v14M19 5v14M3 9h4M10 15h4M17 8h4"/></svg>Conta</button>

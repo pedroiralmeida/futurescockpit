@@ -1,17 +1,17 @@
 // Guarda a app no dispositivo, para abrir logo e funcionar mesmo sem rede (os preços, claro, precisam de rede).
 // Quando mudares algum ficheiro, sobe a VERSAO: é isso que leva a versão nova aos dispositivos.
-const VERSAO = 'futurescockpit-v1.3.2';
-const FIXOS = 'futurescockpit-fixos-1'; // letras, ícones e a biblioteca do gráfico: não mudam de versão para versão
+const VERSAO = 'futurescockpit-v1.4.0';
+const FIXOS = 'futurescockpit-fixos-2'; // letra, ícones e a biblioteca do gráfico: quase nunca mudam. Se mudarem, sobe este número.
 
 // Todos os ficheiros da app têm de estar numa destas listas (testes/ficheiros.mjs confirma)
 const CODIGO = [
   './', './index.html', './manifest.webmanifest', './css/app.css', './dados/mercados.json',
   './js/analise.js', './js/caixa.js', './js/calculos.js', './js/conta.js', './js/contas.js', './js/corretoras.js', './js/desenhos.js', './js/ecra-conta.js',
-  './js/ecra-desenhos.js', './js/ecra-moedas.js', './js/ecra-ordem.js', './js/ecra-posicoes.js', './js/ecra-resultados.js', './js/funding.js', './js/grafico.js',
-  './js/indicadores.js', './js/instalar.js', './js/loja.js', './js/main.js', './js/mercado.js', './js/oi.js', './js/regua.js', './js/rota.js', './js/servidor.js', './js/sincronizar.js', './js/util.js',
+  './js/ecra-desenhos.js', './js/ecra-moedas.js', './js/ecra-ordem.js', './js/ecra-posicoes.js', './js/ecra-quentes.js', './js/ecra-resultados.js', './js/funding.js', './js/grafico.js',
+  './js/indicadores.js', './js/instalar.js', './js/loja.js', './js/main.js', './js/mercado.js', './js/oi.js', './js/quentes.js', './js/regua.js', './js/rota.js', './js/servidor.js', './js/sincronizar.js', './js/util.js',
 ];
 const PARADOS = [
-  './js/vendor/lightweight-charts.mjs', './fonts/b612-latin-400-normal.woff2', './fonts/b612-latin-700-normal.woff2',
+  './js/vendor/lightweight-charts.mjs', './fonts/inter-latin.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
 ];
 

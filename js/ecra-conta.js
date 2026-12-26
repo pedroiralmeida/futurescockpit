@@ -96,7 +96,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     if (seg) { for (const [a, t] of [['teste', 'Conta de teste'], ['real', 'Conta real']]) seg.append(el('button', { type: 'button', role: 'radio', dataset: { a }, onclick: () => { v.ambiente = a; marcar(); } }, t)); marcar(); }
     caixa.abrir(`Ligar à ${nomeCorretora(id)}`, [
       seg && el('div.campo', {}, seg, el('small.s', {}, `A conta de teste tem chaves próprias, criadas em ${d.teste}. O dinheiro é a fingir.`)),
-      !d.teste && el('p.ambar', {}, `A ${nomeCorretora(id)} não tem contas de teste para particulares: esta ligação usa dinheiro verdadeiro.`),
+      !d.teste && el('p.nota', {}, `A ${nomeCorretora(id)} não tem contas de teste para particulares: esta ligação usa dinheiro verdadeiro.`),
       el('p.s', {}, d.como), ...campos, el('p.s', {}, 'A chave vai direta deste ecrã para o teu servidor e só fica guardada lá.'), erro,
     ].filter(Boolean), [['Cancelar'], ['Ligar', async () => {
       if (d.campos.some(([k]) => !v[k])) { erro.textContent = 'Preenche todos os campos.'; return false; }
@@ -108,19 +108,19 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     if (!srv.configurado()) {
       return el('section.c-bloco', {}, el('h3', {}, 'Ligar às corretoras'),
         el('p.s', {}, 'As ordens verdadeiras passam por um pequeno servidor teu, que guarda as chaves. Uma página web não as pode guardar em segurança, e a Kraken nem aceita ordens vindas do browser.'),
-        el('ol.passos', {}, el('li', {}, 'Instala o servidor num VPS ou no teu PC. As instruções estão na pasta ', el('a.ciano', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'servidor'), '.'), el('li', {}, 'Escreve aqui o endereço e a senha que ele te der.'), el('li', {}, 'Liga cada corretora com uma chave que só possa negociar, sem levantamentos.')),
+        el('ol.passos', {}, el('li', {}, 'Instala o servidor num VPS ou no teu PC. As instruções estão na pasta ', el('a.ligacao', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'servidor'), '.'), el('li', {}, 'Escreve aqui o endereço e a senha que ele te der.'), el('li', {}, 'Liga cada corretora com uma chave que só possa negociar, sem levantamentos.')),
         el('div', {}, el('button.simples', { onclick: ligarServidor }, 'Já instalei, ligar')));
     }
     const s = srv.servidor, lim = s.info?.limites;
     const linhas = Object.keys(CHAVES).map((id) => {
       const c = s.info?.corretoras?.[id], erro = s.contas.erros?.[id];
-      return el('div.c-linha', {}, el('span', {}, el('b', {}, nomeCorretora(id)), el('br'), el(`small${erro ? '.ambar' : ''}`, {}, erro || (c?.ligada ? (c.ambiente === 'teste' ? 'Ligada, conta de teste' : 'Ligada, conta real') : 'Por ligar'))),
+      return el('div.c-linha', {}, el('span', {}, el('b', {}, nomeCorretora(id)), el('br'), el(`small${erro ? '.alerta' : ''}`, {}, erro || (c?.ligada ? (c.ambiente === 'teste' ? 'Ligada, conta de teste' : 'Ligada, conta real') : 'Por ligar'))),
         c?.ligada ? el('button.mini', { onclick: async () => { if (await caixa.perguntar(`Desligar a ${nomeCorretora(id)}`, 'A chave é apagada do servidor. As posições abertas ficam como estão na corretora, com os stops que lá estiverem.', 'Desligar', 'perigo')) { try { await srv.desligarCorretora(id); } catch (e) { aviso(e.message, 'erro'); } } } }, 'Desligar')
           : el('button.mini', { onclick: () => ligarCorretora(id), disabled: !s.info }, 'Ligar'));
     });
     const teto = lim && el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Valor máximo de cada ordem', value: paraCampo(lim.ordem, 2), onchange: async () => { const x = lerNumero(teto.value); if (!(x > 0)) return; try { await srv.mudarLimites({ ordem: x }); aviso(`O servidor recusa ordens acima de ${dolar(x)}.`); } catch (e) { aviso(e.message, 'erro'); } } });
     return el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Ligar às corretoras'), el('button.mini', { onclick: async () => { if (await caixa.perguntar('Desligar do servidor', 'Este dispositivo deixa de falar com o servidor. As chaves continuam guardadas lá.', 'Desligar', 'perigo')) { srv.desligar(); mudouModo(); } } }, 'Desligar do servidor')),
-      el(`p.${s.erro ? 'ambar' : 's'}`, {}, s.erro || `Ligado a ${local.servidor.url.replace(/^https?:\/\//, '')}.`), ...linhas,
+      el(`p.${s.erro ? 'alerta' : 's'}`, {}, s.erro || `Ligado a ${local.servidor.url.replace(/^https?:\/\//, '')}.`), ...linhas,
       teto && el('div.c-linha', {}, el('span', {}, 'Valor máximo por ordem', el('br'), el('small', {}, 'o servidor recusa tudo o que passe disto')), el('div.entrada', {}, teto, el('span.fim', {}, '$'))));
   }
 
@@ -136,7 +136,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     const s = local.sync, forja = !sync.ligado() && sync.ligacaoDaForja();
     return el('section.c-bloco', {}, el('h3', {}, 'Telemóvel e PC iguais'),
       el('p.s', {}, 'Guarda as posições simuladas, as favoritas, as preferências e o que desenhas nos gráficos num ficheiro de um repositório privado teu, como na Forja. As ligações às corretoras não vão para lá.'),
-      sync.ligado() ? el('div.c-linha', {}, el('span', {}, s.repo, el('br'), el(`small${s.erro ? '.ambar' : ''}`, {}, s.erro || (s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'A sincronizar…'))), el('button.mini', { onclick: () => sync.desligarSync() }, 'Desligar'))
+      sync.ligado() ? el('div.c-linha', {}, el('span', {}, s.repo, el('br'), el(`small${s.erro ? '.alerta' : ''}`, {}, s.erro || (s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'A sincronizar…'))), el('button.mini', { onclick: () => sync.desligarSync() }, 'Desligar'))
         : el('div.fichas', {}, forja && el('button.simples', { onclick: async () => { try { await sync.ligarSync(forja.repo, forja.token); aviso('Sincronização ligada.', 'bom'); } catch (e) { aviso(e.message, 'erro'); } } }, 'Usar a ligação da Forja'), el('button.simples', { onclick: ligarSync }, 'Ligar com um token')));
   }
 
@@ -148,10 +148,12 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
 
   function blocoFim() {
     return el('section.c-bloco', {},
-      el('div.c-cab', {}, el('span.s', {}, 'Recomeçar a simulação com 1 000 $ em cada corretora'), el('button.perigo', { onclick: async () => {
+      el('div.c-cab', {}, el('span.s', {}, 'Recomeçar a simulação com 1\u00a0000\u00a0$ em cada corretora'), el('button.perigo', { onclick: async () => {
         if (await caixa.perguntar('Recomeçar a simulação', 'Apaga as posições, as ordens e o histórico simulados, em todos os teus dispositivos.', 'Recomeçar', 'perigo')) { recomecarSimulacao(Object.fromEntries(estado.prefs.ativas.map((id) => [id, 1000]))); aviso('Simulação recomeçada.'); }
       } }, 'Recomeçar')),
-      el('p.s', {}, `Versão ${versao}. Lista de mercados das corretoras de ${mercadosDe ? new Date(mercadosDe).toLocaleDateString('pt-PT') : '–'}. Gráfico: Lightweight Charts, da TradingView.`));
+      el('p.creditos', {}, `Versão ${versao}. Lista de mercados das corretoras de ${mercadosDe ? new Date(mercadosDe).toLocaleDateString('pt-PT') : '–'}.`, el('br'),
+        // O crédito que a licença da biblioteca do gráfico pede
+        'Gráficos: TradingView Lightweight Charts™. Copyright © 2025 TradingView, Inc. ', el('a', { href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener' }, 'tradingview.com')));
   }
 
   let pendente = false;

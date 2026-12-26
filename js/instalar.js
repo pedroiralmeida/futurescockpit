@@ -33,7 +33,7 @@ function passos(caixa) {
     : android ? ['Abre esta página no Chrome. Se a abriste dentro de outra app, toca em ⋮ e em “Abrir no Chrome”.', 'No Chrome, toca em ⋮, em cima à direita, e em “Instalar app” ou “Adicionar ao ecrã principal”.', 'Se aparecerem duas opções, escolhe “Instalar”. “Criar atalho” só põe um link.']
       : ['Abre esta página no Chrome ou no Edge.', 'Carrega no ícone de instalar, à direita na barra do endereço.'];
   // O aviso do browser pode chegar com esta caixa já aberta: aparece logo o botão direto
-  const ja = el('button.cta.neutro', { hidden: true, onclick: () => { caixa.fechar(); instalar(caixa); } }, 'Instalar agora');
+  const ja = el('button.cta', { hidden: true, onclick: () => { caixa.fechar(); instalar(caixa); } }, 'Instalar agora');
   const largar = mudouInstalar.ouvir(() => { ja.hidden = !convite; });
   const copiar = async () => { try { await navigator.clipboard.writeText(location.origin + location.pathname); aviso('Link copiado.', 'bom'); } catch { aviso('Não deu para copiar o link.', 'erro'); } return false; };
   caixa.abrir(ios || android ? 'Instalar no telemóvel' : 'Instalar no computador', [el('ol.passos', {}, ...lista.map((t) => el('li', {}, t))), ja], [['Copiar o link', copiar, 'simples'], ['Fechar']])

@@ -12,14 +12,14 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   let livros = {}, parar = [], visivel = false, escolha = null, aEnviar = false;
 
   // ---------- Peças ----------
-  const segmento = (nome, opcoes, campo) => {
-    const s = el('div.seg', { role: 'radiogroup', 'aria-label': nome });
+  const segmento = (nome, opcoes, campo, classe = 'seg') => {
+    const s = el(`div.${classe}`, { role: 'radiogroup', 'aria-label': nome });
     for (const [v, t, cls] of opcoes) s.append(el(`button${cls ? '.' + cls : ''}`, { role: 'radio', dataset: { v }, onclick: () => { f[campo] = v; if (campo === 'tam') mudouTamanho(); atualizar(); } }, t));
     s.marcar = () => { for (const b of s.children) b.setAttribute('aria-checked', b.dataset.v === f[campo]); };
     return s;
   };
-  const sLado = segmento('Direção', [['long', 'Long', 'long'], ['short', 'Short', 'short']], 'lado');
-  const sTipo = segmento('Tipo de ordem', [['mercado', 'A mercado'], ['limite', 'Limite']], 'tipo');
+  const sLado = segmento('Direção', [['long', 'Long', 'long'], ['short', 'Short', 'short']], 'lado', 'seg.lado');
+  const sTipo = segmento('Tipo de ordem', [['mercado', 'A mercado'], ['limite', 'Limite']], 'tipo', 'abas');
   const sTam = segmento('Como definir o tamanho', [['valor', 'Valor'], ['margem', 'Margem'], ['risco', 'Risco']], 'tam');
 
   const entrada = (campo, { fim, noGrafico, rotulo }) => {
@@ -52,7 +52,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     el('div.o-corpo', {}, sLado, sTipo, cPreco,
       el('div.campo', {}, sTam, eQuanto.caixa, fQuanto),
       el('div.alav', {}, el('span.rotulo', {}, 'Alavancagem'), alcance, vAlav),
-      el('div.linha-2', {}, el('div.campo', {}, el('span.rotulo', {}, 'Stop'), eStop.caixa, fStop), el('div.campo', {}, el('span.rotulo', {}, 'Alvo, em vezes o risco'), eAlvo.caixa, fAlvo)),
+      el('div.linha-2', {}, el('div.campo', {}, el('span.rotulo', {}, 'Stop'), eStop.caixa, fStop), el('div.campo', {}, el('span.rotulo', {}, 'Alvo (× o risco)'), eAlvo.caixa, fAlvo)),
       r.el,
       el('div.campo', {}, el('span.rotulo', {}, 'Corretora, com o custo de abrir e fechar'), lCorretoras, razao), dl),
     el('div.o-fim', {}, erro, botao));
@@ -86,7 +86,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     const manual = f.corretora !== 'auto' && ids.includes(f.corretora) ? f.corretora : null;
     const teto = Math.max(0, ...(manual ? [manual] : ids).map((id) => mercadoEm(id, f.moeda).lev)) || 10;
     alcance.max = teto; if (f.alav > teto) f.alav = teto;
-    alcance.value = f.alav; vAlav.textContent = `${f.alav}x`;
+    alcance.value = f.alav; vAlav.textContent = `${f.alav}x`; alcance.style.setProperty('--p', `${teto > 1 ? ((f.alav - 1) / (teto - 1)) * 100 : 100}%`);
     titulo.textContent = `Abrir ${f.lado} em ${f.moeda}`;
 
     escolha = escolherCorretora({ livros, ativas: ids, livre: contas.livre, posicoes: contas.posicoes(), folga: estado.prefs.folga, ordem: { moeda: f.moeda, lado: f.lado, valor: v, alav: f.alav, tipo: f.tipo } });
@@ -110,7 +110,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       perde !== null ? linha('Se bater no stop', dolarSinal(perde), '.short') : v > 0 && linha('Sem stop, podes perder até', dolar(v / f.alav), '.short'),
       ganha !== null && linha('Se chegar ao alvo', dolarSinal(ganha), '.long'),
       perde < 0 && ganha > 0 && linha('Ganho por dólar arriscado', num(ganha / -perde, 2) + ' $'),
-      liq > 0 && linha('Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`, '.ambar'),
+      liq > 0 && linha('Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`),
     ].filter(Boolean));
 
     let e = '';
@@ -123,7 +123,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     botao.className = `cta ${f.lado}`;
     botao.textContent = aEnviar ? 'A enviar…' : f.tipo === 'limite' ? `Pôr ordem ${f.lado} em ${f.moeda}` : `Abrir ${f.lado} em ${f.moeda}`;
     botao.disabled = aEnviar || !!e || !(v > 0) || !escolha.id;
-    grafico.rascunho?.([{ preco: f.tipo === 'limite' ? f.preco : 0, cor: 'ciano', texto: 'Ordem', tracejada: true }, { preco: f.stop, cor: 'ciano', texto: 'Stop', tracejada: true }, { preco: f.alvo, cor: 'ciano', texto: 'Alvo', tracejada: true }]);
+    grafico.rascunho?.([{ preco: f.tipo === 'limite' ? f.preco : 0, cor: 'texto', texto: 'Ordem', tracejada: true }, { preco: f.stop, cor: 'short', texto: 'Stop', tracejada: true }, { preco: f.alvo, cor: 'long', texto: 'Alvo', tracejada: true }]);
   }
 
   // As linhas são sempre as mesmas e só muda o que está escrito nelas: se fossem refeitas a cada preço, um toque dado
@@ -161,7 +161,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   }
 
   async function noGraficoPara(campo, rotulo) {
-    const px = await grafico.pedirPreco(`Toca no gráfico para escolher: ${rotulo.toLowerCase()}`);
+    const px = await grafico.pedirPreco(`${matchMedia('(pointer: coarse)').matches ? 'Toca' : 'Clica'} no gráfico para escolher: ${rotulo.toLowerCase()}`);
     if (px > 0) { ({ preco: ePreco, stop: eStop, alvo: eAlvo })[campo].por(px); atualizar(); }
   }
 

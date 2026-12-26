@@ -1,21 +1,22 @@
 // Régua de uma posição: mostra à escala onde estão o preço, a entrada, o stop, o alvo e a liquidação.
-// As riscas vermelhas são a zona de liquidação, como o limite de velocidade na fita de um cockpit.
+// O troço vermelho na ponta é a zona de liquidação.
 import { el, preco, limitar } from './util.js';
 
 export function regua() {
   const caixa = el('div.regua', { 'aria-hidden': 'true' }), fita = el('div.fita'), zona = el('div.perigo-zona'), corrido = el('div.corrido');
   const partes = {};
-  for (const [n, cls, cor] of [['stop', 'cima', 'ciano'], ['alvo', 'cima', 'ciano'], ['entrada', 'risco', ''], ['atual', 'baixo', '']]) {
-    partes[n] = { m: el(`div.marca.${cls}${cor ? '.' + cor : ''}`), t: el(`span.txt.${cls === 'baixo' ? 't-baixo' : 't-cima'}${cor ? '.' + cor : '.s'}`) };
+  for (const [n, cls, cor] of [['stop', 'cima', 'short'], ['alvo', 'cima', 'long'], ['entrada', 'risco', ''], ['atual', 'baixo', '']]) {
+    partes[n] = { m: el(`div.marca.${cls}${cor ? '.' + cor : ''}`), t: el(`span.txt.${cls === 'baixo' ? 't-baixo' : 't-cima'}${cor ? '.' + cor : n === 'entrada' ? '.s' : ''}`) };
   }
-  const tLiq = el('span.txt.t-baixo.ambar');
+  const tLiq = el('span.txt.t-baixo.short');
   caixa.append(fita, zona, corrido, ...Object.values(partes).flatMap((p) => [p.m, p.t]), tLiq);
 
   return {
     el: caixa,
     atualizar({ lado, entrada, atual, stop, alvo, liq, casas }) {
       const pontos = [stop, alvo, entrada, atual].filter((x) => x > 0);
-      if (!pontos.length) { caixa.classList.add('vazia'); return; }
+      caixa.classList.toggle('vazia', !pontos.length);
+      if (!pontos.length) return;
       let a = Math.min(...pontos), b = Math.max(...pontos);
       const vao = Math.max(b - a, a * 0.004), longo = lado === 'long';
       if (liq > 0 && (longo ? liq >= entrada : liq <= entrada)) liq = 0; // com muita margem, algumas corretoras dão um valor sem sentido
@@ -54,8 +55,9 @@ export function regua() {
 
 // Afasta as legendas que se iam sobrepor e não as deixa sair da caixa
 function separar(fila, largura) {
-  const k = (6.1 / largura) * 100; // largura média de uma letra, em % da caixa
-  for (const x of fila) x.w = ((x.t.textContent.length * k) / 2) + (6 / largura) * 100;
+  // Meia largura de cada legenda, em % da caixa, com 5 px de folga de cada lado. Mede-se a legenda verdadeira; com a régua
+  // escondida não há medida e fica uma estimativa pelo número de letras.
+  for (const x of fila) x.w = (((x.t.offsetWidth || x.t.textContent.length * 6.9) / 2 + 5) / largura) * 100;
   fila.sort((p, q) => p.x - q.x);
   for (const x of fila) x.p = limitar(x.x, x.w, 100 - x.w);
   for (let volta = 0; volta < 6; volta++) {

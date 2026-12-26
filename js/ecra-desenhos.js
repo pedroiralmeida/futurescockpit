@@ -33,6 +33,7 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
     return el('div.par', { role: 'radiogroup', 'aria-label': 'Preço de cada vela que conta para o VWAP' }, ...['h', 'l'].map((q) => el('button', { role: 'radio', 'aria-checked': String(q === atual), title: q === 'h' ? 'Conta com o máximo de cada vela' : 'Conta com o mínimo de cada vela',
       onclick: () => { if (d) { guardarDesenho({ ...d, fonte: q }); desenhos.redesenhar(); } else mudarPrefs({ vwap: { fonte: q } }); desenhar(); document.querySelector('#g-faixa .par [aria-checked=true]')?.focus(); } }, el('i', { style: `background: ${VWAP[q].cor}` }), VWAP[q].nome)));
   }
+  // Só no VWAP e no perfil: as pontas da Fibonacci ficam sempre numa wick
   function botaoIman() {
     const ligado = estado.prefs.iman;
     const nome = ligado ? 'Íman ligado: o ponto salta para o topo ou fundo mais próximo, contando com as wicks' : 'Íman desligado: o ponto fica no preço exato';
@@ -49,7 +50,7 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   function desenhar() {
     const { modo } = desenhos, d = desenhos.atual();
     for (const b of botoes) b.setAttribute('aria-pressed', String(b.dataset.tipo === modo?.tipo));
-    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [modo.tipo === 'vwap' && escolherFonte(), botaoIman(), botaoAjustar(modo.tipo), botaoIcone('fechar', 'Cancelar', () => desenhos.largar())].filter(Boolean), 'a-fazer');
+    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [modo.tipo === 'vwap' && escolherFonte(), modo.tipo !== 'fib' && botaoIman(), botaoAjustar(modo.tipo), botaoIcone('fechar', 'Cancelar', () => desenhos.largar())].filter(Boolean), 'a-fazer');
     // Para largar o que está escolhido basta tocar fora dele
     else if (d) faixa(descrever(d), [d.tipo === 'vwap' && escolherFonte(d), botaoAjustar(d.tipo), comIcone(el('button.icone.lixo', { title: 'Apagar', 'aria-label': 'Apagar', onclick: () => apagar(d) }), 'lixo')].filter(Boolean), 'escolhido');
     else faixa(null);
@@ -79,7 +80,7 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
     let lista = structuredClone(estado.prefs.fib.niveis);
     const grelha = el('div.niveis'), origem = (n) => NIVEIS.some((x) => x.v === n.v);
     const pintar = () => {
-      lista.sort((a, b) => b.v - a.v);
+      lista.sort((a, b) => a.v - b.v); // do mais pequeno para o maior
       grelha.replaceChildren(...lista.map((n) => el('div.nivel', {}, el('label.escolha', {}, el('input', { type: 'checkbox', checked: n.on, onchange: (e) => { n.on = e.target.checked; } }), nomeNivel(n.v)),
         origem(n) ? null : el('button.simples', { type: 'button', 'aria-label': `Apagar o nível ${nomeNivel(n.v)}`, title: 'Apagar', onclick: () => { lista = lista.filter((x) => x !== n); pintar(); } }, '×'),
         el('input', { type: 'color', value: n.cor.toLowerCase(), 'aria-label': `Cor do nível ${nomeNivel(n.v)}`, title: 'Mudar a cor', oninput: (e) => { n.cor = e.target.value; } }))));
@@ -94,11 +95,11 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
       novo.value = ''; pintar();
     };
     novo.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !novo.value.trim()) return; e.preventDefault(); e.stopPropagation(); try { juntar(); } catch (x) { aviso(x.message, 'erro'); } });
-    const iman = caixinha('Acertar os pontos ao topo ou fundo mais próximo, contando com as wicks', estado.prefs.iman), direita = caixinha('Prolongar as linhas para a direita', estado.prefs.fib.direita);
+    const direita = caixinha('Prolongar as linhas para a direita', estado.prefs.fib.direita);
     caixa.abrir('Níveis da retração de Fibonacci', [grelha,
       el('div.campo', {}, el('span.rotulo', {}, 'Acrescentar um nível'), el('div.novo-nivel', {}, el('div.entrada', {}, novo), el('button.simples', { type: 'button', onclick: () => { try { juntar(); } catch (x) { aviso(x.message, 'erro'); } } }, 'Acrescentar'))),
-      iman.el, direita.el, el('button.simples', { type: 'button', onclick: () => { lista = structuredClone(NIVEIS); pintar(); } }, 'Voltar aos níveis de origem'),
-    ], [['Cancelar'], ['Guardar', () => { if (novo.value.trim()) juntar(); mudarPrefs({ iman: iman.i.checked, fib: { niveis: lista, direita: direita.i.checked } }); feito(); }]]);
+      direita.el, el('button.simples', { type: 'button', onclick: () => { lista = structuredClone(NIVEIS); pintar(); } }, 'Voltar aos níveis de origem'),
+    ], [['Cancelar'], ['Guardar', () => { if (novo.value.trim()) juntar(); mudarPrefs({ fib: { niveis: lista, direita: direita.i.checked } }); feito(); }]]);
   }
   function ajustarPerfil() {
     const p = estado.prefs.perfil, s = escolha('Linhas', [[24, '24'], [50, '50'], [100, '100'], [200, '200']], p.linhas), zona = el('input', { type: 'text', inputmode: 'numeric', value: String(p.zona), 'aria-label': 'Zona de valor' });

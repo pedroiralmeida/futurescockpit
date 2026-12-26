@@ -14,7 +14,7 @@ export const PREFS = {
   oi: { so: 'todas', em: 'moeda' }, // so: 'todas' (Binance, Bybit e Gate) ou 'binance'; em: 'moeda' ou 'dolar'
   liq: { so: 'todas' }, // liquidações: 'todas' (Binance, Bybit, OKX e Gate) ou 'binance'
   aba: { rsi: true, cvd: true, oi: true, liq: true, preco: false }, // o que se vê na aba Indicadores
-  iman: true, // o que se desenha acerta à ponta da wick mais próxima
+  iman: true, // o VWAP e o perfil acertam ao topo ou fundo que estiver mesmo ao pé (a Fibonacci acerta sempre)
   fib: { niveis: NIVEIS, direita: true }, vwap: { fonte: 'h' }, perfil: { linhas: 24, zona: 70, poc: true, vah: true, val: true },
   ativas: ['kraken', 'bitstamp', 'hyperliquid'], // no máximo três
   folga: 0.0002, // paga até 0,02% a mais para ficar numa corretora regulada

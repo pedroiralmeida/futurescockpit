@@ -86,6 +86,30 @@ export function acertar(velas, { x, y, xDe, yDe, de = 0, ate = velas.length - 1,
   return melhor;
 }
 
+// A ponta de wick mais perto do rato (ou do dedo), para as pontas da Fibonacci. Conta a de qualquer vela, seja ou não o extremo das
+// vizinhas, e há sempre uma: manda só a distância no ecrã.
+//   alto     altura das velas no ecrã: as pontas à vista passam à frente das que estão fora dele
+//   junto    a menos disto (em píxeis) duas pontas são a mesma coisa para quem olha, e fica a mais saliente. Sem isto, com o gráfico
+//            muito afastado, apontar a um fundo dava muitas vezes a vela do lado.
+export function pontaPerto(velas, { x, y, xDe, yDe, de = 0, ate = velas.length - 1, alto = Infinity, junto = 4 }) {
+  de = Math.max(0, de); ate = Math.min(ate, velas.length - 1);
+  let m = null;
+  for (let i = de; i <= ate; i++) {
+    const px = xDe(i);
+    for (const topo of [true, false]) {
+      const p = topo ? velas[i].h : velas[i].l, py = yDe(p), fora = !(py >= 0 && py <= alto), d = Math.hypot(px - x, py - y);
+      if (!m || (fora === m.fora ? d < m.d : m.fora)) m = { i, p, topo, px, py, fora, d };
+    }
+  }
+  if (!m) return null;
+  let r = m;
+  for (const passo of [-1, 1]) for (let i = m.i + passo; i >= de && i <= ate && Math.abs(xDe(i) - m.px) <= junto; i += passo) {
+    const p = m.topo ? velas[i].h : velas[i].l;
+    if ((m.topo ? p > r.p : p < r.p) && Math.hypot(xDe(i) - m.px, yDe(p) - m.py) <= junto) r = { i, p };
+  }
+  return { i: r.i, p: r.p, topo: m.topo };
+}
+
 // ---------- VWAP ancorado ----------
 // Preço médio desde uma vela, pesado pelo volume. Como no TradingView, conta com o máximo de cada vela ('h', a High VWAP) ou com
 // o mínimo ('l', a Low VWAP): é a conta do ta.vwap(high) e do ta.vwap(low).

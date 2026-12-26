@@ -3,7 +3,7 @@
 //
 // Um desenho é { id, moeda, tipo: 'fib' | 'vwap' | 'perfil', a, b?, fonte? }. No VWAP, fonte é 'h' (High) ou 'l' (Low). Um ponto é { t, p, s, lado }: instante e preço, quantos segundos
 // tinha a vela onde foi posto, e 'h' ou 'l' se acertou num máximo ou num mínimo.
-import { precoNoNivel, arrumarNomes, corLegivel, acertar, vwap, somar, perfil } from './calculos.js';
+import { precoNoNivel, arrumarNomes, corLegivel, acertar, pontaPerto, vwap, somar, perfil } from './calculos.js';
 import { velas as pedirVelas, velasFinas, tempo } from './mercado.js';
 import { desenhosDe, guardarDesenho, apagarDesenho } from './loja.js';
 import { id as novoId, preco, limitar } from './util.js';
@@ -66,14 +66,21 @@ export class Desenhos {
     guardarDesenho(d); this.mudou(); this.redesenhar();
   }
 
-  // Ponto do gráfico que corresponde a um sítio do ecrã. Com o íman ligado, na Fibonacci é sempre a ponta da wick mais próxima; no VWAP e
-  // no perfil, que começam numa vela qualquer, só puxa se se tocar mesmo ao pé de um topo ou de um fundo.
+  // Ponto do gráfico que corresponde a um sítio do ecrã. Na Fibonacci é sempre a ponta da wick mais perto dele, tanto a desenhar como a
+  // arrastar: um extremo da retração nunca fica num preço solto. No VWAP e no perfil, que começam numa vela qualquer, o íman só puxa
+  // se se tocar mesmo ao pé de um topo ou de um fundo.
   pontoEm(x, y, tipo = this.modo?.tipo) {
     const { g } = this, n = g.velas.length, s = tempo(g.tf).s, ts = g.chart.timeScale(), logico = ts.coordinateToLogical(x);
     if (!n || logico === null) return null;
-    const i = tipo === 'fib' ? Math.round(logico) : Math.min(n - 1, Math.round(logico)), alcance = Math.ceil(120 / ts.options().barSpacing);
-    const alvo = this.prefs().iman ? acertar(g.velas, { x, y, xDe: (k) => this.x(k), yDe: (p) => this.y(p), de: i - alcance, ate: i + alcance, raio: tipo === 'fib' ? 120 : this.dedo ? 24 : 14, margem: this.dedo ? 20 : 8 }) : null;
-    if (alvo) return { t: g.velas[alvo.i].t, p: alvo.p, s, lado: alvo.topo ? 'h' : 'l' };
+    const onde = { x, y, xDe: (k) => this.x(k), yDe: (p) => this.y(p) }, ponto = (o) => ({ t: g.velas[o.i].t, p: o.p, s, lado: o.topo ? 'h' : 'l' });
+    if (tipo === 'fib') {
+      const v = ts.getVisibleLogicalRange(), de = Math.max(0, Math.ceil(v?.from ?? 0)), ate = Math.min(n - 1, Math.floor(v?.to ?? n - 1));
+      const o = pontaPerto(g.velas, { ...onde, ...(de <= ate ? { de, ate } : {}), alto: g.chart.panes()[0].getHeight(), junto: this.dedo ? 10 : 4 });
+      return o && ponto(o);
+    }
+    const i = Math.min(n - 1, Math.round(logico)), alcance = Math.ceil(120 / ts.options().barSpacing);
+    const alvo = this.prefs().iman ? acertar(g.velas, { ...onde, de: i - alcance, ate: i + alcance, raio: this.dedo ? 24 : 14, margem: this.dedo ? 20 : 8 }) : null;
+    if (alvo) return ponto(alvo);
     const p = this.serie.coordinateToPrice(y);
     return p > 0 ? { t: g.tempoEm(i), p: Number(p.toFixed(g.casas)), s } : null;
   }
@@ -91,7 +98,7 @@ export class Desenhos {
       toque = { x, y, t: performance.now() };
       const alvo = this.escolhido && this.debaixo(x, y);
       if (!alvo?.ponta) return;
-      this.arrasto = { d: structuredClone(alvo.d), ponta: alvo.ponta, dedo: e.pointerId, mexeu: false };
+      this.arrasto = { d: structuredClone(alvo.d), ponta: alvo.ponta, dedo: e.pointerId, x, y, mexeu: false };
       e.preventDefault(); e.stopPropagation(); tela.setPointerCapture(e.pointerId);
     }, true);
     for (const q of ['mousedown', 'touchstart']) tela.addEventListener(q, (e) => { if (!this.arrasto) return; e.stopPropagation(); if (e.cancelable) e.preventDefault(); }, { capture: true, passive: false });
@@ -99,6 +106,7 @@ export class Desenhos {
       const a = this.arrasto, [x, y] = onde(e);
       if (toque && Math.hypot(x - toque.x, y - toque.y) > (this.dedo ? 10 : 4)) toque = null;
       if (!a || e.pointerId !== a.dedo) return;
+      if (!a.mexeu && Math.hypot(x - a.x, y - a.y) < (this.dedo ? 6 : 3)) return; // agarrar sem arrastar não muda nada
       const pt = this.pontoEm(x, y, a.d.tipo);
       if (!pt || (a.d.tipo === 'fib' && pt.p === a.d[a.ponta === 'a' ? 'b' : 'a'].p)) return;
       a.d[a.ponta] = pt; a.mexeu = true; this.redesenhar();

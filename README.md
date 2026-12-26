@@ -15,8 +15,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Gráfico** em direto. Em cima, como nas corretoras: a moeda, o preço em grande (verde se subiu nas últimas 24 horas, vermelho se
   desceu), a variação de 24 horas e o funding da Binance e da MEXC, com o tempo que falta para o próximo pagamento.
 - **Três ferramentas para desenhar** no gráfico. Tocar num desenho mostra uma barra com as opções dele e um caixote do lixo para o apagar.
-  - **Retração de Fibonacci**, com os níveis e as cores à escolha. Cada ponto salta para o topo ou o fundo mais próximo, contando com as
-    wicks (dá para desligar).
+  - **Retração de Fibonacci**, com os níveis e as cores à escolha. Cada ponto fica sempre na ponta da
+    wick mais perto do rato (ou do dedo), tanto a desenhar como a arrastar.
   - **VWAP ancorado**, High ou Low, como no TradingView: é a conta do `ta.vwap(high)` e do `ta.vwap(low)`. É só uma linha, sem bandas:
     laranja-escura na High, verde-escura na Low.
   - **Perfil de volume ancorado**, com POC, VAH e VAL (cada linha liga-se e desliga-se nos ajustes do perfil), feito com as velas
@@ -54,6 +54,10 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 
 ## O que mudou na versão 1.6
 
+- **Fibonacci sempre numa wick** (1.6.1). As pontas da retração ficam na ponta da wick mais perto do rato, a desenhar e a arrastar.
+  Conta a de qualquer vela à vista, e manda só a distância: antes, a app só aceitava topos e fundos de várias velas, dava vantagem
+  aos maiores e, longe de todos, deixava o ponto num preço solto. Deixou de haver íman para desligar na Fibonacci; continua no
+  VWAP e no perfil. Na janela dos níveis, eles aparecem do mais pequeno para o maior.
 - **Ordens a limite para fechar uma posição.** No cartão da posição, Fechar abre uma janela com "A mercado" e "A limite". A
   limite escolhe-se quanto (25, 50, 75 ou 100 %) e o preço: escrito, por atalho (a 0,5, 1, 2 ou 5 % do preço atual) ou tocando
   no gráfico. A ordem fica à espera no cartão, com um × para a cancelar, e no separador Ordens. As regras:

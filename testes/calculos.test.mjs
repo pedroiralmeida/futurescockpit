@@ -1,7 +1,7 @@
 // Contas do que se desenha no gráfico
 import { readFileSync } from 'node:fs';
 import { certo, perto, fim } from './base.mjs';
-import { NIVEIS, precoNoNivel, arrumarNomes, corLegivel, acertar, somar, vwap, perfil } from '../js/calculos.js';
+import { NIVEIS, precoNoNivel, arrumarNomes, corLegivel, acertar, pontaPerto, somar, vwap, perfil } from '../js/calculos.js';
 
 // ---------- Fibonacci: os preços que o TradingView mostra numa retração da SOL de 70,88 a 51,96 ----------
 const TV = { 1.618: 82.57, 1.25: 75.61, 1: 70.88, 0.914: 69.25, 0.886: 68.72, 0.786: 66.83, 0.75: 66.15, 0.66: 64.45, 0.618: 63.65, 0.58: 62.93, 0.5: 61.42, 0.382: 59.19, 0.236: 56.43, 0.114: 54.12, 0: 51.96 };
@@ -63,6 +63,17 @@ const degrau = structuredClone(base); degrau[13].l = degrau[13].l - 130; degrau[
 const toque = { x: xDe(11.6), y: yDe(86640), xDe, yDe };
 certo('com o dedo, o fundo a sério ganha ao degrau do lado', acertar(degrau, { ...toque, margem: 20 })?.p === 86500, JSON.stringify(acertar(degrau, { ...toque, margem: 20 })));
 certo('em cheio no degrau, fica no degrau', acertar(degrau, { x: xDe(13), y: yDe(degrau[13].l), xDe, yDe, margem: 8 })?.i === 13);
+
+// ---------- Pontas da Fibonacci: a wick mais perto do rato, sempre ----------
+// Subida a pique: cada vela acima da anterior, por isso nenhuma wick do meio é topo nem fundo das vizinhas. Uma vela de 13 em 13 px.
+const sobe = Array.from({ length: 20 }, (_, i) => ({ t: i * 900, o: 1000 + i * 100, h: 1000 + i * 100 + 130, l: 1000 + i * 100 - 60, c: 1000 + i * 100 + 90, v: 1 }));
+const sx = (i) => i * 13, sy = (p) => (3200 - p) / 5, ponta = (x, y, extra = {}) => pontaPerto(sobe, { x, y, xDe: sx, yDe: sy, ...extra });
+certo('no meio de uma subida, apontar a uma wick dá essa wick e não outra mais acima', sobe.every((v, i) => { const b = ponta(sx(i) + 2, sy(v.l) + 3), c = ponta(sx(i) - 2, sy(v.h) - 3); return b.i === i && b.p === v.l && !b.topo && c.i === i && c.p === v.h && c.topo; }));
+certo('longe de todas dá na mesma uma wick, nunca um preço solto', [[-500, 900], [2000, -300], [120, 5000]].every(([x, y]) => { const r = ponta(x, y); return r && (r.p === sobe[r.i].h || r.p === sobe[r.i].l); }));
+certo('as pontas à vista passam à frente das que estão fora do ecrã', (() => { const r = ponta(0, 300, { alto: 320 }); return sy(r.p) <= 320 && sy(ponta(0, 390).p) > 320; })());
+certo('sem nenhuma à vista, serve a mais perto', ponta(0, 10, { alto: 0 }) !== null && pontaPerto([], { x: 0, y: 0, xDe: sx, yDe: sy }) === null);
+const plano = [{ h: 105, l: 100 }, { h: 105, l: 99 }, { h: 105, l: 100 }];
+certo('o desempate só vale para pontas a poucos píxeis', pontaPerto(plano, { x: 0, y: 100, xDe: (i) => i * 3, yDe: (p) => 200 - p, junto: 4 }).i === 1 && pontaPerto(plano, { x: 0, y: 100, xDe: (i) => i * 13, yDe: (p) => 200 - p, junto: 4 }).i === 0);
 
 // ---------- VWAP ancorado: igual ao do TradingView ----------
 const d = JSON.parse(readFileSync(new URL('vwap.json', import.meta.url))), velas = d.velas.map(([t, o, h, l, c, v, vc]) => ({ t, o, h, l, c, v, vc })), alto = vwap(velas, 'h'), baixo = vwap(velas, 'l');

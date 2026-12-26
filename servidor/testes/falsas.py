@@ -1,0 +1,285 @@
+"""Corretoras a fingir, para testar o servidor sem contas nem dinheiro. Respondem com o formato da documentação de cada
+uma, verificam as assinaturas e guardam posições e ordens em memória."""
+import base64
+import hashlib
+import hmac
+import itertools
+import json
+import time
+import uuid
+from urllib.parse import parse_qsl
+
+from aiohttp import web
+
+PRECOS = {"BTC": 50000.0, "SOL": 100.0, "PEPE": 0.00001}
+
+
+class Base:
+    def __init__(self):
+        self.pos, self.ordens, self.saldo, self.falhar_stop, self.registo = {}, {}, 1000.0, 0, []
+
+    def executar(self, s, compra, q, px, reduz):
+        """Mexe na posição (positiva = long). Devolve a quantidade executada."""
+        p = self.pos.get(s, {"q": 0.0, "px": 0.0, "alav": 1})
+        if reduz:
+            if p["q"] == 0 or (p["q"] > 0) == compra:
+                return 0
+            q = min(q, abs(p["q"]))
+        novo = p["q"] + (q if compra else -q)
+        if not reduz:
+            p["px"] = (p["px"] * abs(p["q"]) + px * q) / (abs(p["q"]) + q)
+        p["q"] = round(novo, 10)
+        self.pos[s] = p
+        if p["q"] == 0:
+            del self.pos[s]
+        return q
+
+
+class KrakenFalsa(Base):
+    CHAVE, SEGREDO = "chave-kraken", base64.b64encode(b"segredo de teste da kraken 123456").decode()
+    PASSOS = {"PF_XBTUSD": (1, 4), "PF_SOLUSD": (0.01, 2)}
+    PX = {"PF_XBTUSD": 50000.0, "PF_SOLUSD": 100.0}
+
+    def __init__(self):
+        super().__init__()
+        self.alav = {}
+
+    def auth(self, req, rota):
+        dados = req.rel_url.raw_query_string
+        r = hashlib.sha256((dados + "/api/v3/" + rota).encode()).digest()
+        a = base64.b64encode(hmac.new(base64.b64decode(self.SEGREDO), r, hashlib.sha512).digest()).decode()
+        return req.headers.get("APIKey") == self.CHAVE and req.headers.get("Authent") == a
+
+    async def tratar(self, req):
+        rota, q = req.match_info["rota"], dict(req.query)
+        ok = lambda **x: web.json_response({"result": "success", "serverTime": "2026-12-26T00:00:00Z", **x})
+        self.registo.append((req.method, rota, q))
+        if rota == "instruments":
+            return ok(instruments=[{"symbol": s, "tickSize": t, "contractValueTradePrecision": c, "tradeable": True} for s, (t, c) in self.PASSOS.items()])
+        if rota.startswith("tickers/"):
+            p = self.PX[rota[8:]]
+            return ok(ticker={"symbol": rota[8:], "bid": p * 0.9999, "ask": p * 1.0001, "markPrice": p, "last": p})
+        if not self.auth(req, rota):
+            return web.json_response({"result": "error", "error": "authenticationError"})
+        if rota == "accounts":
+            return ok(accounts={"flex": {"type": "multiCollateralMarginAccount", "portfolioValue": self.saldo, "availableMargin": self.saldo * 0.8}})
+        if rota == "openpositions":
+            return ok(openPositions=[{"side": "long" if p["q"] > 0 else "short", "symbol": s, "price": p["px"], "size": abs(p["q"]), "unrealizedFunding": None, "maxFixedLeverage": self.alav.get(s)} for s, p in self.pos.items()])
+        if rota == "openorders":
+            return ok(openOrders=list(self.ordens.values()))
+        if rota == "leveragepreferences" and req.method == "PUT":
+            self.alav[q["symbol"]] = float(q["maxLeverage"])
+            return ok()
+        if rota == "cancelorder":
+            return ok(cancelStatus={"status": "cancelled" if self.ordens.pop(q["order_id"], None) else "notFound"})
+        if rota == "sendorder":
+            oid, s, compra, n = str(uuid.uuid4()), q["symbol"], q["side"] == "buy", float(q["size"])
+            passo, casas = self.PASSOS[s]
+            estado = lambda x, ev=(): ok(sendStatus={"status": x, "order_id": oid, "orderEvents": list(ev)})
+            if abs(round(n, casas) - n) > 1e-9 or n <= 0:
+                return estado("invalidSize")
+            for k in ("stopPrice", "limitPrice"):
+                if k in q and abs(float(q[k]) / passo - round(float(q[k]) / passo)) > 1e-6:
+                    return estado("invalidPrice")
+            if q["orderType"] in ("stp", "take_profit"):
+                if self.falhar_stop:
+                    self.falhar_stop -= 1
+                    return estado("invalidPrice")
+                if q.get("reduceOnly") == "true" and s not in self.pos:
+                    return estado("wouldNotReducePosition")
+                self.ordens[oid] = {"order_id": oid, "symbol": s, "side": q["side"], "orderType": "take_profit" if q["orderType"] == "take_profit" else "stop", "stopPrice": float(q["stopPrice"]), "unfilledSize": n, "reduceOnly": True, "triggerSignal": q["triggerSignal"]}
+                return estado("placed", [{"type": "PLACE"}])
+            if q["orderType"] == "lmt":
+                self.ordens[oid] = {"order_id": oid, "symbol": s, "side": q["side"], "orderType": "lmt", "limitPrice": float(q["limitPrice"]), "unfilledSize": n, "filledSize": 0, "reduceOnly": False}
+                return estado("placed", [{"type": "PLACE"}])
+            if not q.get("reduceOnly") and n * self.PX[s] / self.alav.get(s, 1) > self.saldo:
+                return estado("insufficientAvailableFunds")
+            if not self.executar(s, compra, n, self.PX[s], q.get("reduceOnly") == "true"):
+                return estado("wouldNotReducePosition")
+            return estado("placed", [{"type": "EXECUTION", "price": self.PX[s], "amount": n}])
+        return web.json_response({"result": "error", "error": "notFound"}, status=404)
+
+    def executar_limite(self, parte=1.0):
+        """A ordem limite encontra do outro lado quem a queira (toda ou em parte)."""
+        for oid, o in list(self.ordens.items()):
+            if o["orderType"] == "lmt":
+                q = o["unfilledSize"] * parte
+                self.executar(o["symbol"], o["side"] == "buy", q, o["limitPrice"], False)
+                o["unfilledSize"] -= q
+                if o["unfilledSize"] < 1e-9:
+                    del self.ordens[oid]
+
+    def app(self):
+        a = web.Application()
+        a.router.add_route("*", "/derivatives/api/v3/{rota:.*}", self.tratar)
+        return a
+
+
+class BitstampFalsa(Base):
+    CHAVE, SEGREDO = "chave-bitstamp", "segredo-bitstamp"
+    PX = {"btcusd-perp": 50000.0, "solusd-perp": 100.0}
+    NOMES = {"btcusd-perp": "BTC/USD-PERP", "solusd-perp": "SOL/USD-PERP"}
+
+    def __init__(self):
+        super().__init__()
+        self.alav, self.nonces, self.lista, self.lista_t, self.cache = {}, set(), [], 0, 10
+        self.ids = itertools.count(1453282316578816)
+
+    async def auth(self, req):
+        h, corpo = req.headers, await req.text()
+        msg = f"BITSTAMP {self.CHAVE}{req.method}{req.host}{req.path}{req.headers.get('Content-Type', '') if corpo else ''}{h.get('X-Auth-Nonce')}{h.get('X-Auth-Timestamp')}v2{corpo}"
+        bom = hmac.new(self.SEGREDO.encode(), msg.encode(), hashlib.sha256).hexdigest()
+        if h.get("X-Auth") != f"BITSTAMP {self.CHAVE}" or h.get("X-Auth-Signature") != bom:
+            return "API0005"
+        if not corpo and "Content-Type" in h:
+            return "API0020"
+        if h["X-Auth-Nonce"] in self.nonces or len(h["X-Auth-Nonce"]) != 36:
+            return "API0014"
+        self.nonces.add(h["X-Auth-Nonce"])
+        return ""
+
+    def abertas(self):
+        # Como a verdadeira: a lista fica guardada 10 segundos
+        if time.time() - self.lista_t > self.cache:
+            self.lista, self.lista_t = [dict(o) for o in self.ordens.values()], time.time()
+        return self.lista
+
+    async def tratar(self, req):
+        rota = req.match_info["rota"].strip("/")
+        J = web.json_response
+        if rota == "markets":
+            return J([{"name": n, "market_symbol": s, "market_type": "PERPETUAL", "trading": "Enabled", "counter_decimals": 0 if "btc" in s else 2, "base_decimals": 5 if "btc" in s else 1, "minimum_order_value": "10", "minimum_order_amount": "0.00001" if "btc" in s else "0.1"} for s, n in self.NOMES.items()])
+        if rota.startswith("ticker/"):
+            p = self.PX[rota[7:]]
+            return J({"bid": str(p * 0.9999), "ask": str(p * 1.0001), "last": str(p), "mark_price": str(p)})
+        erro = await self.auth(req)
+        if erro:
+            return J({"status": "error", "reason": "Authentication failed", "code": erro}, status=403)
+        corpo = await req.text()
+        q = json.loads(corpo) if req.content_type == "application/json" and corpo else dict(parse_qsl(corpo))
+        self.registo.append((req.method, rota, q))
+        if rota == "margin_info":
+            return J({"account_margin": str(self.saldo), "account_margin_available": str(self.saldo * 0.7), "account_margin_currency": "USD"})
+        if rota == "open_positions":
+            return J([{"id": "9", "market": self.NOMES[s], "margin_mode": "ISOLATED", "entry_price": str(p["px"]), "leverage": str(self.alav.get(s, 1)), "size": str(abs(p["q"])), "side": "LONG" if p["q"] > 0 else "SHORT",
+                       "collateral_reserved": str(abs(p["q"]) * p["px"] / self.alav.get(s, 1)), "estimated_liquidation_price": "35000", "mark_price": str(self.PX[s])} for s, p in self.pos.items()])
+        if rota == "open_orders":
+            return J(self.abertas())
+        if rota.startswith("open_orders/"):
+            return J([o for o in self.abertas() if o["market"] == self.NOMES[rota[12:]]])
+        if rota == "leverage_settings":
+            s = next(k for k, n in self.NOMES.items() if n == q["market"])
+            self.alav[s] = float(q["leverage"])
+            return J({"market": q["market"], "leverage_current": q["leverage"]}, status=201)
+        if rota == "cancel_order":
+            if not self.ordens.pop(q["id"], None):
+                return J({"status": "error", "reason": "Order not found"}, status=400)
+            return J({"id": int(q["id"]), "status": "Canceled"})
+        lado, *resto = rota.split("/")
+        if lado in ("buy", "sell"):
+            s, compra, n, oid = resto[-1], lado == "buy", float(q["amount"]), str(next(self.ids))
+            assert q["margin_mode"] == "ISOLATED" and q["leverage"]
+            base = {"id": oid, "market": self.NOMES[s], "type": "0" if compra else "1", "amount": q["amount"], "leverage": q["leverage"], "reduce_only": q.get("reduce_only") == "true"}
+            if q.get("subtype") in ("STOP_LOSS", "TAKE_PROFIT"):
+                if self.falhar_stop:
+                    self.falhar_stop -= 1
+                    return J({"status": "error", "reason": {"stop_price": ["Invalid stop price."]}}, status=400)
+                self.ordens[oid] = {**base, "subtype": q["subtype"], "stop_price": q["stop_price"], "trigger": q["trigger"], "price": "0"}
+            elif resto[0] == "market":
+                if not self.executar(s, compra, n, self.PX[s], base["reduce_only"]):
+                    return J({"status": "error", "reason": "Reduce only order would increase position"}, status=400)
+            else:
+                self.ordens[oid] = {**base, "subtype": "LIMIT", "price": q["price"]}
+            return J({"id": oid, "market": self.NOMES[s], "amount": q["amount"]})
+        return J({"status": "error", "reason": "Not found"}, status=404)
+
+    def executar_limite(self):
+        for oid, o in list(self.ordens.items()):
+            if o["subtype"] == "LIMIT":
+                s = next(k for k, n in self.NOMES.items() if n == o["market"])
+                self.executar(s, o["type"] == "0", float(o["amount"]), float(o["price"]), False)
+                del self.ordens[oid]
+
+    def app(self):
+        a = web.Application()
+        a.router.add_route("*", "/api/v2/{rota:.*}", self.tratar)
+        return a
+
+
+class HyperliquidFalsa(Base):
+    """Aceita só ações assinadas pela API wallet certa (recupera o endereço a partir da assinatura)."""
+    MOEDAS = [("BTC", 5), ("SOL", 2), ("kPEPE", 0)]
+    PX = {"BTC": 50000.0, "SOL": 100.0, "kPEPE": 0.01}
+
+    def __init__(self, dono, agente, modo="default"):
+        super().__init__()
+        self.dono, self.agente, self.modo, self.alav, self.ids = dono, agente, modo, {}, itertools.count(1000)
+
+    async def info(self, req):
+        q = await req.json()
+        t, J = q["type"], web.json_response
+        if t == "meta":
+            return J({"universe": [{"name": n, "szDecimals": d, "maxLeverage": 40} for n, d in self.MOEDAS]})
+        if t == "allMids":
+            return J({k: str(v) for k, v in self.PX.items()})
+        if t == "extraAgents":
+            return J([])
+        if t == "userRole":
+            return J({"role": "agent", "data": {"user": self.dono}} if q["user"].lower() == self.agente.lower() else {"role": "missing"})
+        if t == "userAbstraction":
+            return J(self.modo)
+        if t == "spotClearinghouseState":
+            return J({"balances": [{"coin": "USDC", "total": "777", "hold": "77"}] if self.modo == "unifiedAccount" else []})
+        if t == "clearinghouseState":
+            assert q["user"] == self.dono
+            return J({"marginSummary": {"accountValue": str(self.saldo)}, "withdrawable": str(self.saldo * 0.6), "assetPositions": [
+                {"type": "oneWay", "position": {"coin": s, "szi": str(p["q"]), "entryPx": str(p["px"]), "leverage": {"type": "isolated", "value": self.alav.get(s, 1)}, "positionValue": str(abs(p["q"]) * self.PX[s]),
+                                                "marginUsed": str(abs(p["q"]) * p["px"] / self.alav.get(s, 1)), "liquidationPx": str(p["px"] * 0.7), "unrealizedPnl": "1.5"}} for s, p in self.pos.items()]})
+        if t == "frontendOpenOrders":
+            return J([o for o in self.ordens.values() if not o.get("filha")])
+        return J({"erro": t}, status=422)
+
+    async def exchange(self, req):
+        from hyperliquid.utils.signing import recover_agent_or_user_from_l1_action
+        q = await req.json()
+        a = q["action"]
+        quem = recover_agent_or_user_from_l1_action(a, q["signature"], q["vaultAddress"], q["nonce"], q["expiresAfter"], False)
+        self.registo.append(a)
+        if quem.lower() != self.agente.lower():
+            return web.json_response({"status": "err", "response": f"User or API Wallet {quem} does not exist."})
+        ok = lambda tipo, est=None: web.json_response({"status": "ok", "response": {"type": tipo, **({"data": {"statuses": est}} if est is not None else {})}})
+        nome = lambda i: self.MOEDAS[i][0]
+        if a["type"] == "updateLeverage":
+            assert a["isCross"] is False
+            self.alav[nome(a["asset"])] = a["leverage"]
+            return ok("default")
+        if a["type"] == "cancel":
+            return ok("cancel", ["success" if self.ordens.pop(c["o"], None) else {"error": "Order was never placed, already canceled, or filled. asset=0"} for c in a["cancels"]])
+        assert a["type"] == "order" and "builder" not in a
+        est = []
+        for i, o in enumerate(a["orders"]):
+            s, oid, px, n = nome(o["a"]), next(self.ids), float(o["p"]), float(o["s"])
+            algs = len(o["p"].replace(".", "").lstrip("0"))
+            if algs > 5 and "." in o["p"]:
+                est.append({"error": "Order has invalid price."})
+            elif "trigger" in o["t"]:
+                if self.falhar_stop:
+                    self.falhar_stop -= 1
+                    est.append({"error": "Invalid TP/SL price. asset=0"})
+                    continue
+                self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": True, "triggerPx": o["t"]["trigger"]["triggerPx"], "orderType": "Take Profit Market" if o["t"]["trigger"]["tpsl"] == "tp" else "Stop Market",
+                                    "reduceOnly": True, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "filha": a["grouping"] == "normalTpsl"}
+                est.append("waitingForFill" if a["grouping"] == "normalTpsl" else "waitingForTrigger")
+            elif o["t"]["limit"]["tif"] == "Ioc":
+                f = self.executar(s, o["b"], n, self.PX[s], o["r"])
+                est.append({"filled": {"totalSz": str(f), "avgPx": str(self.PX[s]), "oid": oid}} if f else {"error": "Reduce only order would increase position. asset=0"})
+            else:
+                self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": False, "reduceOnly": o["r"], "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "orderType": "Limit"}
+                est.append({"resting": {"oid": oid}})
+        return ok("order", est)
+
+    def app(self):
+        a = web.Application()
+        a.router.add_post("/info", self.info)
+        a.router.add_post("/exchange", self.exchange)
+        return a

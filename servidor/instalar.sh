@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Instala o servidor do FuturesCockpit num Ubuntu ou Debian:   sudo bash servidor/instalar.sh
+# Pode correr-se outra vez para atualizar: as chaves e a senha ficam como estão.
+set -euo pipefail
+[ "$(id -u)" = 0 ] || { echo "Corre com sudo:  sudo bash servidor/instalar.sh"; exit 1; }
+ORIGEM="$(cd "$(dirname "$0")/.." && pwd)"
+DESTINO=/opt/futurescockpit
+DADOS=/var/lib/futurescockpit
+PORTA=8787
+
+echo "1/4  Ficheiros"
+command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+python3 -c 'import ensurepip, venv' 2>/dev/null || { apt-get update -qq && apt-get install -y -qq python3-venv; }
+# Utilizador próprio, sem senha nem acesso: só ele lê as chaves
+id cockpit >/dev/null 2>&1 || useradd --system --home-dir "$DADOS" --shell /usr/sbin/nologin cockpit
+install -d -m 755 "$DESTINO/servidor" "$DESTINO/dados"
+install -m 644 "$ORIGEM"/servidor/{servidor.py,corretoras.py,requirements.txt} "$DESTINO/servidor/"
+install -m 644 "$ORIGEM/dados/mercados.json" "$DESTINO/dados/"
+install -d -m 700 -o cockpit -g cockpit "$DADOS"
+
+echo "2/4  Bibliotecas (demora um minuto)"
+[ -x "$DESTINO/venv/bin/python" ] || python3 -m venv "$DESTINO/venv"
+"$DESTINO/venv/bin/pip" install --quiet --disable-pip-version-check --require-hashes -r "$DESTINO/servidor/requirements.txt"
+
+echo "3/4  Arranque automático"
+cat > /etc/systemd/system/futurescockpit.service <<FIM
+[Unit]
+Description=Servidor do FuturesCockpit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cockpit
+WorkingDirectory=$DESTINO/servidor
+Environment=COCKPIT_DADOS=$DADOS COCKPIT_PORTA=$PORTA PYTHONDONTWRITEBYTECODE=1
+ExecStart=$DESTINO/venv/bin/python servidor.py
+Restart=always
+RestartSec=3
+MemoryMax=400M
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=$DADOS
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
+FIM
+SENHA=""
+if [ ! -f "$DADOS/dados.json" ]; then
+  SENHA="$(cd "$DESTINO/servidor" && runuser -u cockpit -- env PYTHONDONTWRITEBYTECODE=1 "$DESTINO/venv/bin/python" servidor.py --senha --dados "$DADOS")"
+fi
+systemctl daemon-reload
+systemctl enable --quiet futurescockpit
+systemctl restart futurescockpit
+
+echo "4/4  Endereço"
+ENDERECO=""
+if command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1; then
+  # Na primeira vez pode mostrar uma ligação para autorizar o HTTPS na tua conta: abre-a e espera
+  tailscale serve --bg "$PORTA"
+  ENDERECO="https://$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')"
+fi
+echo
+echo "Está a correr."
+[ -n "$ENDERECO" ] && echo "Endereço para escrever na app:  $ENDERECO" || echo "Falta o endereço: instala o Tailscale (passo 1 do LEIA-ME.md) e corre este ficheiro outra vez."
+[ -z "$SENHA" ] || echo "$SENHA"

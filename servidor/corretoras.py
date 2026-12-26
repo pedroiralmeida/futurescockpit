@@ -1,0 +1,594 @@
+"""As corretoras que o servidor sabe usar: Kraken (futuros), Bitstamp (perpétuos) e Hyperliquid.
+
+Todas fazem o mesmo, com os mesmos nomes:
+  conta()                     saldos, posições e ordens
+  abrir(ordem)                a mercado ou limite, com margem isolada
+  proteger(moeda, stop, alvo) põe ou troca o stop e o alvo, que ficam guardados na corretora
+  fechar(moeda, fracao)       fecha uma parte ou tudo
+  cancelar(moeda, id)
+
+Não há aqui nenhuma função para levantar ou transferir dinheiro, e não deve haver.
+"""
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import time
+import uuid
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+MERCADOS = json.loads((Path(__file__).resolve().parent.parent / "dados" / "mercados.json").read_text("utf-8"))["corretoras"]
+
+
+class Erro(Exception):
+    """Erro que se pode mostrar tal e qual a quem usa a app."""
+
+
+def acertar(x, passo, arredondar=ROUND_HALF_UP):
+    """Arredonda x para um múltiplo de passo, sem os erros das contas com vírgula flutuante."""
+    x, passo = Decimal(str(x)), Decimal(str(passo))
+    return (x / passo).to_integral_value(arredondar) * passo
+
+
+def texto(x):
+    """Número em texto simples: 0.00001 e não 1E-05."""
+    t = f"{Decimal(str(x)):f}"
+    return t.rstrip("0").rstrip(".") if "." in t else t
+
+
+def numero(x, falta=0.0):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return falta
+
+
+class Corretora:
+    id = nome = ""
+    teste = False  # há contas de teste?
+
+    def __init__(self, http, cred):
+        self.http, self.cred = http, cred
+        self.mercados = MERCADOS.get(self.id, {})
+        self.moedas = {m["s"]: moeda for moeda, m in self.mercados.items()}
+        self._regras, self._regras_t = {}, 0.0
+
+    def mercado(self, moeda):
+        m = self.mercados.get(moeda)
+        if not m:
+            raise Erro(f"{moeda} não existe na {self.nome}.")
+        return m
+
+    async def regras(self, simbolo):
+        """Passo do preço, passo da quantidade e mínimos, lidos da corretora (guardados uma hora)."""
+        if time.time() - self._regras_t > 3600 or simbolo not in self._regras:
+            self._regras, self._regras_t = await self._ler_regras(), time.time()
+        if simbolo not in self._regras:
+            raise Erro(f"A {self.nome} não tem este mercado aberto neste momento.")
+        return self._regras[simbolo]
+
+    async def posicao(self, moeda):
+        return next((p for p in (await self.conta())["posicoes"] if p["moeda"] == moeda), None)
+
+    async def esperar_posicao(self, moeda, qtd_antes, voltas=8):
+        """Depois de uma ordem a mercado, espera que a corretora mostre a posição já mudada."""
+        p = None
+        for i in range(voltas):
+            p = await self.posicao(moeda)
+            if abs((p["qtd"] if p else 0) - qtd_antes) > 1e-12:
+                return p
+            await asyncio.sleep(0.25 + i * 0.1)
+        return p
+
+    async def quantidade(self, ordem, ref):
+        """Quantas unidades do mercado correspondem ao valor pedido, sempre arredondado para baixo."""
+        r = await self.regras(self.mercado(ordem["moeda"])["s"])
+        q = acertar(ordem["valor"] / ref, r["lote"], ROUND_DOWN)
+        minimo = max(Decimal(str(r.get("min_qtd", 0))), Decimal(str(r["lote"])))
+        if q < minimo or float(q) * ref < r.get("min_valor", 0) * 0.999:
+            pede = max(float(minimo) * ref, r.get("min_valor", 0))
+            raise Erro(f"O mínimo de {ordem['moeda']} na {self.nome} é cerca de {pede:.2f} $.")
+        return q
+
+    async def abrir(self, o):
+        ja = await self.posicao(o["moeda"])
+        if ja and ja["lado"] != o["lado"]:
+            raise Erro(f"Já tens um {ja['lado']} em {o['moeda']} na {self.nome}. Fecha-o antes de abrir um {o['lado']}.")
+        if not ja:
+            await self.alavancagem(o["moeda"], o["alav"])
+        elif o["alav"] != round(ja["alav"]):
+            o = {**o, "alav": ja["alav"]}  # reforço: fica com a alavancagem que a posição já tem
+        if o["tipo"] == "limite":
+            return {"ordem": await self.limite(o), "antes": ja["qtd"] if ja else 0}
+        await self.mercado_agora(o)
+        p = await self.esperar_posicao(o["moeda"], ja["qtd"] if ja else 0)
+        if not p:
+            raise Erro("A corretora aceitou a ordem mas não mostrou a posição. Confirma no site dela antes de repetires.")
+        saida = {"entrada": p["entrada"], "posicao": p}
+        if o.get("stop") or o.get("alvo"):
+            for tentativa in range(2):
+                try:
+                    await self.proteger(o["moeda"], o.get("stop") or p.get("stop"), o.get("alvo") or p.get("alvo"), p)
+                    break
+                except Erro as e:
+                    if tentativa:
+                        saida["aviso"] = f"A posição abriu, mas o stop ou o alvo não ficou na {self.nome}: {e} Põe-o já na posição."
+                    await asyncio.sleep(0.8)
+        return saida
+
+    async def ajustar(self, moeda, stop, alvo):
+        p = await self.posicao(moeda)
+        if not p:
+            raise Erro("Essa posição já não está aberta.")
+        await self.proteger(moeda, p.get("stop") if stop is ... else stop, p.get("alvo") if alvo is ... else alvo, p)
+
+    async def fechar(self, moeda, fracao):
+        p = await self.posicao(moeda)
+        if not p:
+            raise Erro("Essa posição já não está aberta.")
+        r = await self.regras(self.mercado(moeda)["s"])
+        tudo = fracao >= 0.999
+        q = Decimal(str(p["qtd_mercado"])) if tudo else acertar(p["qtd_mercado"] * fracao, r["lote"], ROUND_DOWN)
+        if q <= 0:
+            raise Erro("Essa parte é mais pequena do que o mínimo da corretora. Fecha uma parte maior.")
+        await self.reduzir(moeda, p, q)
+        depois = await self.esperar_posicao(moeda, p["qtd"])
+        if not depois or depois["lado"] != p["lado"]:
+            await self.limpar(moeda)  # sem posição, um stop esquecido podia mais tarde mexer numa posição nova
+        elif p.get("stop") or p.get("alvo"):
+            await self.proteger(moeda, p.get("stop"), p.get("alvo"), depois)
+        return {"resta": depois["qtd"] if depois else 0}
+
+
+# ------------------------------------------------------------------------------------------------ Kraken
+class Kraken(Corretora):
+    id, nome = "kraken", "Kraken"
+    BASE = "https://futures.kraken.com"
+    MOTIVOS = {
+        "insufficientAvailableFunds": "não tens margem livre que chegue.", "marketSuspended": "o mercado está suspenso.",
+        "marketInactive": "o mercado está fechado.", "invalidSize": "a quantidade não é válida.", "invalidPrice": "o preço não é válido.",
+        "outsidePriceCollar": "o preço está demasiado longe do mercado.", "iocWouldNotExecute": "não havia ordens do outro lado a um preço aceitável.",
+        "wouldNotReducePosition": "não há posição para reduzir.", "maxPositionViolation": "passa a posição máxima deste mercado.",
+        "wouldCauseLiquidation": "ia causar uma liquidação.", "tooManySmallOrders": "tens demasiadas ordens pequenas abertas.",
+        "fixedLeverageTooHigh": "a alavancagem é demasiado alta para este mercado.", "marketIsPostOnly": "o mercado só aceita ordens limite neste momento.",
+    }
+    ERROS = {"authenticationError": "A chave ou o segredo não estão certos.", "nonceBelowThreshold": "A Kraken recusou a chave. Cria uma nova só para esta app.",
+             "apiLimitExceeded": "Demasiados pedidos seguidos. Espera um bocadinho.", "accountInactive": "A conta de futuros não está ativa.",
+             "requiredArgumentMissing": "Falta um dado na ordem.", "permissionDenied": "Esta chave não tem permissão para negociar."}
+
+    def assinar(self, rota, dados):
+        """Dados + rota, SHA-256, e depois HMAC-SHA512 com o segredo (que vem em base64)."""
+        resumo = hashlib.sha256((dados + "/api/v3/" + rota).encode()).digest()
+        return base64.b64encode(hmac.new(base64.b64decode(self.cred["segredo"]), resumo, hashlib.sha512).digest()).decode()
+
+    async def _pedir(self, metodo, rota, privado=True, **params):
+        dados = urlencode({k: v for k, v in params.items() if v is not None})
+        url = f"{self.BASE}/derivatives/api/v3/{rota}" + (f"?{dados}" if dados else "")
+        cab = {"Accept": "application/json"}
+        if privado:
+            try:
+                cab.update(APIKey=self.cred["chave"], Authent=self.assinar(rota, dados))
+            except ValueError as e:
+                raise Erro("O segredo não tem o formato de uma chave da Kraken.") from e
+        async with self.http.request(metodo, url, headers=cab) as r:
+            j = await r.json(content_type=None)
+        if not isinstance(j, dict) or j.get("result") != "success":
+            e = (j or {}).get("error") or next(iter((j or {}).get("errors") or [{}]), {}).get("message") or f"erro {r.status}"
+            raise Erro(self.ERROS.get(e, f"A Kraken respondeu: {e}."))
+        return j
+
+    async def _ler_regras(self):
+        j = await self._pedir("GET", "instruments", privado=False)
+        return {i["symbol"]: {"passo": i["tickSize"], "lote": Decimal(1).scaleb(-int(i.get("contractValueTradePrecision", 0)))}
+                for i in j["instruments"] if i.get("tradeable")}
+
+    async def testar(self):
+        await self._pedir("GET", "accounts")
+
+    async def conta(self):
+        contas, pos, ords = await asyncio.gather(self._pedir("GET", "accounts"), self._pedir("GET", "openpositions"), self._pedir("GET", "openorders"))
+        flex = contas["accounts"].get("flex") or {}
+        saidas, ordens = {}, []
+        for o in ords["openOrders"]:
+            moeda = self.moedas.get(o["symbol"].upper())
+            if not moeda:
+                continue
+            e = self.mercados[moeda].get("e", 1)
+            if o.get("reduceOnly") and o.get("stopPrice"):
+                saidas.setdefault(moeda, []).append({"id": o["order_id"], "que": "alvo" if o["orderType"] == "take_profit" else "stop", "preco": o["stopPrice"] / e})
+            elif not o.get("reduceOnly") and o.get("limitPrice"):
+                falta = numero(o.get("unfilledSize"))
+                ordens.append({"id": o["order_id"], "corretora": self.id, "moeda": moeda, "lado": "long" if o["side"] == "buy" else "short",
+                               "preco": o["limitPrice"] / e, "valor": falta * o["limitPrice"], "alav": None})
+        posicoes = []
+        for p in pos["openPositions"]:
+            moeda, q = self.moedas.get(p["symbol"].upper()), numero(p["size"])
+            if not moeda or not q:
+                continue
+            e, alav = self.mercados[moeda].get("e", 1), numero(p.get("maxFixedLeverage") or p.get("crossMaxLeverage"), 0) or float(self.mercados[moeda]["lev"])
+            posicoes.append(self._pos(moeda, p["side"], q, p["price"], e, alav, q * p["price"] / alav, saidas.get(moeda, [])))
+        return {"saldo": {"total": numero(flex.get("portfolioValue")), "livre": max(0.0, numero(flex.get("availableMargin")))}, "posicoes": posicoes, "ordens": ordens}
+
+    def _pos(self, moeda, lado, q, px, e, alav, margem, saidas, **extra):
+        def ultimo(que):
+            return next((s["preco"] for s in reversed(saidas) if s["que"] == que), None)
+        return {"id": f"{self.id}:{moeda}", "corretora": self.id, "moeda": moeda, "lado": lado, "qtd": q * e, "qtd_mercado": q, "entrada": px / e,
+                "alav": alav, "margem": margem, "stop": ultimo("stop"), "alvo": ultimo("alvo"), "saidas": saidas, **extra}
+
+    async def alavancagem(self, moeda, alav):
+        await self._pedir("PUT", "leveragepreferences", symbol=self.mercado(moeda)["s"], maxLeverage=int(alav))
+
+    async def _ordem(self, **p):
+        j = (await self._pedir("POST", "sendorder", **p))["sendStatus"]
+        if j["status"] not in ("placed", "filled", "partiallyFilled"):
+            raise Erro(f"A Kraken recusou a ordem: {self.MOTIVOS.get(j['status'], j['status'] + '.')}")
+        return j
+
+    async def _preco(self, simbolo, lado):
+        t = (await self._pedir("GET", f"tickers/{simbolo}", privado=False))["ticker"]
+        return numero(t.get("ask" if lado == "long" else "bid")) or numero(t["markPrice"])
+
+    async def mercado_agora(self, o):
+        s = self.mercado(o["moeda"])["s"]
+        q = await self.quantidade(o, await self._preco(s, o["lado"]))
+        # 'mkt' executa-se já e nunca aceita um preço mais de 1% pior
+        await self._ordem(orderType="mkt", symbol=s, side="buy" if o["lado"] == "long" else "sell", size=texto(q), cliOrdId=o["pedido"])
+
+    async def limite(self, o):
+        m = self.mercado(o["moeda"])
+        r, e = await self.regras(m["s"]), m.get("e", 1)
+        px = acertar(o["preco"] * e, r["passo"])
+        q = await self.quantidade(o, float(px))
+        j = await self._ordem(orderType="lmt", symbol=m["s"], side="buy" if o["lado"] == "long" else "sell", size=texto(q), limitPrice=texto(px), cliOrdId=o["pedido"])
+        return j["order_id"]
+
+    async def reduzir(self, moeda, p, q):
+        await self._ordem(orderType="mkt", symbol=self.mercado(moeda)["s"], side="sell" if p["lado"] == "long" else "buy", size=texto(q), reduceOnly="true", cliOrdId=str(uuid.uuid4()))
+
+    async def proteger(self, moeda, stop, alvo, p):
+        m = self.mercado(moeda)
+        r, e = await self.regras(m["s"]), m.get("e", 1)
+        # Primeiro põe as novas e só depois tira as antigas, para a posição nunca ficar sem stop
+        for que, px in (("stp", stop), ("take_profit", alvo)):
+            if px:
+                await self._ordem(orderType=que, symbol=m["s"], side="sell" if p["lado"] == "long" else "buy", size=texto(p["qtd_mercado"]),
+                                  stopPrice=texto(acertar(px * e, r["passo"])), triggerSignal="mark", reduceOnly="true", cliOrdId=str(uuid.uuid4()))
+        for s in p["saidas"]:
+            await self.cancelar(moeda, s["id"])
+
+    async def limpar(self, moeda):
+        s = self.mercado(moeda)["s"]
+        for o in (await self._pedir("GET", "openorders"))["openOrders"]:
+            if o["symbol"].upper() == s and o.get("reduceOnly") and o.get("stopPrice"):
+                await self.cancelar(moeda, o["order_id"])
+
+    async def cancelar(self, moeda, oid):
+        j = await self._pedir("POST", "cancelorder", order_id=oid)
+        if j["cancelStatus"]["status"] not in ("cancelled", "notFound", "filled"):
+            raise Erro(f"A Kraken não cancelou a ordem: {j['cancelStatus']['status']}.")
+
+
+# ------------------------------------------------------------------------------------------------ Bitstamp
+class Bitstamp(Corretora):
+    id, nome, teste = "bitstamp", "Bitstamp", True
+    BASE, BASE_TESTE = "https://www.bitstamp.net", "https://sandbox.bitstamp.net"
+    ATRASO = 12  # a lista de ordens da Bitstamp vem com até 10 segundos de atraso
+
+    def __init__(self, http, cred):
+        super().__init__(http, cred)
+        self.novas, self.mortas = {}, {}  # o que se pôs e tirou há pouco, para corrigir essa lista
+
+    @property
+    def base(self):
+        return self.BASE_TESTE if self.cred.get("ambiente") == "teste" else self.BASE
+
+    def assinar(self, metodo, url, tipo, corpo, nonce, t):
+        u = urlsplit(url)
+        msg = f"BITSTAMP {self.cred['chave']}{metodo}{u.netloc}{u.path}{'?' + u.query if u.query else ''}{tipo}{nonce}{t}v2{corpo}"
+        return hmac.new(self.cred["segredo"].encode(), msg.encode(), hashlib.sha256).hexdigest()
+
+    async def _pedir(self, metodo, rota, privado=True, corpo=None, em_json=False):
+        url = f"{self.base}/api/v2/{rota}"
+        dados = "" if not corpo else json.dumps(corpo) if em_json else urlencode(corpo)
+        tipo = "" if not dados else "application/json" if em_json else "application/x-www-form-urlencoded"
+        cab = {}
+        if privado:
+            nonce, t = str(uuid.uuid4()), str(int(time.time() * 1000))
+            cab = {"X-Auth": f"BITSTAMP {self.cred['chave']}", "X-Auth-Signature": self.assinar(metodo, url, tipo, dados, nonce, t),
+                   "X-Auth-Nonce": nonce, "X-Auth-Timestamp": t, "X-Auth-Version": "v2"}
+        if tipo:
+            cab["Content-Type"] = tipo
+        # sem corpo não pode ir o cabeçalho Content-Type, senão a assinatura não bate certo
+        async with self.http.request(metodo, url, headers=cab, data=dados or None, skip_auto_headers=() if tipo else ("Content-Type",)) as r:
+            j = await r.json(content_type=None)
+        if r.status >= 400 or (isinstance(j, dict) and j.get("status") == "error"):
+            raise Erro(self._motivo(j, r.status))
+        return j
+
+    @staticmethod
+    def _motivo(j, estado):
+        j = j if isinstance(j, dict) else {}
+        if str(j.get("code", "")).startswith("API00"):
+            return "A Bitstamp não aceitou a chave. Confirma a chave, o segredo e se a chave está ativa."
+        m = j.get("reason") or j.get("message") or j.get("detail") or f"erro {estado}"
+        while isinstance(m, (dict, list)):
+            m = next(iter(m.values() if isinstance(m, dict) else m), "")
+        return f"A Bitstamp respondeu: {m}"
+
+    async def _ler_regras(self):
+        out = {}
+        for m in await self._pedir("GET", "markets/", privado=False):
+            if m.get("market_type") != "PERPETUAL" or m.get("trading") != "Enabled":
+                continue
+            passo = Decimal(str(m["tick_size"])) if m.get("tick_size") else Decimal(1).scaleb(-int(m["counter_decimals"]))
+            out[m["market_symbol"]] = {"passo": passo, "lote": Decimal(1).scaleb(-int(m["base_decimals"])), "min_qtd": m.get("minimum_order_amount") or 0,
+                                       "min_valor": numero(m.get("minimum_order_value")), "nome": m["name"]}
+        return out
+
+    async def testar(self):
+        await self._pedir("GET", "margin_info/")
+
+    def _simbolo(self, nome):
+        return nome.replace("/", "").lower()  # BTC/USD-PERP -> btcusd-perp
+
+    async def conta(self):
+        info, pos, ords = await asyncio.gather(self._pedir("GET", "margin_info/"), self._pedir("GET", "open_positions/"), self._pedir("POST", "open_orders/"))
+        saidas, ordens, limite = {}, [], time.time() - self.ATRASO
+        self.novas = {k: v for k, v in self.novas.items() if v["t"] > limite}
+        self.mortas = {k: v for k, v in self.mortas.items() if v > limite}
+        for o in ords:
+            moeda = self.moedas.get(self._simbolo(o.get("market", "")))
+            if not moeda or str(o["id"]) in self.mortas:
+                continue
+            if o.get("reduce_only") and o.get("stop_price"):
+                que = "alvo" if "TAKE_PROFIT" in o.get("subtype", "") else "stop"
+                saidas.setdefault(moeda, []).append({"id": str(o["id"]), "que": que, "preco": numero(o["stop_price"])})
+            elif not o.get("reduce_only"):
+                ordens.append({"id": str(o["id"]), "corretora": self.id, "moeda": moeda, "lado": "long" if str(o["type"]) == "0" else "short",
+                               "preco": numero(o["price"]), "valor": numero(o["amount"]) * numero(o["price"]), "alav": numero(o.get("leverage")) or None})
+        vistas = {str(o["id"]) for o in ords}
+        for oid, n in self.novas.items():
+            if oid not in vistas and oid not in self.mortas:
+                saidas.setdefault(n["moeda"], []).append({"id": oid, "que": n["que"], "preco": n["preco"]})
+        posicoes = []
+        for p in pos:
+            moeda, q = self.moedas.get(self._simbolo(p["market"])), abs(numero(p["size"]))
+            if not moeda or not q:
+                continue
+            liq = numero(p.get("estimated_liquidation_price"))
+            posicoes.append(Kraken._pos(self, moeda, p["side"].lower(), q, numero(p["entry_price"]), 1, numero(p["leverage"]) or 1.0,
+                                        numero(p.get("collateral_reserved") or p.get("initial_margin")), saidas.get(moeda, []),
+                                        liq=liq or None, marca=numero(p.get("mark_price")) or None))
+        return {"saldo": {"total": numero(info.get("account_margin")), "livre": max(0.0, numero(info.get("account_margin_available")))}, "posicoes": posicoes, "ordens": ordens}
+
+    async def alavancagem(self, moeda, alav):
+        r = await self.regras(self.mercado(moeda)["s"])
+        await self._pedir("POST", "leverage_settings/", corpo={"margin_mode": "ISOLATED", "market": r["nome"], "leverage": str(alav)}, em_json=True)
+
+    async def _ordem(self, lado, simbolo, tipo, **p):
+        lado = "buy" if lado == "long" else "sell"
+        j = await self._pedir("POST", f"{lado}/{'market/' if tipo == 'mercado' else ''}{simbolo}/", corpo={"margin_mode": "ISOLATED", **{k: v for k, v in p.items() if v is not None}})
+        return str(j["id"])
+
+    async def _preco(self, simbolo, lado):
+        t = await self._pedir("GET", f"ticker/{simbolo}/", privado=False)
+        return numero(t.get("ask" if lado == "long" else "bid")) or numero(t["last"])
+
+    async def mercado_agora(self, o):
+        s = self.mercado(o["moeda"])["s"]
+        q = await self.quantidade(o, await self._preco(s, o["lado"]))
+        await self._ordem(o["lado"], s, "mercado", amount=texto(q), leverage=texto(o["alav"]), client_order_id=o["pedido"])
+
+    async def limite(self, o):
+        s = self.mercado(o["moeda"])["s"]
+        px = acertar(o["preco"], (await self.regras(s))["passo"])
+        return await self._ordem(o["lado"], s, "limite", amount=texto(await self.quantidade(o, float(px))), price=texto(px), leverage=texto(o["alav"]), client_order_id=o["pedido"])
+
+    async def reduzir(self, moeda, p, q):
+        await self._ordem("short" if p["lado"] == "long" else "long", self.mercado(moeda)["s"], "mercado", amount=texto(q), leverage=texto(p["alav"]), reduce_only="true", client_order_id=str(uuid.uuid4()))
+
+    async def proteger(self, moeda, stop, alvo, p):
+        s = self.mercado(moeda)["s"]
+        r = await self.regras(s)
+        for que, px in (("STOP_LOSS", stop), ("TAKE_PROFIT", alvo)):
+            if px:
+                px = acertar(px, r["passo"])
+                oid = await self._ordem("short" if p["lado"] == "long" else "long", s, "mercado", subtype=que, amount=texto(p["qtd_mercado"]), leverage=texto(p["alav"]),
+                                        stop_price=texto(px), trigger="MARK_PRICE", reduce_only="true", client_order_id=str(uuid.uuid4()))
+                self.novas[oid] = {"moeda": moeda, "que": "stop" if que == "STOP_LOSS" else "alvo", "preco": float(px), "t": time.time()}
+        for x in p["saidas"]:
+            await self.cancelar(moeda, x["id"])
+
+    async def limpar(self, moeda):
+        ids = {str(o["id"]) for o in await self._pedir("POST", f"open_orders/{self.mercado(moeda)['s']}/") if o.get("reduce_only") and o.get("stop_price")}
+        for oid in (ids | {k for k, v in self.novas.items() if v["moeda"] == moeda}) - set(self.mortas):
+            await self.cancelar(moeda, oid)
+
+    async def cancelar(self, moeda, oid):
+        try:
+            await self._pedir("POST", "cancel_order/", corpo={"id": oid})
+        except Erro as e:
+            if "not found" not in str(e).lower():  # já executada ou já cancelada
+                raise
+        self.mortas[str(oid)] = time.time()
+
+
+# ------------------------------------------------------------------------------------------------ Hyperliquid
+class Hyperliquid(Corretora):
+    """Usa a biblioteca oficial da Hyperliquid para assinar. A chave é a de uma API wallet: negoceia, mas não levanta dinheiro."""
+    id, nome, teste = "hyperliquid", "Hyperliquid", True
+    BASE, BASE_TESTE = "https://api.hyperliquid.xyz", "https://api.hyperliquid-testnet.xyz"
+    DESVIO = 0.01  # numa ordem a mercado, aceita no máximo um preço 1% pior
+
+    def __init__(self, http, cred):
+        super().__init__(http, cred)
+        self._ex = None
+
+    @property
+    def base(self):
+        return self.BASE_TESTE if self.cred.get("ambiente") == "teste" else self.BASE
+
+    async def ex(self):
+        if not self._ex:
+            def criar():
+                from eth_account import Account
+                from hyperliquid.exchange import Exchange
+                try:
+                    carteira = Account.from_key(self.cred["segredo"])
+                except Exception as e:
+                    raise Erro("A chave da API wallet não tem o formato certo.") from e
+                if carteira.address.lower() == self.cred["endereco"].lower():
+                    raise Erro("Essa é a chave da tua carteira, que pode levantar dinheiro. Cria uma API wallet e usa a chave dela.")
+                return Exchange(carteira, self.base, account_address=self.cred["endereco"], spot_meta={"universe": [], "tokens": []}, timeout=15)
+            self._ex = await asyncio.to_thread(criar)
+        return self._ex
+
+    async def info(self, **corpo):
+        async with self.http.post(f"{self.base}/info", json=corpo) as r:
+            if r.status == 429:
+                raise Erro("A Hyperliquid pediu para esperar um bocadinho: demasiados pedidos.")
+            if r.status >= 400:
+                raise Erro(f"A Hyperliquid respondeu com o erro {r.status}.")
+            return await r.json(content_type=None)
+
+    @staticmethod
+    def ver(j):
+        """A resposta diz 'ok' mesmo quando uma das ordens falhou: é preciso ver uma a uma."""
+        if j.get("status") != "ok":
+            m = str(j.get("response"))
+            if "does not exist" in m:
+                m = "não conhece esta API wallet. Confirma que a aprovaste e que o endereço é o da tua carteira."
+            raise Erro(f"A Hyperliquid respondeu: {m}")
+        dados = (j.get("response") or {}).get("data") or {}
+        estados = dados.get("statuses") or []
+        for s in estados:
+            if isinstance(s, dict) and s.get("error"):
+                raise Erro(f"A Hyperliquid recusou a ordem: {s['error']}")
+        return estados
+
+    async def _ler_regras(self):
+        m = await self.info(type="meta")
+        return {u["name"]: {"lote": Decimal(1).scaleb(-u["szDecimals"]), "casas": 6 - u["szDecimals"], "min_valor": 10} for u in m["universe"] if not u.get("isDelisted")}
+
+    @staticmethod
+    def preco_valido(px, casas):
+        """Cinco algarismos, no máximo, e um limite de casas decimais. Os inteiros são sempre aceites."""
+        return float(round(px)) if px >= 100000 else round(float(f"{px:.5g}"), casas)
+
+    async def testar(self):
+        if not str(self.cred.get("endereco", "")).startswith("0x") or len(self.cred["endereco"]) != 42:
+            raise Erro("O endereço da carteira começa por 0x e tem 42 caracteres.")
+        ex = await self.ex()
+        agentes = await self.info(type="extraAgents", user=self.cred["endereco"])
+        conhecidos = [a.get("address", "").lower() for a in agentes or []]
+        papel = await self.info(type="userRole", user=ex.wallet.address)
+        dono = ((papel or {}).get("data") or {}).get("user", "")
+        if ex.wallet.address.lower() not in conhecidos and dono.lower() != self.cred["endereco"].lower():
+            raise Erro("Esta API wallet não está aprovada por essa carteira. Aprova-a na Hyperliquid e tenta outra vez.")
+
+    async def conta(self):
+        u = self.cred["endereco"]
+        est, vista, modo, abertas = await asyncio.gather(self.info(type="clearinghouseState", user=u), self.info(type="spotClearinghouseState", user=u),
+                                                         self.info(type="userAbstraction", user=u), self.info(type="frontendOpenOrders", user=u))
+        total, livre = numero(est["marginSummary"]["accountValue"]), numero(est.get("withdrawable"))
+        if modo in ("unifiedAccount", "portfolioMargin"):
+            # Conta unificada: o dinheiro está do lado da conta à vista
+            usdc = next((b for b in vista.get("balances", []) if b.get("coin") == "USDC"), {})
+            total = numero(usdc.get("total")) + sum(numero(p["position"]["unrealizedPnl"]) for p in est["assetPositions"])
+            livre = numero(usdc.get("total")) - numero(usdc.get("hold"))
+        saidas, ordens = {}, []
+        for o in abertas:
+            moeda = self.moedas.get(o["coin"])
+            if not moeda:
+                continue
+            e = self.mercados[moeda].get("e", 1)
+            if o.get("isTrigger"):
+                saidas.setdefault(moeda, []).append({"id": str(o["oid"]), "que": "alvo" if "Take Profit" in o.get("orderType", "") else "stop", "preco": numero(o["triggerPx"]) / e})
+            elif not o.get("reduceOnly"):
+                ordens.append({"id": str(o["oid"]), "corretora": self.id, "moeda": moeda, "lado": "long" if o["side"] == "B" else "short",
+                               "preco": numero(o["limitPx"]) / e, "valor": numero(o["sz"]) * numero(o["limitPx"]), "alav": None})
+        posicoes = []
+        for x in est["assetPositions"]:
+            p = x["position"]
+            moeda, q = self.moedas.get(p["coin"]), numero(p["szi"])
+            if not moeda or not q:
+                continue
+            e = self.mercados[moeda].get("e", 1)
+            posicoes.append(Kraken._pos(self, moeda, "long" if q > 0 else "short", abs(q), numero(p["entryPx"]), e, float(p["leverage"]["value"]), numero(p["marginUsed"]),
+                                        saidas.get(moeda, []), liq=numero(p.get("liquidationPx")) / e or None, marca=numero(p["positionValue"]) / abs(q) / e))
+        return {"saldo": {"total": total, "livre": max(0.0, livre)}, "posicoes": posicoes, "ordens": ordens}
+
+    async def _fazer(self, nome, *a, **k):
+        ex = await self.ex()
+        try:
+            return self.ver(await asyncio.to_thread(getattr(ex, nome), *a, **k))
+        except Erro:
+            raise
+        except Exception as e:
+            raise Erro(f"A ligação à Hyperliquid falhou: {type(e).__name__}. Vê no site dela se a ordem entrou antes de repetires.") from e
+
+    async def alavancagem(self, moeda, alav):
+        await self._fazer("update_leverage", int(alav), self.mercado(moeda)["s"], False)
+
+    async def _preco(self, simbolo):
+        return numero((await self.info(type="allMids"))[simbolo])
+
+    async def mercado_agora(self, o):
+        s = self.mercado(o["moeda"])["s"]
+        r, px, compra = await self.regras(s), await self._preco(s), o["lado"] == "long"
+        q = await self.quantidade(o, px)
+        pior = self.preco_valido(px * (1 + self.DESVIO if compra else 1 - self.DESVIO), r["casas"])
+        await self._fazer("order", s, compra, float(q), pior, {"limit": {"tif": "Ioc"}})
+
+    def _saida(self, s, lado, q, que, px, casas):
+        px = self.preco_valido(px, casas)
+        compra = lado == "short"
+        return {"coin": s, "is_buy": compra, "sz": q, "reduce_only": True, "order_type": {"trigger": {"triggerPx": px, "isMarket": True, "tpsl": que}},
+                "limit_px": self.preco_valido(px * (1.1 if compra else 0.9), casas)}
+
+    async def limite(self, o):
+        m = self.mercado(o["moeda"])
+        s, e = m["s"], m.get("e", 1)
+        r = await self.regras(s)
+        px = self.preco_valido(o["preco"] * e, r["casas"])
+        q = float(await self.quantidade(o, px))
+        ordens = [{"coin": s, "is_buy": o["lado"] == "long", "sz": q, "limit_px": px, "reduce_only": False, "order_type": {"limit": {"tif": "Gtc"}}}]
+        # Aqui o stop e o alvo vão agarrados à ordem: a própria Hyperliquid ativa-os quando ela executar
+        ordens += [self._saida(s, o["lado"], q, que, o[k] * e, r["casas"]) for que, k in (("tp", "alvo"), ("sl", "stop")) if o.get(k)]
+        est = await self._fazer("bulk_orders", ordens, None, "normalTpsl" if len(ordens) > 1 else "na")
+        x = est[0] if est and isinstance(est[0], dict) else {}
+        return str((x.get("resting") or x.get("filled") or {}).get("oid", ""))
+
+    async def reduzir(self, moeda, p, q):
+        s = self.mercado(moeda)["s"]
+        r, px, compra = await self.regras(s), await self._preco(s), p["lado"] == "short"
+        await self._fazer("order", s, compra, float(q), self.preco_valido(px * (1 + self.DESVIO if compra else 1 - self.DESVIO), r["casas"]), {"limit": {"tif": "Ioc"}}, True)
+
+    async def proteger(self, moeda, stop, alvo, p):
+        m = self.mercado(moeda)
+        s, e = m["s"], m.get("e", 1)
+        r = await self.regras(s)
+        novas = [self._saida(s, p["lado"], p["qtd_mercado"], que, px * e, r["casas"]) for que, px in (("tp", alvo), ("sl", stop)) if px]
+        if novas:
+            await self._fazer("bulk_orders", novas, None, "positionTpsl")  # agarradas à posição: acompanham o tamanho dela
+        for x in p["saidas"]:
+            await self.cancelar(moeda, x["id"])
+
+    async def limpar(self, moeda):
+        s = self.mercado(moeda)["s"]
+        for o in await self.info(type="frontendOpenOrders", user=self.cred["endereco"]):
+            if o["coin"] == s and o.get("isTrigger"):
+                await self.cancelar(moeda, o["oid"])
+
+    async def cancelar(self, moeda, oid):
+        try:
+            await self._fazer("cancel", self.mercado(moeda)["s"], int(oid))
+        except Erro as e:
+            if "never placed, already canceled, or filled" not in str(e):
+                raise
+
+
+CORRETORAS = {c.id: c for c in (Kraken, Bitstamp, Hyperliquid)}

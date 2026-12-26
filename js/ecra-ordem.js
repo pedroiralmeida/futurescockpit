@@ -126,15 +126,28 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     grafico.rascunho?.([{ preco: f.tipo === 'limite' ? f.preco : 0, cor: 'ciano', texto: 'Ordem', tracejada: true }, { preco: f.stop, cor: 'ciano', texto: 'Stop', tracejada: true }, { preco: f.alvo, cor: 'ciano', texto: 'Alvo', tracejada: true }]);
   }
 
-  function desenharCorretoras(ids, v, manual) {
-    const linhas = [el(`button.corretora${manual ? '' : '.escolhida'}`, { role: 'radio', 'aria-checked': String(!manual), onclick: () => { f.corretora = 'auto'; atualizar(); } }, el('i'), el('span.c-nome', {}, 'Automática, a mais barata'), el('span'))];
-    for (const x of escolha.lista) {
-      const auto = !manual && x.id === escolha.id, mao = manual === x.id;
-      linhas.push(el(`button.corretora${auto ? '.escolhida' : ''}${mao ? '.a-mao' : ''}${x.nao ? '.nao' : ''}`, { role: 'radio', 'aria-checked': String(mao), onclick: () => { f.corretora = x.id; atualizar(); } },
-        el('i'), el('span.c-nome', {}, nomeCorretora(x.id), x.nao ? el('small', {}, x.nao) : null), el('span.c-custo', {}, x.custo ? dolar(x.custo.total) : livros[x.id] === undefined ? '…' : '')));
+  // As linhas são sempre as mesmas e só muda o que está escrito nelas: se fossem refeitas a cada preço, um toque dado
+  // nesse instante perdia-se.
+  const linhas = new Map();
+  function linhaDe(id) {
+    if (!linhas.has(id)) {
+      const nome = el('span.c-nome', {}, id === 'auto' ? 'Automática, a mais barata' : nomeCorretora(id)), nota = el('small'), custo = el('span.c-custo');
+      linhas.set(id, { e: el('button.corretora', { role: 'radio', onclick: () => { f.corretora = id; atualizar(); } }, el('i'), el('span', {}, nome, nota), custo), nota, custo });
     }
-    if (!ids.length) linhas.length = 0;
-    lCorretoras.replaceChildren(...linhas); lCorretoras.hidden = !ids.length;
+    return linhas.get(id);
+  }
+  function desenharCorretoras(ids, v, manual) {
+    const ordem = ids.length ? ['auto', ...escolha.lista.map((x) => x.id)] : [];
+    for (const id of ordem) {
+      const l = linhaDe(id), x = escolha.lista.find((y) => y.id === id), mao = manual === id, auto = !manual && (id === 'auto' || id === escolha.id);
+      l.e.className = `corretora${auto ? ' escolhida' : ''}${mao ? ' a-mao' : ''}${x?.nao ? ' nao' : ''}`;
+      l.e.setAttribute('aria-checked', String(mao || (id === 'auto' && !manual)));
+      l.nota.textContent = x?.nao || ''; l.nota.hidden = !x?.nao;
+      l.custo.textContent = x?.custo ? dolar(x.custo.total) : x && livros[id] === undefined ? '…' : '';
+    }
+    const es = ordem.map((id) => linhas.get(id).e);
+    if (es.length !== lCorretoras.children.length || es.some((e, k) => lCorretoras.children[k] !== e)) lCorretoras.replaceChildren(...es);
+    lCorretoras.hidden = !ids.length;
     razao.textContent = v > 0 ? escolha.razao : ids.length ? 'Escreve um tamanho para comparar os custos.' : '';
   }
 

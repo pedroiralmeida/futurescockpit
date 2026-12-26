@@ -15,7 +15,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   const ABAS = ['abertas', 'ordens', 'historico'];
   for (const a of ABAS) seg.append(el('button', { role: 'radio', dataset: { a }, onclick: () => { aba = a; desenhar(); } }));
   raiz.append(el('div.p-topo', {}, seg, total), corpo);
-  let cartoes = new Map();
+  let cartoes = new Map(), desenhado = '';
 
   // ---------- Uma posição ----------
   function cartao(p) {
@@ -75,14 +75,19 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   }
 
   // ---------- Listas ----------
+  const chave = (p) => `${p.id}|${p.lado}|${num(p.alav, 1)}`; // o que está escrito no topo do cartão
   function desenhar() {
     const ps = contas.posicoes(), os = contas.ordens(), hs = contas.historico();
     const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}`, historico: 'Histórico' };
     for (const b of seg.children) { b.textContent = nomes[b.dataset.a]; b.setAttribute('aria-checked', b.dataset.a === aba); }
-    cartoes = new Map();
+    // Só se refaz o que mudou: as contas reais leem-se de cinco em cinco segundos e um toque a meio disso perdia-se
+    const marca = `${aba}|${contas.real()}|${servidor.erro}|${aba === 'abertas' ? ps.map(chave) : JSON.stringify(aba === 'ordens' ? os : hs.slice(0, 200))}`;
+    if (marca === desenhado) return numeros();
+    desenhado = marca;
     if (aba === 'abertas') {
-      const vivos = ps.map((p) => { const c = cartao(p); cartoes.set(p.id, c); return c.el; });
-      corpo.replaceChildren(ps.length ? el('div.p-lista', {}, ...vivos) : el('p.vazio', {}, contas.real() && servidor.erro ? servidor.erro : 'Não tens posições abertas. Escolhe uma moeda e abre um long ou um short: aparece aqui com o stop, o alvo e a liquidação à escala.'));
+      const antes = cartoes;
+      cartoes = new Map(ps.map((p) => [chave(p), antes.get(chave(p)) || cartao(p)]));
+      corpo.replaceChildren(ps.length ? el('div.p-lista', {}, ...[...cartoes.values()].map((c) => c.el)) : el('p.vazio', {}, contas.real() && servidor.erro ? servidor.erro : 'Não tens posições abertas. Escolhe uma moeda e abre um long ou um short: aparece aqui com o stop, o alvo e a liquidação à escala.'));
     } else if (aba === 'ordens') {
       corpo.replaceChildren(os.length ? el('div.fechadas', {}, ...os.map((o) => el('div.fechada', {}, el('span', {}, el('b', {}, o.moeda), ' ', el(`span.${o.lado}`, {}, o.lado === 'long' ? 'Long' : 'Short'), ` a ${preco(o.preco)}`), el('button.mini', { onclick: async () => { try { await contas.cancelar(o); aviso(`Ordem de ${o.moeda} cancelada.`); } catch (e) { aviso(e.message, 'erro'); } } }, 'Cancelar'),
         el('span.s', {}, `${dolar(o.valor)} a ${num(o.alav, 0)}x na ${nomeCorretora(o.corretora)}`), el('span.s', {}, o.criada ? diaHora(o.criada) : ''))))
@@ -100,7 +105,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   }
   function numeros() {
     const ps = contas.posicoes();
-    for (const p of ps) cartoes.get(p.id)?.atualizar(p);
+    for (const p of ps) cartoes.get(chave(p))?.atualizar(p);
     if (aba === 'historico' && !contas.real()) {
       const r = resumo();
       total.textContent = r.n ? `${r.n} ${r.n === 1 ? 'fechada' : 'fechadas'}, ${pct(r.ganhos / r.n, 0)} com ganho, ${dolarSinal(r.total)} depois de ${dolar(r.comissoes)} em comissões` : '';

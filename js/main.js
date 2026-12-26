@@ -21,9 +21,10 @@ const caixa = criarCaixa();
 
 // ---------- Navegação ----------
 function ir(ecra, { historia = true } = {}) {
-  if (largo.matches) { corpo.classList.toggle('conta-aberta', ecra === 'conta'); return; }
+  if (largo.matches) { corpo.classList.toggle('conta-aberta', ecra === 'conta'); if (ecra === 'conta') ecras.conta.desenhar(); return; }
   const antes = corpo.dataset.ecra;
   corpo.dataset.ecra = ecra;
+  if (ecra === 'conta') ecras.conta.desenhar();
   for (const b of $$('#barra button')) { if (b.dataset.ir === ecra) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   // O botão de voltar do telemóvel volta ao gráfico em vez de sair da app
   if (historia && antes !== ecra) { if (antes === 'grafico') history.pushState({ dentro: true }, ''); else if (ecra === 'grafico' && history.state?.dentro) recuar(); }
@@ -73,7 +74,7 @@ function topo() {
 function modo() {
   const real = contas.real(), ps = contas.posicoes();
   const total = contas.ativas().reduce((s, id) => s + contas.saldo(id), 0) + ps.reduce((s, p) => s + (contas.ganho(p)?.bruto ?? 0), 0);
-  $('#t-modo').replaceChildren(el('b', {}, dolar(total)), el(`span.${real ? 'short' : 'ambar'}`, {}, real ? 'Conta real' : 'Conta simulada'));
+  $('#t-modo').replaceChildren(el('b', {}, dolar(total)), el(`span.${real && !srv.servidor.erro ? 'short' : 'ambar'}`, {}, !real ? 'Conta simulada' : srv.servidor.erro ? 'Servidor sem resposta' : 'Conta real'));
   corpo.classList.toggle('real', real);
   const n = $('#n-pos'); n.hidden = !ps.length; n.textContent = ps.length;
 }
@@ -193,8 +194,8 @@ function vigiar() {
   for (const k of [...contas.marcas.keys()]) if (!pares.includes(k)) contas.marcas.delete(k);
   pararMarcas = seguirMarcas(pares.map((x) => x.split('|')), (corretora, moeda, px) => {
     contas.marcas.set(`${corretora}|${moeda}`, px);
-    if (!contas.real() && !aRecuperar) contar(sim.avaliar(corretora, moeda, px));
-    local.visto = Date.now(); gravarLocal();
+    // Enquanto não se vir o que aconteceu com a app fechada, os preços de agora não podem fechar posições
+    if (!contas.real() && recuperado && !aRecuperar) { contar(sim.avaliar(corretora, moeda, px)); local.visto = Date.now(); gravarLocal(); }
     numeros();
   });
 }
@@ -205,12 +206,12 @@ mudou.ouvir((origem) => { tudo(); ordemLenta(); if (origem === 'sync') { grafico
 srv.servidor.mudou.ouvir(tudo);
 
 // O que aconteceu às posições simuladas enquanto a app esteve fechada
-let aRecuperar = false;
+let aRecuperar = false, recuperado = false;
 async function recuperar() {
   if (contas.real() || aRecuperar) return;
   const desde = local.visto, falta = (Date.now() - desde) / 1000;
   const ms = [...new Set([...sim.posicoes(), ...sim.ordens()].map((x) => x.moeda))];
-  if (!desde || falta < 90 || !ms.length) return;
+  if (!desde || falta < 90 || !ms.length) { recuperado = true; return; }
   aRecuperar = true;
   const tf = ['1m', '5m', '15m', '1h', '4h', '1d'].find((x) => falta / tempo(x).s < 950) || '1d';
   try {
@@ -219,8 +220,8 @@ async function recuperar() {
       if (!fonteDe(m)) continue;
       contar(sim.recuperar(m, await velas(m, tf, { desde: Math.floor(desde / 1000), limite: 1000 })), ' Foi enquanto a app esteve fechada.');
     }
-    local.visto = Date.now(); gravarLocal();
-  } catch (e) { console.warn('recuperar', e); } finally { aRecuperar = false; tudo(); }
+    local.visto = Date.now(); gravarLocal(); recuperado = true;
+  } catch (e) { console.warn('recuperar', e); setTimeout(recuperar, 8000); } finally { aRecuperar = false; tudo(); }
 }
 
 // ---------- Arranque ----------

@@ -145,6 +145,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel }) {
 
   let pendente = false;
   function desenhar() {
+    if (!raiz.offsetParent && getComputedStyle(raiz).display === 'none') return; // escondida: desenha-se quando se abrir
     // Não se redesenha por baixo dos dedos de quem está a escrever
     const a = document.activeElement;
     if (a && corpo.contains(a) && a.matches('input[type=text]')) { pendente = true; return; }

@@ -179,7 +179,7 @@ main > * { min-width: 0; min-height: 0; }
 .corretora i { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px #6d808b; }
 .corretora.escolhida i { background: var(--magenta); box-shadow: none; } .corretora.escolhida .c-nome { color: var(--magenta); font-weight: 700; }
 .corretora.a-mao i { background: var(--ciano); } .corretora.a-mao .c-nome { color: var(--ciano); }
-.corretora small { display: block; font-size: 12px; color: var(--texto-2); line-height: 1.3; }
+.corretora > span { min-width: 0; } .corretora small { display: block; font-size: 12px; color: var(--texto-2); line-height: 1.3; }
 .corretora.nao .c-nome, .corretora.nao .c-custo { color: #8b9da8; }
 .o-razao { font-size: 13px; color: var(--texto-2); min-height: 1.4em; }
 .contas { display: grid; gap: 5px; margin: 0; } .contas div { display: flex; justify-content: space-between; gap: 12px; } .contas dt { color: var(--texto-2); } .contas dd { margin: 0; text-align: right; white-space: nowrap; }

@@ -1,5 +1,5 @@
 // Junta tudo: navegação, topo, gráfico, bilhete de ordem, posições e conta.
-import { $, $$, el, preco, pctSinal, pct, dolar, curto, aviso, lerNumero, limitar } from './util.js';
+import { $, $$, el, preco, pctSinal, pct, dolar, curto, aviso, lerNumero, limitar, botaoIcone } from './util.js';
 import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, velas, tempo } from './mercado.js';
 import { carregarMercados, seguirMarcas, nomeCorretora } from './corretoras.js';
 import { ler, estado, local, gravarLocal, mudou, mudarPrefs } from './loja.js';
@@ -19,7 +19,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.5.1';
+const VERSAO = '1.5.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -226,6 +226,7 @@ const grafico = new Grafico($('#tela'), {
   aoPreco: (p) => { precoAtual = p; topo(); ordemLenta(); },
   aoEstado: (e) => { estadoGrafico = e; avisoGrafico(); topo(); },
   aoAfastar: (x) => { $('#g-agora').hidden = !x; },
+  ajustar: (q) => ajustarIndicador(q),
 });
 $('#g-agora').onclick = () => grafico.aoPresente();
 function montarGrafico() { corpo.classList.toggle('sem-velas', !vista().preco); grafico.montar(); linhas(); avisoGrafico(); }
@@ -298,7 +299,7 @@ const noGrafico = {
     corpo.classList.remove('ordem-aberta'); ordemSuspensa = tinha;
     if (ecra() !== 'grafico') ir('grafico');
     desenhos.largar(); ecraInteiro(false);
-    faixa(texto, [el('button.mini', { onclick: () => grafico.aEscolher?.(null) }, 'Cancelar')], 'a-fazer');
+    faixa(texto, [botaoIcone('fechar', 'Cancelar', () => grafico.aEscolher?.(null))], 'a-fazer');
     const espera = grafico.escolherPreco();
     guardarVolta(); // o botão de voltar cancela a escolha
     const p = await espera;
@@ -309,47 +310,55 @@ const noGrafico = {
   },
 };
 const NOMES_FONTE_RSI = { c: 'Fecho', o: 'Abertura', h: 'Máximo', l: 'Mínimo', hl2: '(Máximo + Mínimo) / 2', hlc3: '(Máximo + Mínimo + Fecho) / 3', ohlc4: '(Abertura + Máximo + Mínimo + Fecho) / 4' };
-function indicadores() {
+// Os ajustes de um indicador, abertos pela roda dentada que ele tem na legenda
+function ajustarIndicador(q) {
   const p = estado.prefs, d = p.div;
   const numero = (rotulo, valor, min, max) => {
     const i = el('input', { type: 'text', inputmode: 'numeric', value: String(valor), 'aria-label': rotulo });
     return { el: el('label.campo', {}, el('span.rotulo', {}, rotulo), el('div.entrada', {}, i)), ler: () => { const x = Math.round(lerNumero(i.value)); return Number.isFinite(x) ? limitar(x, min, max) : valor; } };
   };
-  const campo = (rotulo, k, min, max) => ({ k, ...numero(rotulo, p[k], min, max) });
-  const cs = [campo('Período', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
-  const fonte = el('select', { 'aria-label': 'Preço de que se faz o RSI' }, ...Object.keys(FONTES_RSI).map((q) => el('option', { value: q, selected: q === p.rsiFonte }, NOMES_FONTE_RSI[q])));
-  // Divergências: os mesmos valores do "RSI Divergence Indicator" do TradingView
-  const dv = { esq: numero('À esquerda', d.esq, 1, 50), dir: numero('À direita', d.dir, 1, 50), min: numero('No mínimo', d.min, 0, 500), max: numero('No máximo', d.max, 1, 500) };
-  const caixinha = (texto, ligada) => { const i = el('input', { type: 'checkbox', checked: ligada }); return { el: el('label.escolha', {}, i, texto), i }; };
-  const tipos = { bull: caixinha('Bullish', d.bull), bullEscondida: caixinha('Bullish escondida', d.bullEscondida), bear: caixinha('Bearish', d.bear), bearEscondida: caixinha('Bearish escondida', d.bearEscondida) };
   const escolha = (nome, opcoes, atual) => {
     const s = el('div.seg', { role: 'radiogroup', 'aria-label': nome }), marcar = () => { for (const b of s.children) b.setAttribute('aria-checked', String(b.dataset.q === s.valor)); };
     s.valor = atual;
-    for (const [q, t] of opcoes) s.append(el('button', { type: 'button', role: 'radio', dataset: { q }, onclick: () => { s.valor = q; marcar(); } }, t));
+    for (const [k, t] of opcoes) s.append(el('button', { type: 'button', role: 'radio', dataset: { q: k }, onclick: () => { s.valor = k; marcar(); } }, t));
     marcar(); return s;
   };
-  const zero = escolha('Quando o CVD volta a zero', [['nunca', 'Nunca'], ['dia', 'Todos os dias']], p.cvd);
-  const so = escolha('Bolsas do open interest', [['todas', 'Binance, Bybit e Gate'], ['binance', 'Só a Binance']], p.oi.so), em = escolha('Unidade do open interest', [['moeda', 'Moedas'], ['dolar', 'Dólares']], p.oi.em);
-  const liq = escolha('Bolsas das liquidações', [['todas', 'Binance, Bybit, OKX e Gate'], ['binance', 'Só a Binance']], p.liq.so);
-  const guardar = () => {
-    const min = dv.min.ler(), max = Math.max(min, dv.max.ler());
-    mudarPrefs({ ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), rsiFonte: fonte.value, div: { esq: dv.esq.ler(), dir: dv.dir.ler(), min, max, ...Object.fromEntries(Object.entries(tipos).map(([k, c]) => [k, c.i.checked])) },
-      cvd: zero.valor, oi: { so: so.valor, em: em.valor }, liq: { so: liq.valor } });
-    montarGrafico();
+  const caixinha = (texto, ligada) => { const i = el('input', { type: 'checkbox', checked: ligada }); return { el: el('label.escolha', {}, i, texto), i }; };
+  // Cada indicador: [título da janela, o que lá aparece, como se lê o que ficou escolhido]
+  const QUAL = {
+    rsi() {
+      const campo = (rotulo, k, min, max) => ({ k, ...numero(rotulo, p[k], min, max) });
+      const cs = [campo('Período', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
+      const fonte = el('select', { 'aria-label': 'Preço de que se faz o RSI' }, ...Object.keys(FONTES_RSI).map((k) => el('option', { value: k, selected: k === p.rsiFonte }, NOMES_FONTE_RSI[k])));
+      // Divergências: os mesmos valores do "RSI Divergence Indicator" do TradingView
+      const dv = { esq: numero('À esquerda', d.esq, 1, 50), dir: numero('À direita', d.dir, 1, 50), min: numero('No mínimo', d.min, 0, 500), max: numero('No máximo', d.max, 1, 500) };
+      const tipos = { bull: caixinha('Bullish', d.bull), bullEscondida: caixinha('Bullish escondida', d.bullEscondida), bear: caixinha('Bearish', d.bear), bearEscondida: caixinha('Bearish escondida', d.bearEscondida) };
+      return ['RSI', [
+        el('div.campo', {}, el('div.linha-3', {}, ...cs.map((c) => c.el)), el('label.campo', {}, el('span.rotulo', {}, 'Feito com o preço de'), el('div.entrada.com-lista', {}, fonte))),
+        el('div.campo', {}, el('h3', {}, 'Divergências'),
+          el('span.rotulo', {}, 'Velas de cada lado de um pivot'), el('div.linha-2', {}, dv.esq.el, dv.dir.el),
+          el('span.rotulo', {}, 'Velas entre os dois pivots'), el('div.linha-2', {}, dv.min.el, dv.max.el),
+          el('span.rotulo', {}, 'Desenhar'), el('div.linha-2', {}, ...Object.values(tipos).map((c) => c.el)),
+          el('small.s', {}, 'Ligam dois pivots do RSI quando o preço faz um novo extremo e o RSI não o acompanha: bullish nos fundos (aviso de subida), bearish nos topos (aviso de descida). As escondidas são o contrário e apontam para a continuação. Seguem as regras do bot de 15 minutos. Um pivot só fica confirmado depois de fecharem as velas à direita dele.')),
+      ], () => { const min = dv.min.ler(); return { ...Object.fromEntries(cs.map((c) => [c.k, c.ler()])), rsiFonte: fonte.value, div: { esq: dv.esq.ler(), dir: dv.dir.ler(), min, max: Math.max(min, dv.max.ler()), ...Object.fromEntries(Object.entries(tipos).map(([k, c]) => [k, c.i.checked])) } }; }];
+    },
+    cvd() {
+      const zero = escolha('Quando o CVD volta a zero', [['nunca', 'Nunca'], ['dia', 'Todos os dias']], p.cvd);
+      return ['CVD', [el('div.campo', {}, el('span.rotulo', {}, 'Volta a zero'), zero, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.'))], () => ({ cvd: zero.valor })];
+    },
+    oi() {
+      const so = escolha('Bolsas do open interest', [['todas', 'Binance, Bybit e Gate'], ['binance', 'Só a Binance']], p.oi.so), em = escolha('Unidade do open interest', [['moeda', 'Moedas'], ['dolar', 'Dólares']], p.oi.em);
+      return ['Open interest', [el('div.campo', {}, el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.'))], () => ({ oi: { so: so.valor, em: em.valor } })];
+    },
+    liq() {
+      const so = escolha('Bolsas das liquidações', [['todas', 'Todas'], ['binance', 'Só a Binance']], p.liq.so);
+      return ['Liquidações', [el('div.campo', {}, el('span.rotulo', {}, 'Somar'), so, el('small.s', {}, 'São as posições que as bolsas fecharam à força, em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo. “Todas” são as que as publicam: Binance, Bybit, OKX e Gate. A Binance e a Bybit só as dão em direto, por isso só contam enquanto tiveres a app aberta nesta moeda. Para trás há o que a Gate e a OKX guardam, em barras mais apagadas. A Binance só publica a maior liquidação de cada segundo: numa cascata, o total fica abaixo do real.'))], () => ({ liq: { so: so.valor } })];
+    },
   };
-  caixa.abrir('Ajustar indicadores', [
-    el('div.campo', {}, el('h3', {}, 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el)), el('label.campo', {}, el('span.rotulo', {}, 'Feito com o preço de'), el('div.entrada.com-lista', {}, fonte))),
-    el('div.campo', {}, el('h3', {}, 'Divergências do RSI'),
-      el('span.rotulo', {}, 'Velas de cada lado de um pivot'), el('div.linha-2', {}, dv.esq.el, dv.dir.el),
-      el('span.rotulo', {}, 'Velas entre os dois pivots'), el('div.linha-2', {}, dv.min.el, dv.max.el),
-      el('span.rotulo', {}, 'Desenhar'), el('div.linha-2', {}, ...Object.values(tipos).map((c) => c.el)),
-      el('small.s', {}, 'Ligam dois pivots do RSI quando o preço faz um novo extremo e o RSI não o acompanha: bullish nos fundos (aviso de subida), bearish nos topos (aviso de descida). As escondidas são o contrário e apontam para a continuação. Seguem as regras do bot de 15 minutos. Um pivot só fica confirmado depois de fecharem as velas à direita dele.')),
-    el('div.campo', {}, el('h3', {}, 'CVD'), el('span.rotulo', {}, 'Volta a zero'), zero, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.')),
-    el('div.campo', {}, el('h3', {}, 'Open interest (OI)'), el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.')),
-    el('div.campo', {}, el('h3', {}, 'Liquidações (Liq)'), el('span.rotulo', {}, 'Somar'), liq, el('small.s', {}, 'São as posições que as bolsas fecharam à força, em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo. A Binance e a Bybit só as dão em direto, por isso só contam enquanto tiveres a app aberta nesta moeda. Para trás há o que a Gate e a OKX guardam, em barras mais apagadas. A Binance só publica a maior liquidação de cada segundo: numa cascata, o total fica abaixo do real.')),
-  ], [['Cancelar'], ['Guardar', guardar]]);
+  if (!QUAL[q]) return;
+  const [titulo, corpo, ler] = QUAL[q]();
+  caixa.abrir(titulo, corpo, [['Cancelar'], ['Guardar', () => { mudarPrefs(ler()); montarGrafico(); }]]);
 }
-$('#g-indicadores').onclick = indicadores;
 
 // Abre a mesma moeda e o mesmo tempo no teu TradingView
 const TV = { '1m': '1', '5m': '5', '15m': '15', '30m': '30', '1h': '60', '4h': '240', '12h': '720', '1d': 'D', '1w': 'W' };

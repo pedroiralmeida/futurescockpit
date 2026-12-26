@@ -6,7 +6,7 @@ import { Rsi, cvd, delta } from './indicadores.js';
 import { OpenInterest, NOMES_OI } from './oi.js';
 import { Liquidacoes, NOMES_LIQ } from './liquidacoes.js';
 import { divergencias, ETIQUETAS } from './divergencias.js';
-import { el, num, comSinal, curto, preco, casasDoPreco, adiar } from './util.js';
+import { el, num, comSinal, curto, preco, casasDoPreco, adiar, ICONES } from './util.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' });
@@ -23,8 +23,9 @@ export const LETRA = "Inter, 'Segoe UI', system-ui, sans-serif";
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
 export class Grafico {
-  constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {} }) {
-    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
+  // ajustar(q): se vier, cada indicador ganha uma roda dentada na legenda, que chama isto com o nome do painel ('rsi', 'cvd', 'oi', 'liq')
+  constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {}, ajustar = null }) {
+    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
     this.chart = createChart(tela, {
       autoSize: true,
       // O crédito que a licença da biblioteca pede está na aba Conta, em vez do símbolo em cima do gráfico
@@ -97,6 +98,7 @@ export class Grafico {
     if (!s || !r || !this.divs?.length) return;
     alvo.useMediaCoordinateSpace(({ context: c, mediaSize: m }) => {
       const ts = this.chart.timeScale(), postas = [], cores = { true: [css('--long'), css('--long-botao')], false: [css('--short'), css('--short-botao')] };
+      const topo = (this.margens?.rsi || 0) * m.height - 6; // até aqui o painel é da legenda: as etiquetas ficam por baixo
       c.save(); c.lineWidth = 1.5; c.lineCap = 'round'; c.font = `600 10px ${LETRA}`; c.textBaseline = 'middle'; c.textAlign = 'center';
       for (const d of this.divs) {
         const x1 = ts.logicalToCoordinate(d.de), x2 = ts.logicalToCoordinate(d.ate);
@@ -112,7 +114,7 @@ export class Grafico {
         const texto = ETIQUETAS[d.tipo], w = Math.ceil(c.measureText(texto).width) + 10, h = 15, lado = bull ? 1 : -1;
         let y = y2 + lado * 14;
         for (let k = 0; k < 4 && postas.some((p) => Math.abs(p.x - x2) < (p.w + w) / 2 + 2 && Math.abs(p.y - y) < h + 1); k++) y += lado * (h + 2);
-        y = Math.max(h / 2 + 1, Math.min(m.height - h / 2 - 1, y));
+        y = Math.max(Math.max(0, topo) + h / 2 + 1, Math.min(m.height - h / 2 - 1, y));
         postas.push({ x: x2, y, w });
         c.fillStyle = fundo; c.beginPath(); c.roundRect(x2 - w / 2, y - h / 2, w, h, 4); c.fill();
         c.fillStyle = '#fff'; c.fillText(texto, x2, y + 0.5);
@@ -418,18 +420,31 @@ export class Grafico {
     let i = this.velas.length - 1;
     if (this.cursor) { const j = this.velas.findIndex((v) => v.t === this.cursor); if (j >= 0) i = j; }
     const v = this.velas[i], L = this.legendas;
-    if (!v) { for (const x of Object.values(L)) x.replaceChildren(); return; }
+    if (!v) { for (const x of Object.values(L)) while (x.childNodes.length > (x.fixos || 0)) x.lastChild.remove(); return; }
     const cor = v.c >= v.o ? 'long' : 'short', p = (x) => preco(x, this.casas);
     L.preco.replaceChildren(...(this.cursor ? [['A', v.o], ['Máx', v.h], ['Mín', v.l], ['F', v.c]] : []).map(([n, x]) => el('span', {}, n + ' ', el(`b.${cor}`, {}, p(x)))),
       this.cursor ? el(`b.${cor}`, {}, comSinal((v.c / v.o - 1) * 100) + ' %') : el('span', {}, NOMES_FONTE[this.fonte] || ''));
     if (this.series.cvd) {
       const d = delta(v);
-      L.cvd.replaceChildren('CVD', ...(this.temCvd ? [el('b', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, 'nesta vela ', el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
-        : [el('span', {}, 'não existe para esta moeda: a Hyperliquid não diz quem comprou a mercado em cada vela')]));
+      this.porLegenda('cvd', 'CVD', this.temCvd ? [el('b', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, 'nesta vela ', el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
+        : [el('span', {}, 'não existe para esta moeda: a Hyperliquid não diz quem comprou a mercado em cada vela')]);
     }
-    if (this.series.oi) L.oi.replaceChildren('OI', ...this.legendaOi(i));
-    if (this.series.liq) L.liq.replaceChildren('Liq', ...this.legendaLiq(i));
-    if (this.series.rsi) L.rsi.replaceChildren(`RSI ${this.prefs().rsi}`, el('b', {}, num(this.rsi.valores[i] ?? NaN, 1)));
+    if (this.series.oi) this.porLegenda('oi', 'OI', this.legendaOi(i));
+    if (this.series.liq) this.porLegenda('liq', 'Liq', this.legendaLiq(i));
+    if (this.series.rsi) this.porLegenda('rsi', `RSI ${this.prefs().rsi}`, [el('b', {}, num(this.rsi.valores[i] ?? NaN, 1))]);
+  }
+  // Legenda de um indicador: o nome e a roda dentada são sempre os mesmos elementos, e só os valores se trocam. Se a roda fosse refeita
+  // a cada preço que chega, um toque nela podia perder-se a meio.
+  porLegenda(q, nome, valores) {
+    const l = this.legendas[q];
+    if (!l.nome) {
+      l.nome = el('span.l-nome'); l.append(l.nome);
+      if (this.ajustar) { l.roda = el('button.l-roda', { type: 'button', onclick: () => this.ajustar(q) }); l.roda.innerHTML = ICONES.roda; l.append(l.roda); }
+      l.fixos = l.childNodes.length;
+    }
+    if (l.nome.textContent !== nome) { l.nome.textContent = nome; l.roda?.setAttribute('aria-label', `Ajustar: ${nome}`); l.roda?.setAttribute('title', 'Ajustar'); }
+    while (l.childNodes.length > l.fixos) l.lastChild.remove();
+    l.append(...valores.filter(Boolean));
   }
 
   // ---------- Linhas de preço ----------

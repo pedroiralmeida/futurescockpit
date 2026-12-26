@@ -164,7 +164,7 @@ export class Desenhos {
       } else {
         const r = this.contaPerfil(d), m = this.medidasPerfil(d), j = r ? Math.floor((this.serie.coordinateToPrice(y) - r.min) / r.passo) : -1;
         if (!r || x < m.x0 || m.xa > m.W) continue;
-        if ([r.pPoc, r.vah, r.val].some((p) => Math.abs(this.y(p) - y) <= tol) || (j >= 0 && j < r.linhas && x <= m.x0 + (m.cheio * r.total[j]) / r.maior)) return { d };
+        if (this.linhasPerfil(r).some(([, p]) => Math.abs(this.y(p) - y) <= tol) || (j >= 0 && j < r.linhas && x <= m.x0 + (m.cheio * r.total[j]) / r.maior)) return { d };
       }
     }
     return null;
@@ -284,12 +284,17 @@ export class Desenhos {
   pintarLinhas(c, d) {
     const r = this.contaPerfil(d), m = this.medidasPerfil(d);
     if (!r || m.xa > m.W) return;
-    const poc = this.y(r.pPoc);
-    for (const [nome, p, cor, tracos] of [['VAH', r.vah, css('--texto-2'), [4, 4]], ['VAL', r.val, css('--texto-2'), [4, 4]], ['POC', r.pPoc, css('--texto'), []]]) {
+    const poc = this.prefs().perfil.poc ? this.y(r.pPoc) : -1e6; // sem POC à vista, os nomes do VAH e do VAL não têm de se desviar dele
+    for (const [nome, p, cor, tracos] of this.linhasPerfil(r)) {
       const y = Math.round(this.y(p)) + 0.5;
       this.traco(c, m.x0, y, m.W, y, cor, 1, tracos);
       if (nome === 'POC' || Math.abs(y - poc) > 13) this.nomeNaPonta(c, nome, y, cor);
     }
+  }
+  // As linhas do perfil que estão ligadas nos ajustes: [nome, preço, cor, tracejado]
+  linhasPerfil(r) {
+    const p = this.prefs().perfil;
+    return [p.vah && ['VAH', r.vah, css('--texto-2'), [4, 4]], p.val && ['VAL', r.val, css('--texto-2'), [4, 4]], p.poc && ['POC', r.pPoc, css('--texto'), []]].filter(Boolean);
   }
   // Nome de uma linha, na ponta direita. Se já lá houver outro à mesma altura, fica ao lado dele.
   nomeNaPonta(c, nome, y, cor) {
@@ -319,7 +324,7 @@ export class Desenhos {
     if (!this.serie || !this.g.velas.length) return [];
     const e = (p, fundo, letra) => ({ coordinate: () => this.y(p), text: () => preco(p, this.g.casas), textColor: () => letra, backColor: () => fundo });
     const perfis = this.lista().filter((d) => d.tipo === 'perfil').map((d) => this.contaPerfil(d)).filter(Boolean), vwaps = this.lista().filter((d) => d.tipo === 'vwap').map((d) => this.contaVwap(d)).filter(Boolean);
-    const todas = [...vwaps.map((r) => e(r.linha.at(-1), VWAP[r.lado].cor, '#ffffff')), ...perfis.map((r) => e(r.pPoc, css('--texto'), '#0b0d10')), ...perfis.flatMap((r) => [r.vah, r.val]).map((p) => e(p, css('--aceso'), css('--texto')))], ficam = [];
+    const todas = [...vwaps.map((r) => e(r.linha.at(-1), VWAP[r.lado].cor, '#ffffff')), ...perfis.flatMap((r) => this.linhasPerfil(r).filter(([n]) => n === 'POC')).map(([, p]) => e(p, css('--texto'), '#0b0d10')), ...perfis.flatMap((r) => this.linhasPerfil(r).filter(([n]) => n !== 'POC')).map(([, p]) => e(p, css('--aceso'), css('--texto')))], ficam = [];
     // As que ficariam por cima de outra, ou do último preço, não se mostram: primeiro o VWAP, depois o POC, depois as pontas da zona de valor
     const ocupados = [this.y(this.g.velas.at(-1).c)];
     for (const x of todas) { const y = x.coordinate(); if (ocupados.every((o) => Math.abs(o - y) > 15)) { ocupados.push(y); ficam.push(x); } }

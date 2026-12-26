@@ -19,13 +19,14 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
     wicks (dá para desligar).
   - **VWAP ancorado**, High ou Low, como no TradingView: é a conta do `ta.vwap(high)` e do `ta.vwap(low)`. É só uma linha, sem bandas:
     laranja-escura na High, verde-escura na Low.
-  - **Perfil de volume ancorado**, com POC, VAH e VAL, feito com as velas mais finas que couberem desde a âncora.
+  - **Perfil de volume ancorado**, com POC, VAH e VAL (cada linha liga-se e desliga-se nos ajustes do perfil), feito com as velas
+    mais finas que couberem desde a âncora.
 - **Abrir posições** a mercado ou com ordem limite, com tamanho por valor, por margem ou pelo risco até ao stop.
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
   mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
 - **Gerir posições**: stop, alvo, fechar em partes, stop na entrada, e uma régua que mostra a distância à liquidação.
-- **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo. Os valores de cada um
-  mudam-se na janela Ajustar.
+- **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo. Cada indicador tem
+  uma roda dentada ao lado do nome, que abre os ajustes dele.
   - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView. Pode fazer-se com o fecho ou com outro
     preço da vela.
   - Divergências do RSI, desenhadas por cima dele: uma linha entre dois pivots do RSI e a etiqueta Bull ou Bear no pivot novo. É o
@@ -61,8 +62,13 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
   - Se uma ligação cair, o tempo em baixo fica marcado: na Gate e na OKX vai-se buscar o que faltou; na Binance e na Bybit essa
     vela fica como incompleta.
 - **Divergências no RSI**, pelo sistema do bot de 15 minutos, e o **RSI por cima do CVD**.
-- **RSI configurável** na janela Ajustar: período, preço de que se faz, linhas de cima e de baixo, e os valores das divergências
-  (velas de cada lado do pivot, distância mínima e máxima entre pivots, e que tipos se desenham).
+- **RSI configurável**: período, preço de que se faz, linhas de cima e de baixo, e os valores das divergências (velas de cada lado
+  do pivot, distância mínima e máxima entre pivots, e que tipos se desenham).
+- **Roda dentada em cada indicador** (1.5.2): fica ao lado do nome, na legenda do painel, e abre só os ajustes desse indicador.
+  Substitui o botão único que havia na barra.
+- **Barra dos desenhos mais discreta** (1.5.2): enquanto se desenha, em vez do bloco azul há uma barra escura de uma linha, com
+  o que falta fazer e três ícones (íman, ajustes, cancelar).
+- **Perfil de volume** (1.5.2): escolhe-se se mostra o POC, o VAH e o VAL.
 - **Botão de voltar do telemóvel.** Antes saía da app quando se estava no gráfico. Agora cada ecrã e cada moeda por onde se passa
   fica no histórico, e voltar desfaz o último passo. Abrir uma moeda a partir das Hot coins ou das posições e voltar leva de novo
   à lista.

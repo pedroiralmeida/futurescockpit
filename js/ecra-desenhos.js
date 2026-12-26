@@ -1,6 +1,6 @@
 // As ferramentas do gráfico: os botões, a faixa que diz o que fazer a seguir e as janelas para as ajustar. O que se vê desenhado
 // está em desenhos.js.
-import { el, preco, lerNumero, limitar, diaHora, aviso } from './util.js';
+import { el, preco, lerNumero, limitar, diaHora, aviso, botaoIcone } from './util.js';
 import { estado, mudarPrefs, guardarDesenho } from './loja.js';
 import { NIVEIS } from './calculos.js';
 import { nomeNivel, VWAP, ladoVwap } from './desenhos.js';
@@ -25,8 +25,8 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   const botoes = FERRAMENTAS.map(([tipo, curto, longo, nome]) => comIcone(el('button.ferr', { dataset: { tipo }, title: nome, 'aria-label': nome, onclick: () => (desenhos.modo?.tipo === tipo ? desenhos.largar() : desenhos.comecar(tipo)) }, el('span.curto', {}, curto), el('span.longo', {}, longo)), tipo));
   raiz.append(...botoes);
 
-  const AJUSTAR = { fib: ['Níveis', niveis], perfil: ['Ajustar', ajustarPerfil] };
-  const botaoAjustar = (tipo) => AJUSTAR[tipo] && el('button.mini', { onclick: AJUSTAR[tipo][1] }, AJUSTAR[tipo][0]);
+  const AJUSTAR = { fib: ['Níveis da Fibonacci', niveis], perfil: ['Ajustar o perfil de volume', ajustarPerfil] };
+  const botaoAjustar = (tipo) => AJUSTAR[tipo] && botaoIcone('roda', AJUSTAR[tipo][0], AJUSTAR[tipo][1]);
   // VWAP: High ou Low. Sem desenho, fica escolhido para o próximo; com um desenho, muda esse.
   function escolherFonte(d) {
     const atual = d ? ladoVwap(d) : estado.prefs.vwap.fonte;
@@ -35,9 +35,11 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   }
   function botaoIman() {
     const ligado = estado.prefs.iman;
-    return comIcone(el('button.mini.iman', { 'aria-pressed': String(ligado), title: 'Salta para o topo ou fundo mais próximo, contando com as wicks', onclick: () => { mudarPrefs({ iman: !ligado }); desenhar(); } }, ligado ? 'Acerta às wicks' : 'Preço exato'), 'iman');
+    const nome = ligado ? 'Íman ligado: o ponto salta para o topo ou fundo mais próximo, contando com as wicks' : 'Íman desligado: o ponto fica no preço exato';
+    return comIcone(el('button.icone.iman', { type: 'button', 'aria-pressed': String(ligado), title: nome, 'aria-label': nome, onclick: () => { mudarPrefs({ iman: !ligado }); desenhar(); } }), 'iman');
   }
-  const PASSOS = { fib: ['Toca onde a retração começa (nível 1)', 'Agora toca onde ela acaba (nível 0)'], vwap: ['Toca na vela onde o VWAP começa'], perfil: ['Toca na vela onde o perfil começa'] };
+  // O botão da ferramenta já está aceso na barra: aqui basta dizer o passo, em poucas palavras
+  const PASSOS = { fib: ['Toca onde começa (nível 1)', 'Agora toca onde acaba (nível 0)'], vwap: ['Toca onde começa'], perfil: ['Toca na vela onde começa'] };
   function descrever(d) {
     const p = (x) => preco(x, desenhos.g.casas);
     if (d.tipo === 'fib') return [el('b', {}, 'Fibonacci'), el('small', {}, `${p(d.a.p)} a ${p(d.b.p)}`)];
@@ -47,7 +49,7 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   function desenhar() {
     const { modo } = desenhos, d = desenhos.atual();
     for (const b of botoes) b.setAttribute('aria-pressed', String(b.dataset.tipo === modo?.tipo));
-    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [modo.tipo === 'vwap' && escolherFonte(), botaoIman(), botaoAjustar(modo.tipo), el('button.mini', { onclick: () => desenhos.largar() }, 'Cancelar')].filter(Boolean), 'a-fazer');
+    if (modo) faixa(toca(PASSOS[modo.tipo][modo.a ? 1 : 0]), [modo.tipo === 'vwap' && escolherFonte(), botaoIman(), botaoAjustar(modo.tipo), botaoIcone('fechar', 'Cancelar', () => desenhos.largar())].filter(Boolean), 'a-fazer');
     // Para largar o que está escolhido basta tocar fora dele
     else if (d) faixa(descrever(d), [d.tipo === 'vwap' && escolherFonte(d), botaoAjustar(d.tipo), comIcone(el('button.icone.lixo', { title: 'Apagar', 'aria-label': 'Apagar', onclick: () => apagar(d) }), 'lixo')].filter(Boolean), 'escolhido');
     else faixa(null);
@@ -100,11 +102,13 @@ export function ecraDesenhos(raiz, { desenhos, caixa, faixa, mudou = () => {} })
   }
   function ajustarPerfil() {
     const p = estado.prefs.perfil, s = escolha('Linhas', [[24, '24'], [50, '50'], [100, '100'], [200, '200']], p.linhas), zona = el('input', { type: 'text', inputmode: 'numeric', value: String(p.zona), 'aria-label': 'Zona de valor' });
+    const ver = { poc: caixinha('POC', p.poc), vah: caixinha('VAH', p.vah), val: caixinha('VAL', p.val) };
     caixa.abrir('Perfil de volume ancorado', [el('p.s', {}, `Mostra quanto se negociou a cada preço desde a vela que escolheste. ${desenhos.g.fonte === 'hyperliquid' ? 'A verde o volume das velas que subiram, a vermelho o das que desceram.' : 'A verde o que foi comprado a mercado, a vermelho o que foi vendido.'}`),
-      el('div.campo', {}, el('span.rotulo', {}, 'Linhas (mais linhas dão preços mais certos)'), s), el('label.campo', {}, el('span.rotulo', {}, 'Zona de valor'), el('div.entrada', {}, zona, el('span.fim', {}, '% do volume'))),
-      el('p.s', {}, 'POC é o preço com mais volume. VAH e VAL são o topo e o fundo da zona de valor.')], [['Cancelar'], ['Guardar', () => {
+      el('div.campo', {}, el('span.rotulo', {}, 'Linhas a mostrar'), el('div.linha-3', {}, ver.poc.el, ver.vah.el, ver.val.el), el('small.s', {}, 'POC é o preço com mais volume. VAH e VAL são o topo e o fundo da zona de valor.')),
+      el('label.campo', {}, el('span.rotulo', {}, 'Zona de valor'), el('div.entrada', {}, zona, el('span.fim', {}, '% do volume'))),
+      el('div.campo', {}, el('span.rotulo', {}, 'Barras (mais barras dão preços mais certos)'), s)], [['Cancelar'], ['Guardar', () => {
       const z = Math.round(lerNumero(zona.value));
-      mudarPrefs({ perfil: { linhas: s.valor, zona: Number.isFinite(z) ? limitar(z, 10, 95) : p.zona } }); feito();
+      mudarPrefs({ perfil: { linhas: s.valor, zona: Number.isFinite(z) ? limitar(z, 10, 95) : p.zona, poc: ver.poc.i.checked, vah: ver.vah.i.checked, val: ver.val.i.checked } }); feito();
     }]]);
   }
   const feito = () => { desenhos.redesenhar(); desenhar(); };

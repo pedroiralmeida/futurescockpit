@@ -20,6 +20,18 @@ export function el(desc, props = {}, ...filhos) {
   return e;
 }
 
+// Ícones de traço para botões só com ícone (caixa de 24, como os da barra do gráfico). A roda dentada abre os ajustes de alguma coisa.
+const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+export const ICONES = {
+  roda: svg('<path d="M10.16 5.35 10.32 2.95h3.36l.16 2.4a6.900 6.900 0 0 1 1.56.64l1.810-1.570 2.370 2.370-1.570 1.810a6.900 6.900 0 0 1 .640 1.560l2.400.160v3.360l-2.400.160a6.900 6.900 0 0 1-.640 1.560l1.570 1.810-2.370 2.370-1.810-1.570a6.900 6.900 0 0 1-1.560.640l-.160 2.400h-3.360l-.160-2.400a6.900 6.900 0 0 1-1.560-.640l-1.810 1.570-2.370-2.370 1.570-1.810a6.900 6.900 0 0 1-.640-1.560l-2.400-.160v-3.360l2.400-.160a6.900 6.900 0 0 1 .640-1.560l-1.570-1.810 2.370-2.370 1.810 1.570a6.900 6.900 0 0 1 1.560-.640z"/><circle cx="12" cy="12" r="2.800"/>'),
+  fechar: svg('<path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/>'),
+};
+export function botaoIcone(nome, rotulo, onclick, classes = '') {
+  const b = el(`button.icone${classes}`, { type: 'button', title: rotulo, 'aria-label': rotulo, onclick });
+  b.innerHTML = ICONES[nome];
+  return b;
+}
+
 // Botão pequeno com uma mira: escolher um preço tocando no gráfico
 export function mira(onclick) {
   const b = el('button.mira', { type: 'button', 'aria-label': 'Escolher no gráfico', title: 'Escolher no gráfico', onclick });

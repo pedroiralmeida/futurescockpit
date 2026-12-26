@@ -168,6 +168,10 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
 .legenda { position: absolute; left: 16px; top: 6px; z-index: 3; font-size: 12px; line-height: 1.4; pointer-events: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding-right: 78px; color: var(--texto-2); }
 .legenda.de-preco > * { background: #101216c8; box-shadow: 0 0 0 3px #101216c8; border-radius: 2px; } /* lê-se por cima das linhas */
 .legenda > b { color: var(--texto); } .legenda > b.long { color: var(--long); } .legenda > b.short { color: var(--short); } .legenda .aperto { display: none; }
+/* A roda dentada de cada indicador abre os ajustes dele. É o único sítio da legenda que apanha toques; a zona de toque é maior do que o desenho. */
+.l-roda { pointer-events: auto; align-self: center; display: grid; place-items: center; width: 28px; height: 28px; margin: -8px -7px -8px -9px; border-radius: 8px; color: var(--texto-3); transition: background .15s, color .15s; }
+.l-roda svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.l-roda:hover { color: var(--texto); background: var(--campo); } .l-roda:active { color: var(--texto); background: var(--aceso); }
 #g-aviso { position: absolute; z-index: 3; inset: 46% 24px auto; text-align: center; color: var(--texto-2); }
 #grafico.a-escolher #tela { cursor: crosshair; }
 #grafico.com-faixa .de-preco { transform: translateY(var(--faixa, 0px)); } /* a legenda das velas fica por baixo da faixa */
@@ -207,7 +211,7 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
 .ferr[aria-pressed=true] { background: var(--azul); color: #fff; } .ferr .curto { display: none; }
 #g-fim { margin-left: auto; } #g-cheio .fecha, .inteiro #g-cheio .abre { display: none; } .inteiro #g-cheio .fecha { display: inline; }
 #g-moeda { padding: 0 8px 0 10px; font-size: 17px; }
-body:not(.so-indicadores, .inteiro) #g-moeda, body:not(.so-indicadores) :is(#g-ver, #g-indicadores), .so-indicadores.sem-velas #g-desenhar { display: none !important; }
+body:not(.so-indicadores, .inteiro) #g-moeda, body:not(.so-indicadores) #g-ver, .so-indicadores.sem-velas #g-desenhar { display: none !important; }
 @container grafico (max-width: 1120px) { .ferr .curto { display: inline; } .ferr .longo { display: none; } }
 /* Telemóvel deitado: com cinco indicadores na barra, os tempos e os botões apertam-se para caber tudo numa linha */
 @container grafico (min-width: 701px) and (max-width: 900px) { .so-indicadores .tempos button { padding: 0 6px; } .so-indicadores .ver { padding: 0 8px; } .so-indicadores #g-ferramentas > :is(#g-ver, #g-desenhar)::before { margin: 0 2px; } }
@@ -223,23 +227,24 @@ body:not(.so-indicadores, .inteiro) #g-moeda, body:not(.so-indicadores) :is(#g-v
   /* Em ecrã inteiro na aba Gráfico, o botão de sair fica na linha das ferramentas */
   body.inteiro:not(.so-indicadores) #g-ferramentas > #g-desenhar { flex: 1 1 0; } body.inteiro:not(.so-indicadores) #g-fim { order: 3; }
   .legenda .folga { display: none; } .legenda .aperto { display: inline; } .legenda > b.parcial { color: var(--texto-2); }
-  /* A barra do desenho escolhido fica numa linha só, de lado a lado */
-  #g-faixa.escolhido { left: 8px; right: 8px; transform: none; width: auto; max-width: none; flex-wrap: nowrap; justify-content: space-between; }
-  #g-faixa.escolhido > span { min-width: 0; white-space: nowrap; overflow: hidden; } #g-faixa.escolhido small { overflow: hidden; text-overflow: ellipsis; } #g-faixa.escolhido > div { flex: none; flex-wrap: nowrap; }
-  #g-faixa.a-fazer { padding: 8px 10px; } .par button { padding: 0 8px; } #g-faixa .iman { width: 38px; padding: 0; font-size: 0; gap: 0; } /* o íman fica só com o ícone */
+  /* A barra por cima do gráfico fica numa linha só: os botões nunca passam para baixo do texto */
+  #grafico #g-faixa { flex-wrap: nowrap; gap: 6px 8px; padding-left: 12px; } #grafico #g-faixa > span { min-width: 0; } #grafico #g-faixa > div { flex: none; flex-wrap: nowrap; } .par button { padding: 0 6px; gap: 5px; }
+  #g-faixa.escolhido > span { white-space: nowrap; overflow: hidden; } #g-faixa.escolhido small { overflow: hidden; text-overflow: ellipsis; }
+  #g-faixa.a-fazer > span { line-height: 1.25; padding: 3px 0; } /* o que há para fazer lê-se sempre inteiro: se não couber, passa a duas linhas */
 }
 @container grafico (max-width: 430px) { .so-indicadores:not(.sem-velas) #g-ferramentas > #g-desenhar { order: 2; flex: 1 1 100%; } .so-indicadores .ferr { flex: 1; } .so-indicadores .ferr .curto { display: inline; } }
-/* Diz o que se está a fazer no gráfico, com os botões para isso */
-#g-faixa { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--campo); box-shadow: 0 10px 34px #000c; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; font-size: 13.5px; font-weight: 500; }
-#g-faixa > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; } #g-faixa .mini { background: var(--aceso); } #g-faixa .mini:hover { background: #414959; }
+/* Diz o que se está a fazer no gráfico, ou qual é o desenho escolhido, com os botões para isso. Uma barra discreta, com ícones. */
+#g-faixa { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 16px); padding: 5px 5px 5px 14px; border-radius: 12px; background: var(--campo); box-shadow: 0 10px 34px #000c; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; font-size: 13.5px; font-weight: 500; }
+#g-faixa > div { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--aceso); }
 #g-faixa > span { display: flex; align-items: baseline; gap: 8px; } #g-faixa small { font-size: 12.5px; font-weight: 400; color: var(--texto-2); }
-#g-faixa.escolhido { padding: 5px 5px 5px 14px; gap: 6px 10px; } #g-faixa.escolhido > div { padding-left: 8px; border-left: 1px solid var(--aceso); gap: 4px; align-items: center; }
-#g-faixa .icone { width: 34px; height: 34px; color: var(--texto); } #g-faixa .lixo:hover { background: var(--short-fundo); color: var(--short); }
+#g-faixa .mini { background: var(--aceso); } #g-faixa .mini:hover { background: #414959; }
+#g-faixa .icone { width: 34px; height: 34px; color: var(--texto); } #g-faixa .icone:hover { background: var(--aceso); } #g-faixa .lixo:hover { background: var(--short-fundo); color: var(--short); }
+/* O íman: aceso a azul quando acerta os pontos às wicks, apagado quando fica no preço exato */
+#g-faixa .iman[aria-pressed=true] { color: var(--azul-letra); background: var(--aceso); } #g-faixa .iman[aria-pressed=false] { color: var(--texto-3); }
 /* High ou Low, com a cor de cada linha */
-.par { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: #0003; } #g-faixa.escolhido .par { background: var(--painel); }
+.par { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--painel); }
 .par button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: inherit; opacity: .75; } .par i { width: 10px; height: 3px; border-radius: 2px; }
-.par button[aria-checked=true] { background: var(--aceso); opacity: 1; } #g-faixa.a-fazer .par i { box-shadow: 0 0 0 1px #fff9; } #g-faixa.a-fazer .par button[aria-checked=true] { background: #fff; color: #0b3fb0; }
-#g-faixa.a-fazer { background: var(--azul); color: #fff; } #g-faixa.a-fazer .mini { background: #0000002e; color: #fff; } #g-faixa.a-fazer .mini:hover { background: #00000047; } #g-faixa.a-fazer .iman[aria-pressed=true] { background: #fff; color: #0b3fb0; }
+.par button[aria-checked=true] { background: var(--aceso); opacity: 1; }
 
 /* Aba Indicadores: só o que se escolheu ver, e nada mais */
 .so-indicadores :is(#g-topo, #g-abrir) { display: none; } .so-indicadores #g-ferramentas { padding-top: calc(5px + env(safe-area-inset-top, 0px)); }
@@ -471,5 +476,6 @@ dialog::backdrop { background: #000b; }
   .tempos button, .ver, .ferr, .seg button, .abas button, .simples, .perigo, .mini, .i-sim, .r-moeda select, .com-lista select, .p-cab button { min-height: 40px; }
   .icone { height: 40px; } .fichas button:not(.simples) { min-height: 36px; } .aviso button { min-height: 40px; margin-block: -8px; }
   .estrela { width: 36px; } .m-linha { grid-template-columns: 36px minmax(0, 1fr); } .mira { width: 40px; margin-right: -12px; }
+  #g-faixa .icone { width: 38px; height: 38px; } .l-roda { width: 40px; height: 40px; margin: -14px -12px -14px -14px; } .l-roda svg { width: 16px; height: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

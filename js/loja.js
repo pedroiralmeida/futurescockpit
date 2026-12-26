@@ -15,7 +15,7 @@ export const PREFS = {
   liq: { so: 'todas' }, // liquidações: 'todas' (Binance, Bybit, OKX e Gate) ou 'binance'
   aba: { rsi: true, cvd: true, oi: true, liq: true, preco: false }, // o que se vê na aba Indicadores
   iman: true, // o que se desenha acerta à ponta da wick mais próxima
-  fib: { niveis: NIVEIS, direita: true }, vwap: { fonte: 'h' }, perfil: { linhas: 24, zona: 70 },
+  fib: { niveis: NIVEIS, direita: true }, vwap: { fonte: 'h' }, perfil: { linhas: 24, zona: 70, poc: true, vah: true, val: true },
   ativas: ['kraken', 'bitstamp', 'hyperliquid'], // no máximo três
   folga: 0.0002, // paga até 0,02% a mais para ficar numa corretora regulada
   alav: 3, risco: 1, // alavancagem e risco por negócio (% do saldo) com que o bilhete abre

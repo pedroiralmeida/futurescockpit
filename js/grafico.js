@@ -101,6 +101,7 @@ export class Grafico {
     this.series.preco?.applyOptions({ priceFormat: this.formatoPreco() });
     for (const s of Object.values(this.series)) s.priceScale().applyOptions({ autoScale: true });
     this.recalcular(); this.pintar(); this.desenharLinhas();
+    requestAnimationFrame(() => this.arrumarLegendas());
     const largura = this.tela.clientWidth - 70;
     this.chart.timeScale().applyOptions({ barSpacing: largura < 500 ? 5.5 : 7 });
     this.chart.timeScale().scrollToRealTime();
@@ -228,7 +229,11 @@ export class Grafico {
     for (const [q, legenda] of Object.entries(this.legendas)) {
       const e = this.paineis.includes(q) ? ps[this.paineis.indexOf(q)]?.getHTMLElement() : null;
       legenda.hidden = !e;
-      if (e) legenda.style.top = `${e.getBoundingClientRect().top - topo + 4}px`;
+      if (!e) continue;
+      const r = e.getBoundingClientRect();
+      legenda.style.top = `${r.top - topo + 4}px`;
+      // Nos indicadores, a linha fica sempre por baixo da legenda
+      if (q !== 'preco' && r.height) this.series[q]?.priceScale().applyOptions({ scaleMargins: { top: Math.min(0.45, (Math.max(legenda.offsetHeight, 16) + 6) / r.height), bottom: 0.07 } });
     }
     if (!this.observador) this.observador = new ResizeObserver(adiar(() => this.arrumarLegendas(), 30));
     this.observador.disconnect();

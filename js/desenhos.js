@@ -228,7 +228,7 @@ export class Desenhos {
     const r = g.chart.timeScale().getVisibleLogicalRange();
     if (!r) return;
     alvo.useMediaCoordinateSpace(({ context: c }) => {
-      c.save(); c.lineJoin = 'round';
+      c.save(); c.lineJoin = 'round'; this.nomes = [];
       for (const d of this.lista()) {
         if (d.tipo === 'perfil') this[fundo ? 'pintarBarras' : 'pintarLinhas'](c, d);
         else if (!fundo) this[d.tipo === 'fib' ? 'pintarFib' : 'pintarVwap'](c, d, r);
@@ -288,7 +288,14 @@ export class Desenhos {
       if (nome === 'POC' || Math.abs(y - poc) > 13) this.nomeNaPonta(c, nome, y, cor);
     }
   }
-  nomeNaPonta(c, nome, y, cor) { c.font = LETRA_P; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = cor; c.fillText(nome, this.largura() - 5, y - 4); }
+  // Nome de uma linha, na ponta direita. Se já lá houver outro à mesma altura, fica ao lado dele.
+  nomeNaPonta(c, nome, y, cor) {
+    c.font = LETRA_P; c.textAlign = 'right'; c.textBaseline = 'alphabetic'; c.fillStyle = cor;
+    const w = c.measureText(nome).width;
+    let x = this.largura() - 5;
+    for (const o of [...this.nomes].sort((a, b) => b.x - a.x)) if (Math.abs(o.y - y) < 12 && x > o.x - o.w - 7 && x - w < o.x) x = o.x - o.w - 7;
+    this.nomes.push({ x, y, w }); c.fillText(nome, x, y - 4);
+  }
   // As pontas do que está escolhido e o que se está a desenhar
   pintarMao(c) {
     const bola = (x, y, r = 6) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = '#05080a'; c.fill(); c.lineWidth = 2; c.strokeStyle = css('--ciano'); c.stroke(); };

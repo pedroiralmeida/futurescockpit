@@ -19,7 +19,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.5.0';
+const VERSAO = '1.5.1';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -319,7 +319,7 @@ function indicadores() {
   const cs = [campo('Período', 'rsi', 2, 200), campo('Linha de cima', 'sobrecompra', 51, 99), campo('Linha de baixo', 'sobrevenda', 1, 49)];
   const fonte = el('select', { 'aria-label': 'Preço de que se faz o RSI' }, ...Object.keys(FONTES_RSI).map((q) => el('option', { value: q, selected: q === p.rsiFonte }, NOMES_FONTE_RSI[q])));
   // Divergências: os mesmos valores do "RSI Divergence Indicator" do TradingView
-  const dv = { esq: numero('Velas à esquerda do pivot', d.esq, 1, 50), dir: numero('Velas à direita do pivot', d.dir, 1, 50), min: numero('Distância mínima', d.min, 0, 500), max: numero('Distância máxima', d.max, 1, 500) };
+  const dv = { esq: numero('À esquerda', d.esq, 1, 50), dir: numero('À direita', d.dir, 1, 50), min: numero('No mínimo', d.min, 0, 500), max: numero('No máximo', d.max, 1, 500) };
   const caixinha = (texto, ligada) => { const i = el('input', { type: 'checkbox', checked: ligada }); return { el: el('label.escolha', {}, i, texto), i }; };
   const tipos = { bull: caixinha('Bullish', d.bull), bullEscondida: caixinha('Bullish escondida', d.bullEscondida), bear: caixinha('Bearish', d.bear), bearEscondida: caixinha('Bearish escondida', d.bearEscondida) };
   const escolha = (nome, opcoes, atual) => {
@@ -339,8 +339,11 @@ function indicadores() {
   };
   caixa.abrir('Ajustar indicadores', [
     el('div.campo', {}, el('h3', {}, 'RSI'), el('div.linha-3', {}, ...cs.map((c) => c.el)), el('label.campo', {}, el('span.rotulo', {}, 'Feito com o preço de'), el('div.entrada.com-lista', {}, fonte))),
-    el('div.campo', {}, el('h3', {}, 'Divergências do RSI'), el('div.linha-2', {}, dv.esq.el, dv.dir.el, dv.min.el, dv.max.el), el('div.linha-2', {}, ...Object.values(tipos).map((c) => c.el)),
-      el('small.s', {}, 'Ligam dois pivots do RSI quando o preço faz um novo extremo e o RSI não o acompanha: bullish nos fundos (aviso de subida), bearish nos topos (aviso de descida). As escondidas são o contrário e apontam para a continuação. Seguem as regras do bot de 15 minutos. A distância conta as velas entre os dois pivots. Um pivot só fica confirmado depois de fecharem as velas à direita dele.')),
+    el('div.campo', {}, el('h3', {}, 'Divergências do RSI'),
+      el('span.rotulo', {}, 'Velas de cada lado de um pivot'), el('div.linha-2', {}, dv.esq.el, dv.dir.el),
+      el('span.rotulo', {}, 'Velas entre os dois pivots'), el('div.linha-2', {}, dv.min.el, dv.max.el),
+      el('span.rotulo', {}, 'Desenhar'), el('div.linha-2', {}, ...Object.values(tipos).map((c) => c.el)),
+      el('small.s', {}, 'Ligam dois pivots do RSI quando o preço faz um novo extremo e o RSI não o acompanha: bullish nos fundos (aviso de subida), bearish nos topos (aviso de descida). As escondidas são o contrário e apontam para a continuação. Seguem as regras do bot de 15 minutos. Um pivot só fica confirmado depois de fecharem as velas à direita dele.')),
     el('div.campo', {}, el('h3', {}, 'CVD'), el('span.rotulo', {}, 'Volta a zero'), zero, el('small.s', {}, 'O CVD soma o que foi comprado a mercado menos o que foi vendido a mercado. “Todos os dias” recomeça à meia-noite UTC.')),
     el('div.campo', {}, el('h3', {}, 'Open interest (OI)'), el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.')),
     el('div.campo', {}, el('h3', {}, 'Liquidações (Liq)'), el('span.rotulo', {}, 'Somar'), liq, el('small.s', {}, 'São as posições que as bolsas fecharam à força, em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo. A Binance e a Bybit só as dão em direto, por isso só contam enquanto tiveres a app aberta nesta moeda. Para trás há o que a Gate e a OKX guardam, em barras mais apagadas. A Binance só publica a maior liquidação de cada segundo: numa cascata, o total fica abaixo do real.')),

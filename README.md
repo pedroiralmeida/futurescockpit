@@ -55,7 +55,8 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
   - Só contam as bolsas que publicam as liquidações sem pedir chave: Binance, Bybit, OKX e Gate. Não é o mercado inteiro.
   - A Binance e a Bybit só as dão em direto. Contam desde que se abre a moeda com o indicador ligado, mesmo noutra aba da app.
   - Para trás há o que a Gate guarda (somas por período, até 180 dias) e o que a OKX guarda (cerca de um dia). Essas barras ficam
-    mais apagadas, e a legenda diz de que bolsas é o número ("só OKX + Gate").
+    mais apagadas, e a legenda diz de que bolsas é o número: "só OKX + Gate", ou "OKX + Gate; Binance + Bybit em parte" na vela
+    em que se abriu a app.
   - A Binance só publica a maior liquidação de cada segundo em cada moeda: numa cascata, o total fica abaixo do real.
   - Se uma ligação cair, o tempo em baixo fica marcado: na Gate e na OKX vai-se buscar o que faltou; na Binance e na Bybit essa
     vela fica como incompleta.

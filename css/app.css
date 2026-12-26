@@ -278,7 +278,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .o-corpo > .abas { margin-top: -8px; } .o-corpo .abas button { min-height: 38px; }
 .o-topo { display: none; }
 .linha-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .linha-2 .entrada { padding-left: 12px; } .linha-2 .entrada input { font-size: 15px; }
-.linha-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .linha-3 .campo { align-content: end; }
+.linha-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .linha-3 .campo, .linha-2 .campo { align-content: end; }
 .alav { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 12px; } .alav input { grid-area: 2 / 1 / 3 / 3; } .alav output { font-weight: 600; }
 .corretoras { display: grid; border: 1px solid var(--linha); border-radius: 10px; padding: 4px; }
 .corretora { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; padding: 6px 10px; min-height: 36px; border-radius: 7px; color: var(--texto-2); }

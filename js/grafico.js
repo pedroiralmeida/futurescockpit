@@ -382,12 +382,14 @@ export class Grafico {
     const nomes = (l) => l.map((b) => NOMES_LIQ[b]).join(' + '), ativas = liq.bolsas.filter((b) => liq.estado[b] !== 'não tem'), uma = liq.bolsas.length === 1;
     if (!ativas.length) return [el('span', {}, `esta moeda não tem futuros ${uma ? 'na Binance' : 'na Binance, na Bybit, na OKX nem na Gate'}`)];
     if (!x) return [el('span', {}, 'a carregar')];
-    // As bolsas que têm esta vela inteira. As outras ainda não estavam a ser seguidas, ou a ligação caiu a meio.
-    const s = tempo(this.tf).s, tem = ativas.filter((b) => liq.cobre(b, x.t * 1000, (x.t + s) * 1000)), total = x.longs + x.shorts;
-    // Sem nenhuma bolsa a cobrir a vela e sem nada contado, não se sabe se houve liquidações
-    if (!tem.length && !total) return [el('span', {}, !liq.fontes().length ? 'a ligar' : 'sem dados aqui', uma && liq.fontes().length ? el('span.folga', {}, ': a Binance só dá as liquidações em direto') : null)];
+    // As bolsas que têm esta vela inteira, e as que só têm um bocado dela (começaram a ser seguidas a meio, ou a ligação caiu)
+    const s = tempo(this.tf).s, de = x.t * 1000, ate = de + s * 1000, tem = ativas.filter((b) => liq.cobre(b, de, ate)), total = x.longs + x.shorts;
+    const parte = ativas.filter((b) => !tem.includes(b) && liq.desdeQuando(b) !== null && liq.desdeQuando(b) < ate);
+    // Sem nenhuma bolsa a cobrir a vela, nem em parte, e sem nada contado, não se sabe se houve liquidações
+    if (!tem.length && !parte.length && !total) return [el('span', {}, !liq.fontes().length ? 'a ligar' : 'sem dados aqui', uma && liq.fontes().length ? el('span.folga', {}, ': a Binance só dá as liquidações em direto') : null)];
     // Em ecrãs estreitos não cabem os nomes: quando falta alguma bolsa, o total fica mais apagado, como as barras
-    const falta = tem.length < ativas.length, quais = el('span.folga', {}, !tem.length ? 'incompleta' : falta ? `só ${nomes(tem)}` : nomes(tem));
+    const falta = tem.length < ativas.length;
+    const quais = el('span.folga', {}, !falta ? nomes(tem) : [tem.length ? `${parte.length ? '' : 'só '}${nomes(tem)}` : '', parte.length ? `${nomes(parte)} em parte` : ''].filter(Boolean).join('; ') || 'incompleta');
     return [el(`b${falta ? '.parcial' : ''}`, {}, `${dolares(total)}\u202f$`), el('span', {}, 'longs ', el('b.short', {}, dolares(x.longs)), el('span.folga', {}, '\u202f$')), el('span', {}, 'shorts ', el('b.long', {}, dolares(x.shorts)), el('span.folga', {}, '\u202f$')), quais];
   }
 

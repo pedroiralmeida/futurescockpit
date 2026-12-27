@@ -93,6 +93,11 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 
 /* ---------- Topo ---------- */
 #topo { display: flex; align-items: center; gap: 14px; padding: 0 16px; padding-top: env(safe-area-inset-top, 0px); background: var(--painel); flex: none; }
+/* A seta de voltar: no telemóvel não aparece, porque o botão de voltar do sistema faz o mesmo */
+.voltar { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--texto); transition: background .15s; } .voltar:hover { background: var(--campo); } .voltar:disabled { background: none; color: var(--texto-3); opacity: .55; cursor: default; }
+.voltar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; } #topo > .voltar { margin: 0 -8px 0 -8px; }
+@media (max-width: 1079px) and (pointer: coarse) { .voltar { display: none; } }
+@media (max-width: 1079px) and (pointer: fine) { #g-topo > :is(.voltar, #escolher-moeda) { grid-area: 1 / 1; } #g-topo > .voltar { margin-left: -8px; align-self: center; } #escolher-moeda { margin-left: 36px; } }
 #marca { display: flex; align-items: center; gap: 10px; font-size: 16px; letter-spacing: -.01em; margin-right: 18px; } #marca img { border-radius: 7px; display: block; }
 #abas { display: flex; gap: 26px; } #abas button { min-height: 52px; font-size: 15px; } #abas button[aria-current=page]::after { bottom: 0; }
 .modo { margin-left: auto; min-height: 40px; display: flex; align-items: center; gap: 8px; white-space: nowrap; } .modo b { font-size: 15px; }
@@ -274,6 +279,8 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .pegas[hidden], .pega[hidden], #grafico.a-escolher .pegas { display: none; }
 .pega { position: absolute; inset: 0 0 auto; height: 0; color: var(--texto-2); }
 .pega.em-stop { color: var(--short); } .pega.em-alvo { color: var(--long); }
+.pega.em-ordem { color: var(--texto); }
+#tela.a-mexer-linha { cursor: ns-resize; }
 .pega.em-fecho .pega-linha { border-top-style: dashed; } /* uma ordem à espera: tracejada, como a linha que a app lhe desenha */
 .pega-linha { position: absolute; inset: 0 0 auto; border-top: 1px solid; display: none; }
 .pega:is(.com-linha, .a-arrastar, .pendente) .pega-linha { display: block; } .pega.a-arrastar.fora .pega-linha { display: none; } .pega.com-linha.fora .pega-linha { display: block; }
@@ -287,7 +294,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .pega-tirar { position: relative; width: 22px; display: grid; place-items: center; color: var(--texto-3); border-left: 1px solid var(--linha); border-radius: 0 7px 7px 0; }
 .pega-tirar:hover { color: var(--texto); background: var(--campo); }
 .pega-tirar svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.pega.em-entrada .pega-tirar, .pega.a-arrastar .pega-tirar { display: none; }
+.pega:is(.em-entrada, .em-ordem) .pega-tirar, .pega.a-arrastar .pega-tirar { display: none; }
 .pega.a-arrastar, .pega.pendente { z-index: 1; } /* a que se arrasta passa por cima das outras */
 .pega.a-arrastar .pega-corpo { cursor: grabbing; } .pega.a-arrastar .pega-caixa { background: var(--campo); box-shadow: 0 6px 20px #000c; }
 .pega.fora .pega-caixa, .pega.pendente .pega-caixa { opacity: .55; } .pega.pendente .pega-corpo { cursor: progress; }

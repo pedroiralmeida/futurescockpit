@@ -35,10 +35,6 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   const eAlvo = entrada('alvo', { rotulo: 'Preço do alvo', noGrafico: true });
   const cPreco = el('div.campo', {}, el('span.rotulo', {}, 'Preço da ordem'), ePreco.caixa);
   const fQuanto = el('div.fichas');
-  const fStop = el('div.fichas', {}, [0.01, 0.02, 0.03, 0.05].map((x) => el('button', { onclick: () => { eStop.por(ref() * (1 - sinal() * x)); atualizar(); } }, pct(x, 0))));
-  const fAlvo = el('div.fichas', {}, [1, 2, 3].map((x) => el('button', { title: `Ganha ${x} vezes o que arriscas`, onclick: () => {
-    if (!(f.stop > 0)) return aviso('Define primeiro o stop: estes botões põem o alvo a 1, 2 ou 3 vezes essa distância.');
-    eAlvo.por(ref() + sinal() * x * Math.abs(ref() - f.stop)); atualizar(); } }, `${x}×`)));
 
   const alcance = el('input', { type: 'range', min: 1, max: 10, step: 1, 'aria-label': 'Alavancagem', oninput: () => { f.alav = Number(alcance.value); atualizar(); } });
   const vAlav = el('output', {}, '');
@@ -52,7 +48,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     el('div.o-corpo', {}, sLado, sTipo, cPreco,
       el('div.campo', {}, sTam, eQuanto.caixa, fQuanto),
       el('div.alav', {}, el('span.rotulo', {}, 'Alavancagem'), alcance, vAlav),
-      el('div.linha-2', {}, el('div.campo', {}, el('span.rotulo', {}, 'Stop'), eStop.caixa, fStop), el('div.campo', {}, el('span.rotulo', {}, 'Alvo (× o risco)'), eAlvo.caixa, fAlvo)),
+      el('div.linha-2', {}, el('div.campo', {}, el('span.rotulo', {}, 'Stop'), eStop.caixa), el('div.campo', {}, el('span.rotulo', {}, 'Alvo'), eAlvo.caixa)),
       r.el,
       el('div.campo', {}, el('span.rotulo', {}, 'Corretora, com o custo de abrir e fechar'), lCorretoras, razao), dl),
     el('div.o-fim', {}, erro, botao));
@@ -124,7 +120,10 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     botao.className = `cta ${f.lado}`;
     botao.textContent = aEnviar ? 'A enviar…' : f.tipo === 'limite' ? `Pôr ordem ${f.lado} em ${f.moeda}` : `Abrir ${f.lado} em ${f.moeda}`;
     botao.disabled = aEnviar || !!e || !(v > 0) || !escolha.id;
-    grafico.rascunho?.([{ preco: f.tipo === 'limite' ? f.preco : 0, cor: 'texto', texto: 'Ordem', tracejada: true }, { preco: f.stop, cor: 'short', texto: 'Stop', tracejada: true }, { preco: f.alvo, cor: 'long', texto: 'Alvo', tracejada: true }]);
+    grafico.rascunho?.([{ preco: f.tipo === 'limite' ? f.preco : 0, cor: 'texto', texto: 'Ordem', tracejada: true }, { preco: f.stop, cor: 'short', texto: 'Stop', tracejada: true }, { preco: f.alvo, cor: 'long', texto: 'Alvo', tracejada: true }],
+      // O que as etiquetas de arrastar no gráfico precisam de saber desta ordem. por(que, preço) muda o campo; sem preço, limpa-o.
+      p > 0 && { moeda: f.moeda, lado: f.lado, entrada: entradaPx, liq, ordem: f.tipo === 'limite' ? f.preco : null, stop: f.stop, alvo: f.alvo, resultado: em,
+        por: (que, px) => { ({ ordem: ePreco, stop: eStop, alvo: eAlvo })[que].por(px ?? NaN); atualizar(); } });
   }
 
   // As linhas são sempre as mesmas e só muda o que está escrito nelas: se fossem refeitas a cada preço, um toque dado

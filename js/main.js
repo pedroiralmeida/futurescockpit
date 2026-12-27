@@ -20,7 +20,7 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 
-const VERSAO = '1.6.4';
+const VERSAO = '1.6.5';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -126,7 +126,9 @@ const pilha = []; // o estado de cada entrada do histórico (as que se conhecem)
 let pos = history.state?.fc === 1 ? history.state.n : 0, aRecuar = false, aRepor = false, aConferir = false;
 const entrada = (n) => ({ fc: 1, n, e: pilha[n] });
 const trocarEntrada = (s) => { pilha[pos] = s; history.replaceState(entrada(pos), ''); };
-function recuar(n) { aRecuar = true; pos -= n; history.go(-n); }
+function recuar(n) { aRecuar = true; pos -= n; history.go(-n); haAntes(); }
+// A seta do topo faz o mesmo que o botão de voltar do telemóvel; sem nada para desfazer, fica apagada
+const haAntes = () => { for (const b of $$('.voltar')) b.disabled = pos < 1; };
 // Chama-se sempre que muda o que está à vista. A conferência faz-se no fim do gesto, para vários passos seguidos darem uma entrada só.
 function guardarVolta() { if (aConferir) return; aConferir = true; queueMicrotask(() => { aConferir = false; conferir(); }); }
 function conferir() {
@@ -145,7 +147,7 @@ function conferir() {
   if (fechou) return trocarEntrada(s);
   // Andar de um lado para o outro entre os mesmos dois sítios não enche o histórico
   if (!abriu && !ct.length && pos >= 2 && igual(s, pilha[pos - 1]) && igual(t, pilha[pos - 2])) return recuar(1);
-  pilha.length = pos + 1; pilha.push(s); pos++; history.pushState(entrada(pos), '');
+  pilha.length = pos + 1; pilha.push(s); pos++; history.pushState(entrada(pos), ''); haAntes();
 }
 // Põe a app como estava numa entrada do histórico
 function repor(s) {
@@ -169,11 +171,15 @@ function repor(s) {
 }
 addEventListener('popstate', (e) => {
   const st = e.state?.fc === 1 ? e.state : null;
-  if (aRecuar) { aRecuar = false; if (st) { pos = st.n; pilha[pos] ||= st.e; } return conferir(); } // foi a própria app a recuar
-  if (!st) { pos = 0; pilha.length = 0; return conferir(); } // entrada que não é da app: fica-se como se está
-  pos = st.n; pilha[pos] = st.e;
+  if (st) pos = st.n; else if (!aRecuar) pos = 0;
+  haAntes();
+  if (aRecuar) { aRecuar = false; if (st) pilha[pos] ||= st.e; return conferir(); } // foi a própria app a recuar
+  if (!st) { pilha.length = 0; return conferir(); } // entrada que não é da app: fica-se como se está
+  pilha[pos] = st.e;
   repor(st.e);
 });
+for (const b of $$('.voltar')) b.onclick = () => { if (pos > 0) history.back(); };
+haAntes();
 for (const b of $$('#barra button, #abas button')) b.onclick = () => ir(b.dataset.ir);
 $('#abrir-conta').onclick = () => { if (corpo.classList.contains('conta-aberta')) fecharConta(); else ir('conta'); };
 function fecharConta() { corpo.classList.remove('conta-aberta'); guardarVolta(); }
@@ -214,7 +220,7 @@ function modo() {
 }
 
 // ---------- Gráfico ----------
-let rascunho = [], linhasPostas = '', avisoRede = '';
+let rascunho = [], bilhete = null, linhasPostas = '', avisoRede = '';
 // O que se vê no gráfico: na aba Gráfico, só as velas; na aba Indicadores, só o escolhido
 const vista = () => (ecra() === 'indicadores' ? { ...estado.prefs.aba, maximiza: true, peso: $('#tela').clientHeight < 320 ? 0.3 : 0.5 } : { preco: true }); // num ecrã baixo, as velas cedem altura aos indicadores
 const AVISOS = { erro: 'Não consegui carregar as velas. Vou tentar outra vez daqui a pouco.', 'sem grafico': 'Não há dados desta moeda nas fontes que a app usa.' };
@@ -295,11 +301,11 @@ function linhas() {
   }
   const s = JSON.stringify(l);
   if (s !== linhasPostas) { linhasPostas = s; grafico.porLinhas(l); }
-  pegas.desenhar(ecra() !== 'indicadores');
+  pegas.desenhar(ecra() !== 'indicadores', bilhete);
 }
 // O que o bilhete e as posições podem pedir ao gráfico
 const noGrafico = {
-  rascunho(l) { rascunho = l; linhas(); },
+  rascunho(l, b) { rascunho = l; bilhete = b || null; linhas(); },
   async pedirPreco(texto) {
     const tinha = corpo.classList.contains('ordem-aberta');
     corpo.classList.remove('ordem-aberta'); ordemSuspensa = tinha;

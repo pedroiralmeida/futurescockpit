@@ -54,9 +54,12 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 
 ## O que mudou na versão 1.6
 
-- **Ordens: tocar no nome da moeda** abre-a no gráfico (1.6.4).
-- **Correção** (1.6.4): no preço da ordem limite não se conseguia escrever um valor começado por "0,0". A app trocava-o pelo preço
-  atual a meio da escrita.
+- **Seta de voltar atrás** (1.6.5), no topo. Desfaz o último passo: mudar de aba ou de moeda, abrir uma janela, maximizar um painel. É o
+  mesmo que o botão de voltar do telemóvel já fazia, para a app instalada no computador, onde não há nenhum.
+- **Arrastar as linhas do bilhete** (1.6.5). Ao preparar uma ordem, o stop, o alvo e o preço da ordem limite arrastam-se no gráfico,
+  pela linha ou pela etiqueta, e o campo do bilhete muda ao mesmo tempo. Com o rato, também se agarram pela linha o stop, o alvo e
+  as ordens de fecho das posições abertas; com o dedo, nessas só pela etiqueta, para não as mudar sem querer. Os botões com valores
+  já feitos para o stop e para o alvo saíram do bilhete.
 - **Hot coins com 30 moedas** (1.6.3). Antes só apareciam as que passavam de 3 vezes o normal com bastante volume, e eram poucas.
   Agora a lista completa-se com as seguintes, que podem ter menos volume (a partir de 5 M$ nos futuros da Binance e de 1 M$ nas
   outras fontes) ou estar só um pouco acima do normal.

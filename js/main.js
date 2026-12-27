@@ -21,7 +21,7 @@ import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes } from './atualizar.js';
 
-const VERSAO = '1.7.1';
+const VERSAO = '1.7.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -362,7 +362,7 @@ function ajustarIndicador(q) {
     },
     oi() {
       const so = escolha('Bolsas do open interest', [['todas', 'Binance, Bybit e Gate'], ['binance', 'Só a Binance']], p.oi.so), em = escolha('Unidade do open interest', [['moeda', 'Moedas'], ['dolar', 'Dólares']], p.oi.em);
-      return ['Open interest', [el('div.campo', {}, el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Só há dados dos últimos 30 dias.'))], () => ({ oi: { so: so.valor, em: em.valor } })];
+      return ['Open interest', [el('div.campo', {}, el('span.rotulo', {}, 'Somar'), so, el('span.rotulo', {}, 'Mostrar em'), em, el('small.s', {}, 'São os contratos abertos neste momento. Se sobe, está a entrar dinheiro novo em posições; se desce, estão a fechar-se. Recua no gráfico para ver o que é mais antigo: na Binance vai até ao fim de 2021 (na BTC, a setembro de 2020). A Gate só guarda 180 dias; para trás, conta-se o peso que ela tinha.'))], () => ({ oi: { so: so.valor, em: em.valor } })];
     },
     liq() {
       const so = escolha('Bolsas das liquidações', [['todas', 'Todas'], ['binance', 'Só a Binance']], p.liq.so);

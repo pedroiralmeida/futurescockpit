@@ -6,7 +6,7 @@ import * as sim from './conta.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
-import { instalada, instalar, mudouInstalar } from './instalar.js';
+import { instalada, instalar, mudouInstalar, temBotoes, tirarBotoes } from './instalar.js';
 import { procurar, vista } from './atualizar.js';
 
 const MAX = 3;
@@ -27,6 +27,8 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   // ---------- Instalar ----------
   const blocoInstalar = () => !instalada() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Instalar a app'), el('button.simples', { onclick: () => instalar(caixa) }, 'Instalar')),
     el('p.s', {}, 'Fica com ícone próprio e abre em ecrã inteiro, sem a barra do browser.'));
+  const blocoBotoes = () => temBotoes() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Botões do Chrome no topo'), el('button.simples', { onclick: () => tirarBotoes(caixa) }, 'Tirar')),
+    el('p.s', {}, 'O do zoom, o das extensões e os três pontos, ao lado do minimizar.'));
 
   // ---------- Saldos e corretoras ----------
   function blocoCorretoras() {
@@ -214,7 +216,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     const a = document.activeElement;
     if (a && corpo.contains(a) && a.matches('input[type=text]')) { pendente = true; return; }
     pendente = false;
-    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoVersao(), blocoTradingView(), blocoFim()].filter(Boolean));
+    corpo.replaceChildren(...[blocoInstalar(), blocoBotoes(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoVersao(), blocoTradingView(), blocoFim()].filter(Boolean));
   }
   corpo.addEventListener('focusout', adiar(() => { if (pendente) desenhar(); }, 120));
   mudou.ouvir(desenhar); srv.servidor.mudou.ouvir(desenhar); sync.mudouSync.ouvir(desenhar); mudouInstalar.ouvir(desenhar);

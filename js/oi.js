@@ -2,13 +2,18 @@
 // e desce quando elas se fecham.
 //
 // Lê-se diretamente de três bolsas. Um contrato junta sempre um long e um short: a Binance conta-o uma vez, a Bybit e a Gate
-// contam os dois lados, por isso essas dividem-se por dois. A Binance só guarda os últimos 30 dias.
-import { pedir } from './util.js';
+// contam os dois lados, por isso essas dividem-se por dois.
+//
+// Até onde se pode recuar: a API da Binance dá 30 dias e para trás há os ficheiros diários dela (ver oi-antigo.js), a Bybit guarda tudo
+// e a Gate 180 dias. O que tem mais de 30 dias só se vai buscar quando se recua no gráfico até lá.
+import { pedir, mediana } from './util.js';
 import { moedas } from './mercado.js';
 
 export const NOMES_OI = { binance: 'Binance', bybit: 'Bybit', gate: 'Gate' };
 const FAPI = 'https://fapi.binance.com', BYBIT = 'https://api.bybit.com/v5/market', GATE = 'https://api.gateio.ws/api/v4/futures/usdt';
-const HISTORICO = 30 * 86400 - 3600;
+const DIA = 86400, HISTORICO = 30 * DIA - 3600, GATE_GUARDA = 180 * DIA - 7200;
+export const OI_COMECA = Date.UTC(2020, 8, 1) / 1000; // o primeiro ficheiro da Binance
+const FICHEIROS_DESDE = Date.UTC(2021, 11, 3) / 1000; // uma moeda com ficheiros desde aqui já existia antes, só que não há registo
 
 // De quanto em quanto tempo há um ponto, para cada tempo de vela. São mais finos do que a vela, para ela ter máximo e mínimo. O mais
 // fino que existe são 5 minutos: as velas de 1 e de 5 minutos só ganham pavios com o que se lê em direto.
@@ -33,14 +38,19 @@ async function simboloBybit(moeda) {
 }
 const umLado = (x) => (x.singleOpenInterest ? Number(x.singleOpenInterest) : Number(x.openInterest) / 2);
 
-// historico(moeda, período, de, ate) devolve [[instante, moedas]]; agora(moeda) devolve as moedas; null se a moeda não existir lá
+// historico(moeda, período, de, ate, aberturas) devolve [[instante, moedas]]; agora(moeda) devolve as moedas; null se a moeda não
+// existir lá. aberturas: ver oi-antigo.js
 const FONTES = {
   binance: {
-    async historico(moeda, p, de, ate) {
+    async historico(moeda, p, de, ate, aberturas) {
       const f = moedas.get(moeda)?.futuros;
       if (!f) return null;
-      const r = await Promise.all(partir(de, ate, p, 500).map(([a, b]) => pedir2(`${FAPI}/futures/data/openInterestHist?symbol=${f.s}&period=${NOME[p]}&limit=500&startTime=${a * 1000}&endTime=${b * 1000}`)));
-      return r.flat().map((x) => [x.timestamp / 1000, Number(x.sumOpenInterest) * f.e]);
+      const corte = Math.ceil((Date.now() / 1000 - HISTORICO) / p) * p; // daqui para a frente responde a API
+      const [antigos, ...r] = await Promise.all([
+        de < corte ? import('./oi-antigo.js').then((m) => m.pontosAntigos(f.s, f.e, p, de, Math.min(ate, corte - p), aberturas)) : [],
+        ...partir(Math.max(de, corte), ate, p, 500).map(([a, b]) => pedir2(`${FAPI}/futures/data/openInterestHist?symbol=${f.s}&period=${NOME[p]}&limit=500&startTime=${a * 1000}&endTime=${b * 1000}`)),
+      ]);
+      return [...antigos, ...r.flat().map((x) => [x.timestamp / 1000, Number(x.sumOpenInterest) * f.e])];
     },
     async agora(moeda) {
       const f = moedas.get(moeda)?.futuros;
@@ -62,6 +72,8 @@ const FONTES = {
   gate: {
     // Aqui cada ponto traz a hora a que o período começou, mas o valor é o do fim
     async historico(moeda, p, de, ate) {
+      de = Math.max(de, Math.ceil((Date.now() / 1000 - GATE_GUARDA) / p + 1) * p);
+      if (ate < de) return [];
       try {
         const r = (await Promise.all(partir(de - p, ate, p, 2000).map(([a, b]) => pedir2(`${GATE}/contract_stats?contract=${moeda}_USDT&interval=${NOME[p]}&from=${a}&limit=${Math.round((b - a) / p) + 1}`)))).flat();
         return r.filter((x) => x.mark_price > 0).map((x) => [x.time + p, x.open_interest_usd / x.mark_price / 2]);
@@ -79,10 +91,11 @@ const FONTES = {
 // O open interest de um gráfico aberto. As bolsas que contam ficam decididas ao abrir: se uma falhar a meio, as velas não dão um salto.
 export class OpenInterest {
   constructor(moeda, tf, soBinance) {
-    Object.assign(this, { moeda, p: PERIODO[tf] || 3600, pedir: soBinance ? ['binance'] : ['binance', 'bybit', 'gate'], fontes: null, pontos: {}, de: 0, ate: 0, amostras: [], falhas: [] });
+    // pontos: Map por bolsa; primeiro e ultimo: o instante do ponto mais antigo e do mais novo de cada uma; de e ate: o que já se pediu
+    Object.assign(this, { moeda, p: PERIODO[tf] || 3600, pedir: soBinance ? ['binance'] : ['binance', 'bybit', 'gate'], fontes: null, pontos: {}, primeiro: {}, ultimo: {}, de: 0, ate: 0, amostras: [], falhas: [], tras: {}, pesos: {} });
   }
 
-  // Vai buscar os pontos entre dois instantes (em segundos). Se já houver uma parte, pede só o que falta de cada lado.
+  // Vai buscar os pontos entre dois instantes (em segundos), dentro dos últimos 30 dias. Se já houver uma parte, pede só o que falta.
   async carregar(de, ate) {
     const { p } = this, agora = Date.now() / 1000;
     de = Math.max(Math.floor(de / p) * p, Math.ceil((agora - HISTORICO) / p) * p); ate = Math.floor(Math.min(ate, agora) / p) * p;
@@ -95,17 +108,32 @@ export class OpenInterest {
     }
     await this.juntar(de, ate);
   }
-  async juntar(de, ate) {
-    const { p } = this, quais = this.fontes ?? this.pedir, r = await Promise.allSettled(quais.map((f) => FONTES[f].historico(this.moeda, p, de, ate)));
+  // Para trás do que já se tem, um troço de cada vez, até ao instante que se quer
+  async recuar(alvo, aberturas) {
+    const { p } = this, troco = Math.min(60 * DIA, Math.max(10 * DIA, 300 * p));
+    alvo = Math.max(OI_COMECA, Math.floor(alvo / p) * p);
+    if (this.fontes?.length && alvo < this.de) await this.juntar(Math.max(alvo, this.de - troco), this.de - p, aberturas);
+  }
+  async juntar(de, ate, aberturas) {
+    const { p } = this, quais = this.fontes ?? this.pedir, r = await Promise.allSettled(quais.map((f) => FONTES[f].historico(this.moeda, p, de, ate, aberturas)));
     // Com as bolsas já decididas, um troço que falha fica por pedir (volta a tentar-se mais tarde) em vez de deixar um buraco para sempre
     if (this.fontes && r.some((x) => x.status === 'rejected')) throw r.find((x) => x.status === 'rejected').reason;
     if (!this.fontes) {
       this.falhas = quais.filter((_, i) => r[i].status === 'rejected');
       this.fontes = quais.filter((_, i) => r[i].value?.some(([t, q]) => q > 0 && t <= ate + 60));
     }
-    quais.forEach((f, i) => { if (this.fontes.includes(f)) for (const [t, q] of r[i].value || []) if (q > 0 && t <= ate + 60) (this.pontos[f] ||= new Map()).set(Math.round(t / p) * p, q); });
-    this.de = this.de ? Math.min(this.de, de) : de;
-    this.ate = this.fontes.length ? Math.min(...this.fontes.map((f) => Math.max(...this.pontos[f].keys()))) : 0;
+    quais.forEach((f, i) => {
+      if (!this.fontes.includes(f)) return;
+      const m = (this.pontos[f] ||= new Map());
+      for (const [t, q] of r[i].value || []) {
+        if (!(q > 0 && t <= ate + 60)) continue;
+        const k = Math.round(t / p) * p;
+        m.set(k, q);
+        this.primeiro[f] = Math.min(this.primeiro[f] ?? k, k); this.ultimo[f] = Math.max(this.ultimo[f] ?? k, k);
+      }
+    });
+    this.de = this.de ? Math.min(this.de, de) : de; this.tras = {}; this.pesos = {};
+    this.ate = this.fontes.length ? Math.min(...this.fontes.map((f) => this.ultimo[f])) : 0;
   }
 
   // Valor deste momento, somado. Fica guardado: as bolsas demoram um ou dois minutos a publicar cada ponto.
@@ -115,16 +143,50 @@ export class OpenInterest {
     if (r.every((q) => q > 0)) { this.amostras.push([Date.now() / 1000, r.reduce((s, q) => s + q, 0)]); if (this.amostras.length > 2000) this.amostras.splice(0, 500); }
   }
 
+  // O que há para trás do primeiro ponto de uma bolsa: '' se ainda não se procurou o bastante; 'nasceu' se a moeda só lá entrou nesse
+  // dia (antes disso não havia contratos nenhuns); 'acaba' se é a bolsa que não guarda mais para trás.
+  antes(f) {
+    if (this.tras[f]) return this.tras[f];
+    const p1 = this.primeiro[f], agora = Date.now() / 1000;
+    if (f === 'gate' && p1 < agora - GATE_GUARDA + 3 * DIA) return (this.tras.gate = 'acaba');
+    if (p1 - this.de <= 3 * DIA) return '';
+    if (f === 'gate') return (this.tras.gate = 'nasceu');
+    if (f === 'binance') return (this.tras.binance = p1 > FICHEIROS_DESDE ? 'nasceu' : 'acaba');
+    // Na Bybit não se sabe. Uma moeda acabada de entrar começa com poucos contratos abertos, e uma série cortada a meio não.
+    const depois = [];
+    for (let g = p1; g < p1 + 10 * DIA; g += this.p) if (this.pontos[f].has(g)) depois.push(this.pontos[f].get(g));
+    return (this.tras[f] = depois[0] < mediana(depois) / 2 ? 'nasceu' : 'acaba');
+  }
+  // Quantas vezes a soma com esta bolsa era maior do que sem ela, nos primeiros dias que ela ainda guarda. Contam as que continuam para trás.
+  pesoDe(f) {
+    if (this.pesos[f]) return this.pesos[f];
+    const p1 = this.primeiro[f], outras = this.fontes.filter((x) => x !== f && this.primeiro[x] < p1), r = [];
+    for (let g = p1; g < p1 + 10 * DIA; g += this.p) {
+      const q = this.pontos[f].get(g), s = outras.reduce((t, x) => t + (this.pontos[x].get(g) ?? NaN), 0);
+      if (q > 0 && s > 0) r.push(1 + q / s);
+    }
+    return (this.pesos[f] = r.length ? mediana(r) : 1);
+  }
+  // Que bolsas têm um ponto neste instante, e se a soma conta com o peso de outra que não guarda tanto tempo
+  quais(t) {
+    const fs = this.fontes || [], tem = fs.filter((f) => t >= this.primeiro[f]);
+    return { tem, estimado: fs.some((f) => !tem.includes(f) && this.antes(f) === 'acaba') };
+  }
+
   // Soma das bolsas num instante, com o último ponto que cada uma já tinha dado. Se faltar alguma, não há valor.
+  // Para trás do que uma bolsa guarda, a soma das outras multiplica-se pelo peso que ela tinha: sem isso o gráfico dava ali um salto que
+  // nunca aconteceu.
   em(t) {
     const g = Math.floor(t / this.p) * this.p;
-    let soma = 0;
+    let soma = 0, vezes = 1;
     for (const f of this.fontes || []) {
       const q = this.pontos[f].get(g) ?? this.pontos[f].get(g - this.p);
-      if (q === undefined) return null;
-      soma += q;
+      if (q !== undefined) { soma += q; continue; }
+      const a = g < this.primeiro[f] ? this.antes(f) : '';
+      if (!a || (a === 'acaba' && f === 'binance')) return null; // a Binance é a maior: sem ela não se faz a conta
+      if (a === 'acaba') vezes *= this.pesoDe(f);
     }
-    return soma || null;
+    return soma ? soma * vezes : null;
   }
   // Uma vela por vela do gráfico: { o, h, l, c }. Abre onde a anterior fechou; o máximo e o mínimo saem dos pontos das bolsas que
   // caem dentro dela e, na parte que elas ainda não publicaram, do que se foi lendo em direto.

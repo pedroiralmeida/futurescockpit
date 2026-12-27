@@ -8,7 +8,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Android (Chrome):** abre o link e toca em **Instalar**, na barra de cima. Também dá pelo menu ⋮, em **Instalar app** ou
   **Adicionar ao ecrã principal** e depois **Instalar**. "Criar atalho" só põe um link.
 - **iPhone (Safari):** Partilhar e depois **Adicionar ao ecrã principal**.
-- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço.
+- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço. Para a janela não ter os botões do Chrome no topo, em
+  **Conta → Botões do Chrome no topo → Tirar**.
 
 ## O que faz
 
@@ -37,7 +38,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
     60 velas entre os dois, bullish e bearish ligadas, escondidas desligadas. As regras estão no princípio de `js/divergencias.js`.
   - CVD: soma `2 × volume comprador − volume` de cada vela.
   - Open interest, em velas: verde quando entram contratos nessa vela, vermelha quando saem. Binance + Bybit + Gate, ou só a Binance,
-    em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
+    em moedas ou em dólares. Cada contrato conta uma vez. Recuando no gráfico, vai até ao fim de 2021 (na BTC, a setembro de 2020):
+    para trás dos 30 dias da API, a Binance publica um ficheiro por dia. A Gate só guarda 180 dias; antes disso soma-se o peso que ela
+    tinha, e a legenda marca o valor com ≈.
   - Liquidações, em barras por vela e em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo.
     Binance + Bybit + OKX + Gate, ou só a Binance. Os limites estão mais abaixo.
 - **Aba Hot coins**: as 50 moedas que estão a negociar mais acima do normal delas. Compara o volume das últimas 24 horas com
@@ -68,6 +71,10 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 
 ## O que mudou na versão 1.7
 
+- **Open interest para trás dos 30 dias** (1.7.2). Recua-se no gráfico e ele vai buscar o que falta, só para o que está à vista. O que já
+  aparecia dos últimos 30 dias ficou como estava.
+- **Janela sem os botões do Chrome** (1.7.2). O zoom, as extensões e os três pontos ao lado do minimizar são do Chrome e uma página não
+  os pode esconder. Em Conta, na app instalada no Windows, "Tirar" dá o texto para criar um atalho que abre a app sem eles.
 - **Stops e alvos parciais** (1.7.1). Em cada stop e em cada alvo escolhe-se que parte da posição fecha: 25, 50, 75, 100 % ou outra. Pode
   haver vários de cada, no bilhete e nas posições abertas, e todos se arrastam no gráfico. Se fechares uma parte da posição, os que
   sobram encolhem na mesma proporção. As ordens de fecho a limite passaram a ser o mesmo que um alvo parcial. As percentagens de preço
@@ -173,7 +180,7 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/mercado.js` | Velas e lista de moedas: Binance futuros; se não houver, Binance à vista; depois Hyperliquid |
 | `js/indicadores.js` | RSI e CVD |
 | `js/divergencias.js` | Pivots e divergências do RSI, pelas regras do bot de 15 minutos |
-| `js/oi.js` | Open interest de cada bolsa, e as velas que se fazem com ele |
+| `js/oi.js`, `js/oi-antigo.js` | Open interest de cada bolsa, e as velas que se fazem com ele; o que tem mais de 30 dias |
 | `js/liquidacoes.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela |
 | `js/funding.js` | Funding da Binance e da MEXC |
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |

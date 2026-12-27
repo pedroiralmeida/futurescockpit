@@ -3,10 +3,10 @@
 import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, HistogramSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
 import { velas as pedirVelas, seguirVelas, garantirMoeda, tempo, TEMPOS, fonteDe, NOMES_FONTE } from './mercado.js';
 import { Rsi, cvd, delta } from './indicadores.js';
-import { OpenInterest, NOMES_OI } from './oi.js';
+import { OpenInterest, NOMES_OI, OI_COMECA } from './oi.js';
 import { Liquidacoes, NOMES_LIQ } from './liquidacoes.js';
 import { divergencias, ETIQUETAS } from './divergencias.js';
-import { el, num, comSinal, curto, preco, casasDoPreco, adiar, ICONES } from './util.js';
+import { el, num, comSinal, curto, preco, casasDoPreco, adiar, limitar, ICONES } from './util.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' });
@@ -20,6 +20,7 @@ export const FONTES_RSI = { c: (v) => v.c, o: (v) => v.o, h: (v) => v.h, l: (v) 
 // Dólares sem sinal e sem cêntimos, para as liquidações (os longs liquidados desenham-se para baixo, mas o valor é positivo)
 const dolares = (x) => { const a = Math.abs(x); return a < 0.5 ? '0' : a < 1e4 ? num(a, 0) : curto(a); };
 export const LETRA = "Inter, 'Segoe UI', system-ui, sans-serif";
+const COM_ANO = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); // para velas de outro ano
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
 export class Grafico {
@@ -37,7 +38,7 @@ export class Grafico {
       rightPriceScale: { borderColor: css('--linha'), minimumWidth: 66 },
       timeScale: { borderColor: css('--linha'), timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 7, minBarSpacing: 1.2,
         tickMarkFormatter: (t, tipo) => (tipo >= 3 ? HORA.format(t * 1000) : tipo === 2 ? DIA.format(t * 1000) : tipo === 1 ? new Date(t * 1000).toLocaleDateString('pt-PT', { month: 'long' }) : String(new Date(t * 1000).getUTCFullYear())) },
-      localization: { timeFormatter: (t) => (tempo(this.tf).s >= 86400 ? SO_DIA : COMPLETA).format(t * 1000) },
+      localization: { timeFormatter: (t) => (tempo(this.tf).s >= 86400 ? SO_DIA : new Date(t * 1000).getFullYear() === new Date().getFullYear() ? COMPLETA : COM_ANO).format(t * 1000) },
       handleScale: { axisPressedMouseMove: { time: true, price: true } },
       kineticScroll: { touch: true, mouse: false },
     });
@@ -47,10 +48,12 @@ export class Grafico {
     tela.append(...Object.values(this.legendas), ...Object.values(this.maximizadores));
     this.chart.timeScale().subscribeSizeChange(() => this.arrumarBotoes()); // a escala dos preços alargou ou encolheu
     this.chart.subscribeDblClick((p) => { const q = p.point && this.paineis[p.paneIndex ?? 0]; if (q && q !== 'preco') this.maximizar(q); }); // nas velas, os toques são para desenhar
+    this.recuarOi = adiar(() => this.oiParaTras(), 200);
     this.recalcular(); this.montar();
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r) return;
       if (r.from < 60) this.maisAntigas();
+      this.recuarOi();
       this.aoAfastar(r.to < this.velas.length - 3);
     });
     this.chart.subscribeCrosshairMove((p) => { this.cursor = p.time && p.point ? p.time : null; this.legendar(); });
@@ -338,7 +341,27 @@ export class Grafico {
     }, 15000);
     // Um pedido de cada vez: mudar de aba e carregar velas podem pedir quase ao mesmo tempo
     oi.fila = (oi.fila || Promise.resolve()).catch(() => {}).then(() => oi.carregar(de, ate));
-    try { await oi.fila; if (certo()) { this.pintarOi(); await passo(); } } catch (e) { console.warn(e); }
+    try { await oi.fila; if (certo()) { this.pintarOi(); this.recuarOi(); await passo(); } } catch (e) { console.warn(e); }
+  }
+  // O que tem mais de 30 dias vai-se buscar só até onde se está a ver, e mais meio ecrã, um troço de cada vez
+  async oiParaTras() {
+    const { oi } = this, certo = () => this.oi === oi && this.series.oi && this.velas.length && !document.hidden;
+    if (!oi?.fontes?.length || oi.aRecuar || !certo()) return;
+    const alvo = () => { const r = certo() && this.chart.timeScale().getVisibleLogicalRange(); return r ? this.tempoEm(limitar(Math.floor(r.from - (r.to - r.from) / 2), 0, this.velas.length - 1)) : Infinity; };
+    oi.aRecuar = true;
+    try {
+      while (alvo() < oi.de && oi.de > OI_COMECA) {
+        const s = tempo(this.tf).s, aberturas = s <= 3600 ? new Map(this.velas.map((v) => [v.t, v.o])) : null;
+        this.legendar();
+        await (oi.fila = oi.fila.catch(() => {}).then(() => oi.recuar(alvo(), aberturas)));
+        oi.semSorte = 0;
+        if (certo()) this.pintarOi();
+      }
+    } catch (e) {
+      console.warn(e); oi.semSorte = (oi.semSorte || 0) + 1;
+      if (oi.semSorte < 4) setTimeout(() => this.recuarOi(), 4000 * oi.semSorte);
+    } finally { oi.aRecuar = false; }
+    if (this.oi === oi) this.legendar();
   }
   pintarOi() {
     if (!this.series.oi) return;
@@ -354,9 +377,13 @@ export class Grafico {
     if (!oi?.fontes) return [el('span', {}, 'a carregar')];
     const nomes = (l) => l.map((f) => NOMES_OI[f]).join(' + ');
     if (!oi.fontes.length) return [el('span', {}, oi.falhas.length ? `não consegui ler: ${nomes(oi.falhas)}. Vou tentar outra vez` : `esta moeda não tem futuros ${oi.pedir.length === 1 ? 'na Binance' : 'na Binance, na Bybit nem na Gate'}`)];
-    const muda = k?.o ? (k.c / k.o - 1) * 100 : null;
-    return [x ? el('b', {}, `${grande(x)} ${this.prefs().oi.em === 'dolar' ? '$' : this.moeda}`) : el('span', {}, 'sem dados aqui: só há dos últimos 30 dias'),
-      muda === null ? null : el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${muda >= 0 ? 'long' : 'short'}`, {}, `${comSinal(muda)} %`)), oi.fontes.length === 3 ? el('span', { title: nomes(oi.fontes) }, el('span.folga', {}, nomes(oi.fontes)), el('span.aperto', {}, '3 bolsas')) : el('span', {}, nomes(oi.fontes))].filter(Boolean);
+    const muda = k?.o ? (k.c / k.o - 1) * 100 : null, t = this.velas[i]?.t;
+    if (!x) return [el('span', {}, t < oi.de && oi.aRecuar ? 'a carregar' : t < oi.de && oi.semSorte ? 'não consegui ler esta parte' : 'sem dados aqui')];
+    // Para trás dos 180 dias que a Gate guarda, conta-se o peso que ela tinha
+    const { tem, estimado } = oi.quais(t + tempo(this.tf).s), falta = estimado ? oi.fontes.filter((f) => !tem.includes(f)) : [];
+    const quem = el('span', { title: falta.length ? `${nomes(falta)}: não guarda tanto tempo. Conta com o peso que tinha logo a seguir.` : nomes(tem) }, ...(tem.length === 3 ? [el('span.folga', {}, nomes(tem)), el('span.aperto', {}, '3 bolsas')] : [nomes(tem), falta.length ? el('span.folga', {}, `, e ${nomes(falta)} por estimativa`) : '']));
+    return [el('b', {}, `${falta.length ? '≈ ' : ''}${grande(x)} ${this.prefs().oi.em === 'dolar' ? '$' : this.moeda}`),
+      muda === null ? null : el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${muda >= 0 ? 'long' : 'short'}`, {}, `${comSinal(muda)} %`)), quem].filter(Boolean);
   }
 
   // ---------- Liquidações ----------

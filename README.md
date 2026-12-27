@@ -49,6 +49,11 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
   o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é. Têm lugar primeiro as que passam de 3
   vezes e negoceiam o bastante para se entrar e sair; os lugares que sobram são das seguintes mais acima do normal. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
   acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
+- **Aba Em alta**: as 50 moedas que mais subiram nos últimos 5 dias, entre as que têm um market cap acima de 50 milhões de dólares. A subida é
+  o preço de agora face ao de há 120 horas, e ao lado está o desenho desses 5 dias. O market cap é o número de moedas em circulação, que vem
+  do CoinGecko, vezes o preço de agora. Tocar numa moeda abre-a no gráfico. Não é sinal de compra.
+- **Só as que posso comprar**, um filtro nessas duas abas: ficam só as moedas que se negoceiam nas corretoras onde há dinheiro livre, e a lista
+  volta a encher-se até 50.
 - **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
   estiver aberto) e só sai da app quando já não houver nada para trás.
@@ -92,6 +97,12 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.10
+
+- **Aba Em alta**, nova: o top 50 das moedas que mais subiram em 5 dias, com market cap acima de 50 milhões de dólares.
+- **Hot coins: só as que posso comprar.** Um filtro que deixa só as moedas das corretoras onde há dinheiro livre, e faz com elas um novo top 50.
+  Também está na aba Em alta.
 
 ## O que mudou na versão 1.9
 
@@ -249,7 +260,10 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 | `js/oi.js`, `js/oi-antigo.js` | Open interest de cada bolsa, e as velas que se fazem com ele; o que tem mais de 30 dias |
 | `js/liquidacoes.js`, `js/liq-gravadas.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela; as que ficam no dispositivo |
 | `js/funding.js`, `js/funding-pago.js` | Funding da Binance e da MEXC, para o topo do gráfico; o que as posições simuladas pagaram |
-| `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
+| `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e o que se pede às bolsas; o ecrã |
+| `js/alta.js`, `js/ecra-alta.js` | Em alta: as contas e o que se pede às bolsas; o ecrã |
+| `js/capitalizacao.js` | O market cap de cada moeda: do CoinGecko ou, se ele não responder, do CoinPaprika |
+| `js/ecra-lista.js`, `js/fila.js` | O que essas duas abas têm de igual: a lista e o filtro das que se podem comprar; os pedidos às bolsas em fila |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
 | `js/desenhos.js`, `js/ecra-desenhos.js` | Desenhar no gráfico: o que se pinta e os toques; os botões e as janelas |
 | `js/pegas.js` | As etiquetas de arrastar os stops e os alvos no gráfico |

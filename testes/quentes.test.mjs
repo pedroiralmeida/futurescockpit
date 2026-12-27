@@ -131,6 +131,20 @@ m.por('F', 20e6); DADOS.F = [2e6]; m.mudouLista.emitir(); await m.quieto();
 certo('uma moeda que passa a ter volume que chegue é vista nessa altura', m.q.lista()[0].moeda === 'F' && m.pedidos.filter((p) => p.includes('|F|')).length === 2, m.pedidos.slice(quantos).join(' '));
 m.q.parar();
 
+// Só as que se podem comprar: faz-se outra lista, e volta a encher-se até 50
+{
+  const dados = {}, f = mundo({ dados, completar: true, aoMesmoTempo: 40, memoria: null });
+  for (let i = 0; i < 130; i++) { dados[`M${i}`] = [1e6, 30, 1e5, 1e5 * (i % 7)]; f.por(`M${i}`, 1e6 * (1 + i / 10)); }
+  for (let i = 0; i < 40; i++) { dados[`P${i}`] = [2e5, 30, 5e3, 1e4]; f.por(`P${i}`, 3e5 + i * 1e3); } // pouco volume: numa lista normal não entram
+  f.q.comecar(); await f.quieto(); let l = f.q.lista(); const serve = (x) => x.startsWith('P') || Number(x.slice(1)) % 4 === 0;
+  certo('sem filtro: 50, sem as que quase não negoceiam', l.length === 50 && l[0].moeda === 'M129' && !l.some((x) => x.moeda.startsWith('P')), nomes(l));
+  const antes = de(f, '1h').split(',').length; f.q.filtrar(serve); await f.quieto(); l = f.q.lista();
+  certo('com o filtro: outras 50, só das que servem, por ordem', l.length === 50 && l.every((x) => serve(x.moeda)) && l[0].moeda === 'M128' && l.every((x, i) => !i || l[i - 1].vezes >= x.vezes), nomes(l));
+  certo('  para chegar às 50 entram também as de pouco volume', l.filter((x) => x.moeda.startsWith('P')).length === 17, l.filter((x) => x.moeda.startsWith('P')).length);
+  certo('  a última hora das novas pede-se logo', l.every((x) => x.vezesHora !== null) && de(f, '1h').split(',').length > antes); l = f.q.lista('hora'); certo('  e a lista da última hora também se filtra', l.length === 50 && l.every((x) => serve(x.moeda)), nomes(l));
+  f.q.filtrar((x) => ['M7', 'M8', 'NAOHA'].includes(x)); certo('  se só houver duas para comprar, são duas', nomes(f.q.lista()) === 'M8,M7'); f.q.filtrar(null); certo('  tirar o filtro traz as de antes', f.q.lista()[0].moeda === 'M129' && f.q.lista().length === 50); f.q.parar();
+}
+
 // Guardado por dia
 const guardado = JSON.parse(localStorage.getItem('futurescockpit.quentes.v1'));
 certo('fica guardado, com o dia', guardado.dia === Math.floor(T0 / DIA) && guardado.d.A[1] === 2e6 && guardado.d.D[1] === 0, JSON.stringify(guardado).slice(0, 200));

@@ -29,6 +29,7 @@ const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desen
 export let estado = vazio();
 export let local = {
   moeda: 'BTC', tf: '15m', ecra: 'grafico', modo: 'simulado', visto: 0, vistos: {},
+  comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)
   servidor: { url: '', chave: '' },
   sync: { repo: '', token: '', ultima: 0, erro: '', de: '', desligada: false, calado: false }, // ver sincronizar.js
@@ -73,7 +74,7 @@ export async function juntarCopia() {
 // Guardar pode falhar, por o browser não ter espaço ou não deixar. Uma posição que não ficou guardada desaparecia ao fechar a app: diz-se
 // logo, e volta-se a tentar até dar. aviso: o que se diz, ou ''.
 export const semGuardar = { aviso: '', mudou: emissor() };
-const PASSAGEIROS = ['futurescockpit.binance.v1', 'futurescockpit.funding.v1']; // listas que se vão buscar outra vez: saem primeiro, para dar lugar
+const PASSAGEIROS = ['futurescockpit.alta.v1', 'futurescockpit.quentes.v1', 'futurescockpit.binance.v1', 'futurescockpit.funding.v1']; // listas que se vão buscar outra vez: saem primeiro, para dar lugar
 let outraVez = null;
 function guardar() {
   // Outro separador pode ter escrito sem que este desse por isso (os que estão parados não recebem o aviso): junta-se antes de escrever por cima

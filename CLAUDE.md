@@ -82,6 +82,9 @@ serve cada ficheiro: lê-o antes de mexer.
   cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
 - Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no
   dispositivo (`js/liq-gravadas.js`), com o tempo em que se esteve a ouvir, para não se confundir "não houve" com "não se sabe".
+- Market cap: nenhuma bolsa o diz. O CoinGecko responde a páginas web sem chave, mas poucas vezes por minuto, e quando recusa o browser só vê um
+  erro de rede: guarda-se 12 horas, e há o CoinPaprika de reserva. As siglas repetem-se, por isso liga-se pela sigla e pelo preço (`casar`, em
+  `js/capitalizacao.js`).
 - Os símbolos trazem às vezes um multiplicador (`1000PEPE`, `kPEPE`). Dentro da app, os preços e as quantidades são sempre por 1 moeda.
 
 ## Por fazer

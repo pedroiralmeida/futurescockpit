@@ -28,15 +28,15 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.9.0';
+const VERSAO = '1.10.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
 
 // ---------- Navegação ----------
-// Ecrãs do telemóvel: gráfico, indicadores, hot coins, posições, saldos, resultados e conta (esta no topo, à direita). No computador há
-// cinco abas (negociar, indicadores, hot coins, saldos e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
-const ABAS = ['grafico', 'indicadores', 'quentes', 'saldos', 'resultados'], troca = $('#troca');
+// Ecrãs do telemóvel: gráfico, indicadores, hot coins, em alta, posições, saldos, resultados e conta (esta no topo, à direita). No computador há
+// seis abas (negociar, indicadores, hot coins, em alta, saldos e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
+const ABAS = ['grafico', 'indicadores', 'quentes', 'alta', 'saldos', 'resultados'], troca = $('#troca');
 const ecra = () => corpo.dataset.ecra;
 // Abre na aba em que ficou, ou na que se escolheu ao carregar sem largar no ícone da app (?ir=posicoes)
 const pedida = new URLSearchParams(location.search).get('ir');
@@ -59,13 +59,13 @@ function mudouEcra(antes) {
   const e = ecra();
   for (const b of $$('#barra button, #abas button')) { if (b.dataset.ir === e) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   corpo.classList.toggle('so-indicadores', e === 'indicadores'); corpo.classList.toggle('sem-velas', !vista().preco);
-  $('#t-titulo').textContent = { posicoes: 'Posições', saldos: 'Saldos', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins' }[e] || '';
+  $('#t-titulo').textContent = { posicoes: 'Posições', saldos: 'Saldos', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins', alta: 'Em alta' }[e] || '';
   // O gráfico é o mesmo nas duas abas: muda o que mostra
   if ((antes === 'indicadores') !== (e === 'indicadores')) montarGrafico();
   if (antes !== e) desenhos.largar();
   vigiarFunding();
   if (e === 'resultados') ecras.resultados.mostrar();
-  verQuentes(); verSaldos();
+  verListas(); verSaldos();
   if (e === 'posicoes') ecras.posicoes.desenhar();
   if (e === 'grafico' && antes !== e && largo.matches) ecras.moedas.desenhar(); // estava escondida
   ordem.mostrar(ordemVisivel());
@@ -82,15 +82,20 @@ function esconderOrdem() {
   corpo.classList.remove('ordem-aberta'); ordem.mostrar(false); guardarVolta();
 }
 
-// Aba Hot coins. O código dela só se carrega quando se abre pela primeira vez, para o arranque não ficar mais pesado.
-let quentes = null;
-async function verQuentes() {
-  const quer = ecra() === 'quentes';
-  if (!quentes && !quer) return;
-  try {
-    quentes ||= import('./ecra-quentes.js').then((m) => m.ecraQuentes($('#quentes'), { escolher: (moeda) => { ir('grafico'); if (moeda !== local.moeda) mudarMoeda(moeda); } }));
-    (await quentes).mostrar(ecra() === 'quentes' && !document.hidden);
-  } catch (e) { console.warn(e); quentes = null; if (quer) aviso('Não consegui abrir as Hot coins. Tenta outra vez.', 'erro'); }
+// Abas Hot coins e Em alta. O código delas só se carrega quando se abrem pela primeira vez, para o arranque não ficar mais pesado.
+const listas = {
+  quentes: { nome: 'as Hot coins', abrir: () => import('./ecra-quentes.js').then((m) => m.ecraQuentes) },
+  alta: { nome: 'as moedas em alta', abrir: () => import('./ecra-alta.js').then((m) => m.ecraAlta) },
+};
+const verNoGrafico = (moeda) => { ir('grafico'); if (moeda !== local.moeda) mudarMoeda(moeda); };
+async function verListas() {
+  for (const [id, l] of Object.entries(listas)) {
+    if (!l.feita && ecra() !== id) continue;
+    try {
+      l.feita ||= l.abrir().then((f) => f($(`#${id}`), { escolher: verNoGrafico, saldos: () => irSaldos() }));
+      (await l.feita).mostrar(ecra() === id && !document.hidden);
+    } catch (e) { console.warn(e); l.feita = null; if (ecra() === id) aviso(`Não consegui abrir ${l.nome}. Tenta outra vez.`, 'erro'); }
+  }
 }
 
 // Aba Saldos, também carregada só quando se abre. pedido: { de, para, valor } para a transferência já ir preenchida, ou { mudar: true } para
@@ -547,7 +552,7 @@ function mudouLargura() {
 }
 largo.addEventListener('change', mudouLargura);
 document.addEventListener('visibilitychange', () => {
-  vigiarFunding(); verQuentes();
+  vigiarFunding(); verListas();
   ordem.mostrar(!document.hidden && ordemVisivel()); // escondida, a app não segue os livros de ordens
   if (document.hidden) return gravarLiquidacoes();
   acordarCorretoras(); vigia.voltar();

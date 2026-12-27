@@ -12,12 +12,13 @@
 // uma vez por dia (UTC) e fica guardado: só a primeira abertura do dia faz muitos pedidos. A última hora só se vê nas moedas com o
 // dia mais acima do normal, para não se fazerem centenas de pedidos de hora a hora.
 import { mediana, emissor, adiar } from './util.js';
+import { criarFila } from './fila.js';
 import * as mercado from './mercado.js';
 
 const CHAVE = 'futurescockpit.quentes.v1', LIMITE = 250000; // acima deste número de letras não se guarda
 // Ficam de fora as moedas presas ao dólar ou ao euro (o volume sobe e desce sem o preço sair do sítio) e as embrulhadas, que
 // andam coladas a outra moeda
-const FORA = new Set(['USDC', 'FDUSD', 'TUSD', 'USD1', 'USDE', 'USDS', 'RLUSD', 'BFUSD', 'RWUSD', 'XUSD', 'U', 'EUR', 'EURI', 'USDP', 'DAI', 'BUSD', 'PYUSD', 'AEUR', 'USDD',
+export const FORA = new Set(['USDC', 'FDUSD', 'TUSD', 'USD1', 'USDE', 'USDS', 'RLUSD', 'BFUSD', 'RWUSD', 'XUSD', 'U', 'EUR', 'EURI', 'USDP', 'DAI', 'BUSD', 'PYUSD', 'AEUR', 'USDD',
   'WBTC', 'WBETH', 'BNSOL']);
 
 export const OPCOES = {
@@ -38,6 +39,7 @@ export const OPCOES = {
   completar: true,
   chaoBaixo: { futuros: 5e6, vista: 1e6, hyperliquid: 1e6 }, // nas últimas 24 horas
   chaoBaixoHora: { futuros: 300e3, vista: 50e3, hyperliquid: 50e3 }, // na última hora
+  encher: false, // se ainda assim faltarem, vão também as que negoceiam menos do que isso (é o que se faz com o filtro ligado)
 };
 const porFonte = (x, fonte) => (typeof x === 'number' ? x : x?.[fonte] ?? Infinity);
 
@@ -67,7 +69,8 @@ export function ordenar(linhas, modo = 'dia', opcoes = {}) {
   const porVezes = (a, b) => b[q] - a[q] || b.vol - a.vol, passa = (l, minimo, chao) => l[q] >= minimo && l[vol] >= porFonte(chao, l.fonte);
   const certas = linhas.filter((l) => passa(l, hora ? o.minimoHora : o.minimo, hora ? o.chaoHora : o.chao)).sort(porVezes).slice(0, o.max);
   if (!o.completar || certas.length >= o.max) return certas;
-  const ja = new Set(certas), resto = linhas.filter((l) => !ja.has(l) && l[q] > 0 && passa(l, 0, hora ? o.chaoBaixoHora : o.chaoBaixo)).sort(porVezes);
+  const ja = new Set(certas), chega = (l) => passa(l, 0, hora ? o.chaoBaixoHora : o.chaoBaixo);
+  const resto = linhas.filter((l) => !ja.has(l) && l[q] > 0 && (o.encher || chega(l))).sort((a, b) => chega(b) - chega(a) || porVezes(a, b));
   return [...certas, ...resto.slice(0, o.max - certas.length)].sort(porVezes);
 }
 
@@ -77,9 +80,9 @@ export function criarQuentes(opcoes = {}) {
   const o = { ...OPCOES, moedas: mercado.moedas, mudouLista: mercado.mudouLista, fonteDe: mercado.fonteDe, velas: mercado.velas,
     agora: () => Date.now() / 1000, escondido: () => globalThis.document?.hidden === true, emLinha: () => globalThis.navigator?.onLine !== false,
     memoria: globalThis.localStorage, ...opcoes };
-  const mudou = emissor(), pendentes = new Map(), aCorrer = new Map(), falhas = new Map();
-  const pausas = {}; // por bolsa: até quando não se lhe pede nada, depois de ela pedir para abrandar
-  let g = null, ligado = false, ativos = 0, seguidas = 0, proximoHl = 0, relogio = null, espera = null, largar = null;
+  const mudou = emissor(), fila = criarFila({ ...o, acabou }), { faltam, pode } = fila;
+  let g = null, ligado = false, relogio = null, largar = null;
+  let serve = null; // o filtro: diz se uma moeda entra. Sem ele entram todas.
 
   // O que fica guardado. d: dia normal de cada moeda, [fonte, dólares, dias], válido no dia `dia` (UTC). u: última hora de cada
   // moeda, [fonte, dólares dessa hora, dólares do habitual], válida na hora `hora`. Um zero no normal quer dizer "já se viu e não há
@@ -92,7 +95,7 @@ export function criarQuentes(opcoes = {}) {
       try { const x = JSON.parse(o.memoria?.getItem(CHAVE)); if (x?.v === 1 && eObjeto(x.d) && eObjeto(x.u)) g = x; } catch { /* estragado ou sem autorização: começa do zero */ }
       g ||= vazio(dia);
     }
-    if (g.dia !== dia) { g = vazio(dia); falhas.clear(); }
+    if (g.dia !== dia) { g = vazio(dia); fila.esquecer(); }
     if (g.hora !== hora) { g.hora = hora; g.u = {}; }
   }
   const gravar = () => { try { const s = JSON.stringify(g); if (s.length <= LIMITE) o.memoria?.setItem(CHAVE, s); } catch { /* sem espaço: fica só em memória */ } };
@@ -115,16 +118,19 @@ export function criarQuentes(opcoes = {}) {
     }
     return r;
   }
+  // A lista de um modo. Com o filtro faz-se outra, só com as que servem: são menos moedas, e para dar as mesmas 50 enche-se com as que houver.
+  function escolhidas(modo) {
+    const todas = linhas().filter((l) => !serve || serve(l.moeda));
+    return { todas, lista: ordenar(todas, modo, { ...o, encher: !!serve }) };
+  }
   // Onde se vê a última hora: as da lista de 24 horas e, a seguir, as que têm o dia mais acima do normal
   function candidatas() {
-    const todas = linhas(), lista = ordenar(todas, 'dia', o), ja = new Set(lista.map((l) => l.moeda));
+    const { todas, lista } = escolhidas('dia'), ja = new Set(lista.map((l) => l.moeda));
     return [...lista, ...todas.filter((l) => !ja.has(l.moeda)).sort((a, b) => b.vezes - a.vezes)].slice(0, Math.max(o.candidatas, lista.length));
   }
 
   // ---------- Pedidos ----------
-  // Quantos pedidos de um tipo ('d|' dia normal, 'h|' última hora) estão na fila ou a meio. semHl: sem contar com os da Hyperliquid.
-  const faltam = (tipo, semHl) => [...pendentes, ...aCorrer].filter(([k, x]) => k.startsWith(tipo) && !(semHl && x.fonte === 'hyperliquid')).length;
-  const podeTentar = (chave) => !pendentes.has(chave) && !aCorrer.has(chave) && !(falhas.get(chave)?.ate > o.agora());
+  // 'd|' é o dia normal de uma moeda e 'h|' a última hora
   async function verDia(moeda, f) {
     const v = await o.velas(moeda, '1d', { limite: o.dias + 1 }), t = o.agora();
     if (Math.floor(t / 86400) !== g.dia) return; // o dia virou a meio do pedido: já não serve
@@ -144,47 +150,22 @@ export function criarQuentes(opcoes = {}) {
     acertar();
     for (const m of universo().sort((a, b) => b.vol - a.vol)) { // primeiro as que negoceiam mais
       const fonte = fonteDa(m), chave = `d|${m.moeda}`;
-      if (g.d[m.moeda]?.[0] !== fonte[0] && podeTentar(chave)) pendentes.set(chave, { fonte, fazer: () => verDia(m.moeda, fonte[0]) });
+      if (g.d[m.moeda]?.[0] !== fonte[0] && pode(chave)) fila.por(chave, fonte, () => verDia(m.moeda, fonte[0]));
     }
     // A última hora só depois de se saber o dia normal das moedas, que é o que diz quais são as candidatas (não se espera pelas da
     // Hyperliquid, que vêm devagar: entram quando chegarem). E só uns segundos depois de a hora virar, para as bolsas já terem a
     // vela fechada.
     if (!faltam('d|', true) && o.agora() % 3600 >= 20) for (const l of candidatas()) {
       const chave = `h|${l.moeda}`;
-      if (g.u[l.moeda]?.[0] !== l.fonte[0] && podeTentar(chave)) pendentes.set(chave, { fonte: l.fonte, fazer: () => verHora(l.moeda, l.fonte[0]) });
+      if (g.u[l.moeda]?.[0] !== l.fonte[0] && pode(chave)) fila.por(chave, l.fonte, () => verHora(l.moeda, l.fonte[0]));
     }
-    encher(); mudou.emitir();
+    fila.encher(); mudou.emitir();
   }
-  const depois = (s) => { clearTimeout(espera); espera = setTimeout(encher, s * 1000 + 20); };
-  // Arranca pedidos até ao máximo em simultâneo. Com o ecrã escondido ou sem rede não arranca nenhum; a uma bolsa em pausa não se pede.
-  function encher() {
-    clearTimeout(espera); espera = null;
-    if (!ligado || o.escondido() || !o.emLinha()) return;
-    const t = o.agora();
-    let hl = false, acorda = Infinity; // acorda: quando vale a pena voltar a olhar para a fila
-    for (const [chave, tarefa] of pendentes) {
-      if (ativos >= o.aoMesmoTempo) break;
-      if (t < pausas[tarefa.fonte]) { acorda = Math.min(acorda, pausas[tarefa.fonte]); continue; }
-      if (tarefa.fonte === 'hyperliquid') { // um de cada vez, com intervalo
-        if (hl || t < proximoHl) { acorda = Math.min(acorda, Math.max(proximoHl, t + 0.03)); continue; }
-        hl = true; proximoHl = t + o.esperaHl;
-      }
-      pendentes.delete(chave); correr(chave, tarefa);
-    }
-    if (acorda < Infinity) depois(acorda - t);
-  }
-  async function correr(chave, tarefa) {
-    ativos++; aCorrer.set(chave, tarefa);
-    try { await tarefa.fazer(); falhas.delete(chave); seguidas = 0; } catch (e) {
-      // Falhou: volta a tentar-se mais tarde, cada vez com mais intervalo (1, 2, 4… até 15 minutos)
-      const n = (falhas.get(chave)?.n || 0) + 1;
-      falhas.set(chave, { n, ate: o.agora() + Math.min(900, 60 * 2 ** (n - 1)) }); seguidas++;
-      if (e?.status === 429 || e?.status === 418) pausas[tarefa.fonte] = o.agora() + 90; // essa bolsa pediu para abrandar
-    }
-    ativos--; aCorrer.delete(chave); gravarDepois();
+  function acabou(chave) {
+    gravarDepois();
     if (!ligado) return;
     // Acabaram os dias normais (ou acabou tudo): vê-se o que falta, que agora pode ser a última hora das candidatas
-    if (!faltam('d|', true) && (chave.startsWith('d|') || (!pendentes.size && !ativos))) rever(); else { encher(); mudou.emitir(); }
+    if (!faltam('d|', true) && (chave.startsWith('d|') || fila.parada())) rever(); else { fila.encher(); mudou.emitir(); }
   }
 
   return {
@@ -193,7 +174,7 @@ export function criarQuentes(opcoes = {}) {
     // Passa a seguir a lista de moedas e a pedir o que faltar
     comecar() {
       if (ligado) return;
-      ligado = true; seguidas = 0;
+      ligado = true; fila.ligar();
       largar = o.mudouLista.ouvir(rever); relogio = setInterval(rever, 30000);
       globalThis.document?.addEventListener('visibilitychange', rever); globalThis.addEventListener?.('online', rever);
       rever();
@@ -201,19 +182,21 @@ export function criarQuentes(opcoes = {}) {
     // Deixa de pedir. O que estiver a meio acaba e fica guardado.
     parar() {
       if (!ligado) return;
-      ligado = false; largar?.(); clearInterval(relogio); clearTimeout(espera); espera = null;
+      ligado = false; fila.parar(); largar?.(); clearInterval(relogio);
       globalThis.document?.removeEventListener('visibilitychange', rever); globalThis.removeEventListener?.('online', rever);
-      pendentes.clear(); if (g) gravar();
+      if (g) gravar();
     },
     // As moedas fora do normal, por ordem. modo: 'dia' (24 horas) ou 'hora' (última hora).
-    lista: (modo = 'dia') => ordenar(linhas(), modo, o),
+    lista: (modo = 'dia') => escolhidas(modo).lista,
+    // Só as moedas para que f(moeda) dá verdadeiro, ou todas se f for null. A última hora das novas pede-se logo.
+    filtrar(f) { serve = f; rever(); },
     // Como vai a recolha: { semLista, total, feitas, aCarregar, horas: { total, feitas, aCarregar }, erro: '' | 'rede' | 'bolsas' }
     estado() {
       acertar();
       const u = universo(), c = candidatas();
       return { semLista: !o.moedas.size, total: u.length, feitas: u.filter((m) => g.d[m.moeda]?.[0] === fonteDa(m)[0]).length, aCarregar: faltam('d|') > 0,
         horas: { total: c.length, feitas: c.filter((l) => g.u[l.moeda]?.[0] === l.fonte[0]).length, aCarregar: faltam('h|') > 0 },
-        erro: !o.emLinha() ? 'rede' : seguidas >= 6 ? 'bolsas' : '' };
+        erro: !o.emLinha() ? 'rede' : fila.seguidas() >= 6 ? 'bolsas' : '' };
     },
   };
 }

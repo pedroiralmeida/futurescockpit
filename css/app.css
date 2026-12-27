@@ -130,7 +130,7 @@ body.real #topo { box-shadow: inset 0 2px 0 var(--azul); }
 /* ---------- Disposição ---------- */
 main { flex: 1; min-height: 0; display: grid; gap: 4px; }
 main > * { min-width: 0; min-height: 0; background: var(--painel); }
-#moedas, #posicoes, #resultados, #quentes, #saldos, #saldos > div, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
+#moedas, #posicoes, #resultados, #quentes, #alta, #saldos, #saldos > div, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
 #barra, #t-titulo { display: none; }
 
 @media (min-width: 1080px) {
@@ -139,11 +139,11 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   #conta { position: fixed; inset: 0 0 0 auto; width: 480px; background: var(--cartao); box-shadow: -24px 0 60px #000a; padding: 18px 24px; z-index: 5; display: none; }
   body.conta-aberta #conta { display: block; }
   /* As outras duas abas ocupam o ecrã todo */
-  #resultados, #quentes, #saldos { display: none; }
+  #resultados, #quentes, #alta, #saldos { display: none; }
   body:not([data-ecra=grafico]) main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta), body[data-ecra=saldos] main > :not(#saldos):not(#conta) { display: none; }
-  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes, body[data-ecra=saldos] #saldos { grid-area: 1 / 1; }
-  body[data-ecra=quentes] #quentes { display: block; }
+  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta), body[data-ecra=alta] main > :not(#alta):not(#conta), body[data-ecra=saldos] main > :not(#saldos):not(#conta) { display: none; }
+  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=saldos] #saldos { grid-area: 1 / 1; }
+  body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta { display: block; }
   body[data-ecra=saldos] #saldos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 4px; background: var(--fundo); overflow: hidden; }
   body[data-ecra=resultados] #resultados { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; background: var(--fundo); }
   .so-movel { display: none !important; }
@@ -160,9 +160,9 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   body:not([data-ecra=grafico], [data-ecra=indicadores]) #grafico { display: none; }
   #t-titulo { display: block; }
   #posicoes, #resultados, #saldos, #conta { padding: 0 16px 20px; }
-  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=saldos] #saldos { display: block; }
-  #barra { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px 4px var(--fundo-seguro); background: var(--painel); border-top: 1px solid var(--linha); }
-  #barra button { position: relative; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 10.5px; line-height: 1.2; font-weight: 500; color: var(--texto-2); }
+  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=saldos] #saldos { display: block; }
+  #barra { flex: none; display: flex; justify-content: space-between; padding: 2px 4px var(--fundo-seguro); /* cada botão tem a largura do nome dele: iguais, os sete não cabiam */ background: var(--painel); border-top: 1px solid var(--linha); }
+  #barra button { flex: 1 1 auto; position: relative; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 10.5px; line-height: 1.2; font-weight: 500; color: var(--texto-2); }
   #barra svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   #barra button[aria-current=page] { color: var(--texto); } #barra button[aria-current=page] svg { stroke-width: 2.1; }
   #n-pos { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 17px; padding: 2px 5px; border-radius: 9px; background: var(--azul); color: #fff; font-weight: 600; font-size: 10.5px; line-height: 13px; }
@@ -456,15 +456,17 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
 }
 @media (max-width: 599px) { .r-nums.r-nums { grid-template-columns: repeat(3, 1fr); } .r-nums dd { font-size: 16px; } }
 
-/* ---------- Hot coins ---------- */
-/* A barra azul de cada linha é uma conta da app: quantas vezes o volume normal. Verde e vermelho só na variação do preço. */
+/* ---------- Hot coins e Em alta ---------- */
+/* Hot coins: a barra azul de cada linha é uma conta da app, quantas vezes o volume normal. Verde e vermelho só na variação do preço. */
 .q-dentro { display: flex; flex-direction: column; }
 .q-nota { color: var(--texto-2); font-size: 13px; line-height: 1.5; max-width: 86ch; }
 
-/* As duas leituras e, por baixo delas, o fio que mostra quantas moedas já se viram */
-.q-topo { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--painel); border-bottom: 1px solid var(--linha); }
+/* As duas leituras das Hot coins, quantas moedas são, e o filtro das que se podem comprar. Por baixo, o fio que mostra quantas já se viram */
 .q-topo .abas { border: 0; } .q-topo .abas button { min-height: 44px; } .q-topo .abas button[aria-checked=true]::after { bottom: 0; }
+.q-barra { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .q-conta { font-size: 12.5px; color: var(--texto-2); white-space: nowrap; }
+.q-filtro { gap: 9px; min-height: 44px; font-size: 13px; white-space: nowrap; }
+.q-dentro .vazio { display: grid; gap: 14px; justify-items: start; }
 .q-progresso { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; }
 .q-progresso i { display: block; height: 100%; border-radius: 0 2px 2px 0; background: var(--azul); transition: width .3s; }
 
@@ -485,10 +487,16 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
 .q-outra { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .q-outra b { font-weight: 500; } .q-outra small { font-size: inherit; color: var(--texto-2); }
 .q-outra.calma b { font-weight: 400; color: var(--texto-2); }
 
+/* Em alta: quanto subiu, e o desenho do preço nesses 5 dias, a verde ou a vermelho */
+.a-sobe, .a-dia, .a-cap { white-space: nowrap; text-align: right; } .a-dia b { font-weight: 500; } .a-dia small { color: var(--texto-2); font-size: inherit; } .a-cap { color: var(--texto-2); }
+.a-desenho { width: 100%; height: 28px; fill: none; stroke: currentColor; } .a-desenho polyline { vector-effect: non-scaling-stroke; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+
 /* ---------- Telemóvel: duas linhas por moeda ---------- */
 @media (max-width: 1079px) {
   .q-dentro { padding: 0 16px 20px; }
-  .q-topo { order: -1; margin: 0 -16px; padding: 0 16px; }
+  /* As duas leituras ficam sempre à vista; o resto do topo anda com a lista */
+  .q-topo { display: contents; } .q-topo .abas { order: -2; position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 0 16px; background: var(--painel); border-bottom: 1px solid var(--linha); }
+  .q-barra { order: -1; position: relative; border-bottom: 1px solid var(--linha); }
   .q-nota { padding: 12px 0 8px; }
   .q-linha { grid-template-columns: 18px minmax(0, 1fr); grid-template-areas: 'n l1' 'n l2'; gap: 7px 8px; min-height: 72px; padding: 11px 0 12px; border-bottom: 1px solid var(--linha); content-visibility: auto; contain-intrinsic-size: auto 72px; }
   .q-linha:active { background: var(--cartao); }
@@ -501,14 +509,19 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
   .q-vol { text-align: right; }
   .q-normal { display: none; }
 }
+@media (max-width: 1079px) {
+  #alta .q-l2 { grid-template-columns: minmax(0, 1fr) 96px 84px; } .a-sobe { min-width: 68px; font-size: 15px; } .a-desenho { height: 26px; }
+}
 @media (max-width: 379px) {
-  .q-dentro { padding-left: 12px; padding-right: 12px; } .q-topo { margin: 0 -12px; padding: 0 12px; }
+  .q-dentro { padding-left: 12px; padding-right: 12px; } .q-topo .abas { margin: 0 -12px; padding: 0 12px; }
   .q-linha { grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; } .q-l1 { gap: 8px; } .q-l2 { column-gap: 8px; }
   .q-vezes { padding: 0 8px; }
 }
 
 /* ---------- PC: uma tabela larga, com cabeçalho ---------- */
 @media (min-width: 1080px) {
+  .q-topo { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 28px; background: var(--painel); border-bottom: 1px solid var(--linha); }
+  .q-topo .abas + .q-barra { gap: 28px; } .q-topo > .q-barra:first-child { flex: 1; padding: 0 14px; }
   .q-dentro { max-width: 1240px; margin: 0 auto; padding: 28px 32px 36px; }
   .q-titulo { font-size: 24px; letter-spacing: -.02em; }
   .q-nota { padding: 8px 0 14px; font-size: 14px; }
@@ -524,6 +537,9 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
   .q-outra small { display: none; } /* o cabeçalho da coluna já o diz */
   .q-outra.sem::before { content: '–'; color: var(--texto-2); }
   .q-dentro .vazio { padding: 26px 14px; }
+  #alta :is(.q-cab, .q-linha) { grid-template-columns: 30px minmax(180px, 1.4fr) minmax(100px, 1fr) minmax(120px, 1fr) minmax(190px, 1.7fr) minmax(100px, .9fr) minmax(110px, 1fr); }
+  #alta .q-cab span:nth-child(n+3) { text-align: right; } #alta .q-cab span:nth-child(5) { text-align: center; }
+  .a-sobe { order: 3; font-size: 15px; } .a-desenho { order: 4; height: 30px; padding: 0 12px; } .a-dia { order: 5; } .a-cap { order: 6; } .a-dia small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .q-progresso i, .q-vezes i { transition: none; } }
 

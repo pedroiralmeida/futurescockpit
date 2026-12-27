@@ -15,7 +15,13 @@ class Bolsas:
         self.ligadas = {'binance': binance, 'bybit': bybit}; self.pedidos, self.erros, self.dias = [], [], {}
         self.desde = desde or {}  # símbolo -> instante em que passou a existir na Bybit
     async def ligar(self, c):
-        await c.route('https://fapi.binance.com/**', self.binance); await c.route('https://api.bybit.com/**', self.bybit)
+        def calmo(f): # fechar a janela com pedidos a meio não é um erro da prova
+            async def g(r):
+                try: await f(r)
+                except Exception as e:
+                    if 'closed' not in str(e) and 'disposed' not in str(e): raise
+            return g
+        await c.route('https://fapi.binance.com/**', calmo(self.binance)); await c.route('https://api.bybit.com/**', calmo(self.bybit))
     async def dar(self, r, d, st=200): await r.fulfill(status=st, headers=CAB, body=json.dumps(d))
 
     # Open interest verdadeiro, dos ficheiros diários. Os dois últimos dias ainda não têm ficheiro: repete-se o último valor, a mexer pouco.

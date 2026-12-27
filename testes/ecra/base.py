@@ -84,6 +84,14 @@ class Ecra:
     async def toque(self, sel, ms=300):
         l = self.pg.locator(sel).first
         await (l.tap() if self.movel else l.click()); await self.pg.wait_for_timeout(ms)
+    async def fechar_ja(self, vezes=5):
+        """Carrega em "Fechar … a mercado". Com muitas provas de seguida, a corretora pode recusar o livro de ordens: a app diz para tentar outra vez, e tenta-se."""
+        for _ in range(vezes):
+            await self.toque('#caixa .d-fim .cta', 0)
+            r = await self.ate("(() => { const c = document.querySelector('#caixa'); return !c.open ? 'feito' : c.querySelector('.d-fim .cta').disabled ? '' : c.querySelector('.o-erro')?.textContent; })()", segundos=20)
+            if 'não respondeu' not in (r or ''): return r
+            await self.pg.wait_for_timeout(5000)
+        return r
     async def ir(self, sitio, ms=500):
         """Muda de ecrã. No computador as posições já estão à vista em Negociar."""
         await self.pg.evaluate("q => (document.querySelector(`#${innerWidth >= 1080 ? 'abas' : 'barra'} [data-ir=${q}]`) || document.querySelector('#abas [data-ir=grafico]')).click()", sitio); await self.pg.wait_for_timeout(ms)

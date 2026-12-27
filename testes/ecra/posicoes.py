@@ -32,7 +32,7 @@ async def prova(e, p, url):
     await e.toque('.p-topo button >> nth=1'); await e.foto('ordens'); t = await e.txt('#posicoes .fechadas'); ok(T + 'separador Ordens: as de entrada e as que fecham', t.count('Alvo parcial') == 2 and 'ETH' in t, t)
     await e.toque('.p-topo button >> nth=0'); await e.toque(B + ' .p-fecho >> nth=1 >> .icone', 500); ok(T + 'o x do cartão tira a ordem', await pg.locator(B + ' .p-fecho').count() == 1)
     # Fechar a mercado
-    q = await e.txt(B + ' .p-nums'); await e.toque(B + ' .p-fechar'); await e.toque('#caixa .seg >> nth=1 >> button:has-text("25 %")'); ok(T + 'o botão diz a parte', await e.txt(cta) == 'Fechar 25 % a mercado', await e.txt(cta)); await e.toque(cta)
+    q = await e.txt(B + ' .p-nums'); await e.toque(B + ' .p-fechar'); await e.toque('#caixa .seg >> nth=1 >> button:has-text("25 %")'); ok(T + 'o botão diz a parte', await e.txt(cta) == 'Fechar 25 % a mercado', await e.txt(cta)); await e.fechar_ja()
     d = await e.ate(f"Object.values(JSON.parse(localStorage['futurescockpit.estado.v1']).sim.posicoes.a1.eventos).length", lambda v: v == 2); ok(T + 'fecha 25 % a mercado', d == 2 and q != await e.txt(B + ' .p-nums'), (d, await e.txt('#caixa .o-erro')))
     await e.toque(B + ' .p-fechar'); await e.toque(cta); n = await e.ate("document.querySelectorAll('.pos').length", lambda v: v == 1); ok(T + 'fecha o resto: fica um cartão', n == 1, n)
     os = [o for o in (await e.estado())['sim']['ordens'].values() if o['estado'] == 'fecho']; ok(T + 'as ordens de fecho dela saem com ela', not os, os)

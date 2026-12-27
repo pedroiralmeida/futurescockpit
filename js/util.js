@@ -74,6 +74,23 @@ export function curto(x) {
   return num(x, a >= 100 ? 0 : a >= 1 ? 1 : 3);
 }
 
+// Formato de um eixo de números grandes. As marcas vão todas na mesma unidade e com as casas que o passo entre elas pedir: 4,19 M e 4,20 M, e
+// não 4,2 M em todas. O valor que se escreve por cima do eixo leva as mesmas. semSinal: para barras que se desenham para baixo.
+export function eixoCurto({ minMove = 1, semSinal = false } = {}) {
+  let casas = null, div = 1, letras = '';
+  const dizer = (x) => (Math.abs(x / div) * 10 ** casas < 0.5 ? '0' : num((semSinal ? Math.abs(x) : x) / div, casas) + letras);
+  return {
+    type: 'custom', minMove, formatter: (x) => (casas === null ? curto(semSinal ? Math.abs(x) : x) : dizer(x)),
+    tickmarksFormatter: (xs) => {
+      const maior = Math.max(...xs.map(Math.abs)), passos = xs.slice(1).map((x, i) => Math.abs(x - xs[i])).filter((d) => d > 0);
+      [div, letras] = maior >= 1e9 ? [1e9, ' mil M'] : maior >= 1e6 ? [1e6, ' M'] : maior >= 1e4 ? [1e3, ' mil'] : [1, ''];
+      const passo = passos.length ? Math.min(...passos) / div : 0.1;
+      for (casas = 0; casas < 8 && Math.abs(passo * 10 ** casas - Math.round(passo * 10 ** casas)) > 1e-6; casas++);
+      return xs.map(dizer);
+    },
+  };
+}
+
 // Quantidade de moedas: sem zeros à direita e com precisão que chegue
 export function quantidade(q) {
   if (!Number.isFinite(q)) return '–';

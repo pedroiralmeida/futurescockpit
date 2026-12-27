@@ -27,11 +27,15 @@ serve cada ficheiro: lê-o antes de mexer.
 ## Testar
 
 - `testes/correr.sh` corre as contas (segundos). `testes/correr.sh ecra` corre também as provas no ecrã, no PC e no telemóvel.
+- As provas no ecrã precisam de `pip install playwright` e `playwright install chromium`. As contas só precisam do Node, menos a dos indicadores
+  (TA-Lib) e a do servidor (aiohttp): sem eles, passam à frente.
 - Cada prova corre sozinha: `python3 testes/ecra/saldos.py`, `… tel` só no telemóvel, `… https://…` contra o que está publicado. As
   fotografias ficam em `/tmp/futurescockpit`: numa mudança de visual, olhar para elas.
 - `testes/ecra/base.py` tem a janela (`Ecra`) e as ajudas. `estado=` e `local=` põem a app a abrir com posições, ordens ou preferências.
 - A Binance (futuros) e a Bybit recusam pedidos de alguns países, entre eles os de muitos servidores. `testes/ecra/bolsas.py` responde por
   elas com os preços verdadeiros. Um erro de rede dessas duas numa prova não é um erro da app.
+- `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
+  `servidor/requirements.txt`; sem isso, passa à frente.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
 
 ## Regras do visual
@@ -63,11 +67,12 @@ serve cada ficheiro: lê-o antes de mexer.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Bitstamp: precisa de um número diferente em cada pedido.
 - Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem
   cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
-- Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. Por isso um trade passado só tem essas duas.
+- Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no
+  dispositivo (`js/liq-gravadas.js`), com o tempo em que se esteve a ouvir, para não se confundir "não houve" com "não se sabe".
 - Os símbolos trazem às vezes um multiplicador (`1000PEPE`, `kPEPE`). Dentro da app, os preços e as quantidades são sempre por 1 moeda.
 
 ## Por fazer
 
-- Servidor: stops parciais na conta real (a app já os pede e avisa que faltam), e depois a Aster, a Lighter e a OKX, que por agora só servem na
-  conta simulada (`real: true` em `js/corretoras.js` diz quais já servem).
+- Servidor: a Aster, a Lighter e a OKX, que por agora só servem na conta simulada (`real: true` em `js/corretoras.js` diz quais já servem). E
+  ainda não foi usado com uma conta verdadeira: o que falta confirmar está no fim do `servidor/LEIA-ME.md`.
 - A Kraken fecha a ligação em direto que a app usa a 1 de março de 2027: passar para a nova antes disso.

@@ -85,11 +85,18 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 - **Escolha da corretora.** Uma que não chegue à alavancagem pedida já não é posta de lado: serve com o máximo dela, se as outras não
   tiverem saldo. Quando nenhuma serve, o motivo de cada uma aparece por cima do botão, e se só faltar dinheiro há um botão que abre a
   transferência já preenchida.
+- **Stops parciais na conta real** (1.8.2). O servidor já os sabe pôr na Kraken, na Bitstamp e na Hyperliquid. Precisa da versão 1.2
+  dele.
+- **Eixos** do open interest, do CVD e das liquidações (1.8.2): levam as casas que o passo entre as marcas pedir. Antes, numa moeda em que o
+  open interest mexesse pouco, liam-se todas iguais.
+- **Liquidações que ficam** (1.8.2). As que a app vê em direto passam a ficar guardadas no dispositivo: o painel não volta ao zero quando se
+  reabre a app, e o gráfico de um trade passado tem também as da Binance e da Bybit, do tempo em que a app esteve aberta. Com uma posição
+  aberta, ouvem-se as dessa moeda mesmo que o gráfico esteja noutra. E as da OKX vão-se buscar até ao dia inteiro que ela guarda: antes, num
+  dia agitado, ficavam-se pelas últimas horas.
 - **Correções** (1.8.1): tocar fora do bilhete, no telemóvel, já só o fecha (antes carregava também no que estava por baixo). E a cópia
   entre dispositivos confirma sempre que o repositório é privado, e não só da primeira vez.
 - **Resultados:** o gráfico de um trade passado mostra o RSI, o open interest e as liquidações, em vez do CVD. O open interest vai até onde
-  vai na aba Indicadores. Das liquidações passadas só há as da Gate (180 dias) e as da OKX (cerca de um dia): a Binance e a Bybit só as dão
-  em direto.
+  vai na aba Indicadores. Das liquidações passadas, a Gate guarda 180 dias e a OKX cerca de um: a Binance e a Bybit só as dão em direto.
 
 ## O que mudou na versão 1.7
 
@@ -203,7 +210,7 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/indicadores.js` | RSI e CVD |
 | `js/divergencias.js` | Pivots e divergências do RSI, pelas regras do bot de 15 minutos |
 | `js/oi.js`, `js/oi-antigo.js` | Open interest de cada bolsa, e as velas que se fazem com ele; o que tem mais de 30 dias |
-| `js/liquidacoes.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela |
+| `js/liquidacoes.js`, `js/liq-gravadas.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela; as que ficam no dispositivo |
 | `js/funding.js` | Funding da Binance e da MEXC |
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |

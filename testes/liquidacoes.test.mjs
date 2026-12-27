@@ -34,7 +34,7 @@ const pedidos = [];
 let semRede = '';
 // Gate: em cada período de 5 minutos, 1000 $ de longs e 500 $ de shorts liquidados (o que está a decorrer vem a zeros, como na verdadeira)
 const S = { '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 };
-let soltas = []; // liquidações uma a uma que a Gate "guarda"
+let soltas = [], daOkx = 150; // liquidações uma a uma que a Gate "guarda", e quantas tem a OKX
 globalThis.fetch = async (url) => {
   const u = new URL(url), q = Object.fromEntries(u.searchParams); pedidos.push([u.host, u.pathname.split('/').slice(-2).join('/'), q]);
   const dar = (d, status = 200) => ({ ok: status < 400, status, json: async () => d });
@@ -51,8 +51,8 @@ globalThis.fetch = async (url) => {
   if (u.host === 'www.okx.com') {
     if (u.pathname.endsWith('instruments')) return q.instId === 'BTC-USDT-SWAP' ? dar({ code: '0', data: [{ instId: 'BTC-USDT-SWAP', ctVal: '0.01', ctMult: '1' }] }) : dar({ code: '51001', data: [], msg: "doesn't exist" });
     if (u.pathname.endsWith('liquidation-orders')) {
-      // 150 liquidações, uma por minuto para trás; devolve 100 de cada vez, as mais recentes primeiro
-      const todas = Array.from({ length: 150 }, (_, i) => ({ bkLoss: '0', bkPx: '50000', posSide: i % 2 ? 'long' : 'short', side: i % 2 ? 'sell' : 'buy', sz: '2', ts: String((agora - 60 * (i + 1)) * 1000) }));
+      // Uma por minuto para trás; devolve 100 de cada vez, as mais recentes primeiro
+      const todas = Array.from({ length: daOkx }, (_, i) => ({ bkLoss: '0', bkPx: '50000', posSide: i % 2 ? 'long' : 'short', side: i % 2 ? 'sell' : 'buy', sz: '2', ts: String((agora - 60 * (i + 1)) * 1000) }));
       return dar({ code: '0', data: [{ instId: 'BTC-USDT-SWAP', instFamily: 'BTC-USDT', details: todas.filter((x) => !q.after || Number(x.ts) < Number(q.after)).slice(0, 100) }] });
     }
   }
@@ -124,7 +124,7 @@ certo('velas antigas ganham a história da Gate (3000 $ de longs e 1500 $ de sho
 certo('as liquidações soltas da Gate depois das somas entram (50 000 $ de shorts e 10 000 $ de longs), e só uma vez', (() => { const g = liq.eventos.filter((x) => x.bolsa === 'gate' && x.t === (agora - 100) * 1000); return g.length === 2 && perto(g.find((x) => x.lado === 'short').valor, 50000) && perto(g.find((x) => x.lado === 'long').valor, 10000); })());
 const antes = liq.eventos.length; await liq.historia(velas[0].t, 900);
 certo('pedir a história outra vez não duplica nada', liq.eventos.length === antes && perto(liq.porVela(velas, 900)[2].longs, r[2].longs));
-certo('OKX: pede as mais recentes e depois as anteriores a essas', (() => { const o = pedidos.filter(([h, p]) => h === 'www.okx.com' && p.endsWith('liquidation-orders')); return !o[0][2].after && Number(o[1][2].after) === (agora - 6000) * 1000 && o[0][2].instFamily === 'BTC-USDT' && o[0][2].state === 'filled'; })());
+certo('OKX: pede as mais recentes e depois as anteriores a essas', (() => { const o = pedidos.filter(([h, p]) => h === 'www.okx.com' && p.endsWith('liquidation-orders')); return !o[0][2].after && Number(o[1][2].after) === (agora - 6000) * 1000 + 1 && o[0][2].instFamily === 'BTC-USDT' && o[0][2].state === 'filled'; })());
 certo('as velas que a Gate e a OKX cobrem continuam parciais: a Binance e a Bybit não têm história', liq.porVela(velas, 900)[3].parcial === true && liq.desdeQuando('gate') <= velas[0].t * 1000 + 900000 && liq.desdeQuando('binance') > velas.at(-1).t * 1000);
 // Um evento da Gate anterior ao corte das somas não conta outra vez
 const corte = liq.gate.corte;
@@ -226,8 +226,16 @@ liq.parar(); semRede = '';
 
 // ---------- Um período que já passou: o gráfico de um trade fechado ----------
 {
-  const { bolsasPassadas } = await import('../js/liquidacoes.js');
-  certo('de um trade antigo só a Gate guarda alguma coisa; do de hoje, também a OKX', bolsasPassadas(agora - 5 * 86400).join() === 'gate' && bolsasPassadas(agora - 3600).join() === 'okx,gate');
+  const antigo = new Liquidacoes('BTC'), dHoje = new Liquidacoes('BTC'); await antigo.historia(agora - 5 * 86400, 900, agora - 4 * 86400); await dHoje.historia(agora - 7200, 900, agora - 3600);
+  certo('de um trade antigo só a Gate guarda alguma coisa; do de hoje, também a OKX', antigo.bolsas.join() === 'gate' && dHoje.bolsas.join() === 'okx,gate', [antigo.bolsas, dHoje.bolsas].join(' / '));
+  // A OKX: num dia agitado, 5 páginas não chegavam para lá de umas horas, e um trade da manhã ficava sem as dela
+  const paginas = () => pedidos.filter(([, p]) => p.endsWith('liquidation-orders')).map(([, , q]) => q.after && agora - (Number(q.after) - 1) / 1000), okx = () => new Liquidacoes('BTC', { bolsas: ['okx'] });
+  daOkx = 1300; let k = okx(); pedidos.length = 0; await k.historia(agora - 15 * 3600, 900);
+  certo('OKX: vai buscar tantas quantas for preciso até ao princípio das velas', paginas().join() === ',6000,11940,17880,23820,29760,35700,41640,47580,53520' && k.okxDesde === (agora - 59460) * 1000 && k.eventos.length === 991, `${paginas()} ${k.eventos.length}`);
+  pedidos.length = 0; await k.historia(agora - 15 * 3600, 900); certo('  e da segunda vez só vê o que houve entretanto', paginas().join() === '' && paginas().length === 1 && k.eventos.length === 991, `${paginas()}`);
+  pedidos.length = 0; await k.historia(agora - 18 * 3600, 900); certo('  para trás, continua de onde ia', paginas().join() === ',59460' && k.eventos.length === 1090, `${paginas()} ${k.eventos.length}`);
+  k = okx(); pedidos.length = 0; await k.historia(agora - 9 * 3600, 900, agora - 7 * 3600); certo('  num trade fechado, começa no fim dele', paginas().join() === '25200,31140' && k.okxDesde <= (agora - 9 * 3600) * 1000, `${paginas()}`);
+  daOkx = 3; k = okx(); await k.historia(agora - 15 * 3600, 900); certo('  com poucas liquidações, sabe-se na mesma que é o dia todo', Date.now() - k.okxDesde > 23 * 3600e3 && !k.porVela([{ t: agora - 14 * 3600 }], 900)[0].parcial, k.okxDesde); daOkx = 150;
   const ini = Math.floor((agora - 40 * 86400) / 900) * 900, vs = Array.from({ length: 60 }, (_, i) => ({ t: ini + i * 900 })), ate = ini + 60 * 900, quantas = abertas.length;
   soltas = [{ contract: 'BTC_USDT', size: '100', order_size: '-100', order_price: '50000', time: ate - 30 }, { contract: 'BTC_USDT', size: '100', order_size: '-100', order_price: '50000', time: ate + 30 }];
   const x = new Liquidacoes('BTC', { bolsas: ['gate'] }); pedidos.length = 0; await x.historia(ini, 900, ate);
@@ -240,6 +248,20 @@ liq.parar(); semRede = '';
   certo('  velas de 1 minuto: uma a uma, em três pedidos', pedidos.filter((p) => p[1].endsWith('liq_orders')).length === 3 && perto(w[1].shorts, 1000) && w.filter((k) => k.shorts + k.longs).length === 1 && !w[60].parcial, JSON.stringify(w[1]));
   const z = new Liquidacoes('BTC', { bolsas: ['gate'] }); await z.historia(agora - 250 * 86400, 900, agora - 249 * 86400); certo('  para lá dos 180 dias não há nada, e sabe-se que já se procurou', z.lida && !z.falhou && z.desdeQuando('gate') === null);
   const n = new Liquidacoes('NOVA', { bolsas: ['gate'] }); await n.historia(ini, 900, ate); certo('  uma moeda que a Gate não tem', n.estado.gate === 'não tem');
+}
+
+// ---------- O que ficou gravado de outras vezes (a base de dados do browser prova-se em testes/ecra/liquidacoes.py) ----------
+{
+  const { unir, semBuracos } = await import('../js/liq-gravadas.js');
+  certo('juntar bocados de tempo que se tocam', JSON.stringify(unir([[50, 60], [0, 10], [10, 20], [15, 30], [70, 70]])) === '[[0,30],[50,60]]');
+  certo('tirar os buracos', JSON.stringify(semBuracos([0, 100], [[20, 30], [90, 120], [-5, 5]])) === '[[5,20],[30,90]]', JSON.stringify(semBuracos([0, 100], [[20, 30], [90, 120], [-5, 5]])));
+  const m = Math.floor(agora / 60) * 60, x = new Liquidacoes('BTC', { bolsas: ['binance'] }), vs = Array.from({ length: 30 }, (_, i) => ({ t: m - (29 - i) * 60 }));
+  // Ontem viu-se dos 20 aos 10 minutos atrás; agora começou-se a ouvir há 5 minutos e meio
+  x.gravadas = { de: 0, minutos: [{ t: m - 15 * 60, bolsa: 'binance', longs: 700, shorts: 0 }, { t: m - 2 * 60, bolsa: 'binance', longs: 99, shorts: 0 }], bocados: { binance: [[(m - 20 * 60) * 1000, (m - 10 * 60) * 1000]] } };
+  x.vivo.binance = (m - 330) * 1000; x.juntar([{ t: (m - 120) * 1000 + 5, bolsa: 'binance', simbolo: 'BTCUSDT', lado: 'long', preco: 1, valor: 40 }]);
+  const v = x.porVela(vs, 60), em = (min) => v.find((k) => k.t === m - min * 60);
+  certo('conta o que ficou gravado, com o tempo em que se esteve a ouvir', em(15).longs === 700 && !em(15).parcial && !em(20).parcial && !em(11).parcial, JSON.stringify(em(15)));
+  certo('  o que já se tem em direto não conta duas vezes', em(2).longs === 40, em(2).longs); certo('  e o que ficou por ouvir continua marcado', em(21).parcial && em(9).parcial && em(6).parcial && !em(5).parcial, JSON.stringify([21, 9, 6, 5].map((k) => em(k).parcial)));
 }
 await dormir(50);
 fim();

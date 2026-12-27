@@ -88,7 +88,8 @@ class KrakenFalsa(Base):
                     return estado("invalidPrice")
                 if q.get("reduceOnly") == "true" and s not in self.pos:
                     return estado("wouldNotReducePosition")
-                self.ordens[oid] = {"order_id": oid, "symbol": s, "side": q["side"], "orderType": "take_profit" if q["orderType"] == "take_profit" else "stop", "stopPrice": float(q["stopPrice"]), "unfilledSize": n, "reduceOnly": True, "triggerSignal": q["triggerSignal"]}
+                self.ordens[oid] = {"order_id": oid, "symbol": s, "side": q["side"], "orderType": "take_profit" if q["orderType"] == "take_profit" else "stop", "stopPrice": float(q["stopPrice"]), "unfilledSize": n, "reduceOnly": not self.esquece_reduz, "triggerSignal": q["triggerSignal"], "cliOrdId": q.get("cliOrdId"),
+                                    "receivedTime": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())}
                 return estado("placed", [{"type": "PLACE"}])
             if q["orderType"] == "lmt":
                 reduz = q.get("reduceOnly") == "true" and not self.esquece_reduz
@@ -103,6 +104,13 @@ class KrakenFalsa(Base):
                 return estado("wouldNotReducePosition")
             return estado("placed", [{"type": "EXECUTION", "price": self.PX[s], "amount": n}])
         return web.json_response({"result": "error", "error": "notFound"}, status=404)
+
+    def disparar(self, s, px):
+        """O preço chegou a px: os stops que lá estão fecham a parte deles"""
+        for oid, o in list(self.ordens.items()):
+            if o["symbol"] == s and o["orderType"] == "stop" and (px <= o["stopPrice"] if o["side"] == "sell" else px >= o["stopPrice"]):
+                self.executar(s, o["side"] == "buy", o["unfilledSize"], px, o["reduceOnly"])
+                del self.ordens[oid]
 
     def executar_limite(self, parte=1.0):
         """A ordem limite encontra do outro lado quem a queira (toda ou em parte)."""
@@ -184,12 +192,12 @@ class BitstampFalsa(Base):
         if lado in ("buy", "sell"):
             s, compra, n, oid = resto[-1], lado == "buy", float(q["amount"]), str(next(self.ids))
             assert q["margin_mode"] == "ISOLATED" and q["leverage"]
-            base = {"id": oid, "market": self.NOMES[s], "type": "0" if compra else "1", "amount": q["amount"], "leverage": q["leverage"], "reduce_only": q.get("reduce_only") == "true"}
+            base = {"id": oid, "market": self.NOMES[s], "type": "0" if compra else "1", "amount": q["amount"], "leverage": q["leverage"], "reduce_only": q.get("reduce_only") == "true", "client_order_id": q.get("client_order_id")}
             if q.get("subtype") in ("STOP_LOSS", "TAKE_PROFIT"):
                 if self.falhar_stop:
                     self.falhar_stop -= 1
                     return J({"status": "error", "reason": {"stop_price": ["Invalid stop price."]}}, status=400)
-                self.ordens[oid] = {**base, "subtype": q["subtype"], "stop_price": q["stop_price"], "trigger": q["trigger"], "price": "0"}
+                self.ordens[oid] = {**base, "reduce_only": base["reduce_only"] and not self.esquece_reduz, "subtype": q["subtype"], "stop_price": q["stop_price"], "trigger": q["trigger"], "price": "0", "datetime": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}
             elif resto[0] == "market":
                 if not self.executar(s, compra, n, self.PX[s], base["reduce_only"]):
                     return J({"status": "error", "reason": "Reduce only order would increase position"}, status=400)
@@ -200,6 +208,12 @@ class BitstampFalsa(Base):
                 self.ordens[oid] = {**base, "subtype": "LIMIT", "price": q["price"], "datetime": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}
             return J({"id": oid, "market": self.NOMES[s], "amount": q["amount"], **({"reduce_only": base["reduce_only"]} if self.diz_reduz else {})})
         return J({"status": "error", "reason": "Not found"}, status=404)
+
+    def disparar(self, s, px):
+        for oid, o in list(self.ordens.items()):
+            if o["market"] == self.NOMES[s] and o["subtype"] == "STOP_LOSS" and (px <= float(o["stop_price"]) if o["type"] == "1" else px >= float(o["stop_price"])):
+                self.executar(s, o["type"] == "0", float(o["amount"]), px, o["reduce_only"])
+                del self.ordens[oid]
 
     def executar_limite(self):
         for oid, o in list(self.ordens.items()):
@@ -277,7 +291,7 @@ class HyperliquidFalsa(Base):
                     est.append({"error": "Invalid TP/SL price. asset=0"})
                     continue
                 self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": True, "triggerPx": o["t"]["trigger"]["triggerPx"], "orderType": "Take Profit Market" if o["t"]["trigger"]["tpsl"] == "tp" else "Stop Market",
-                                    "reduceOnly": True, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "filha": a["grouping"] == "normalTpsl"}
+                                    "reduceOnly": o["r"] and not self.esquece_reduz, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "filha": a["grouping"] == "normalTpsl", "cloid": o.get("c"), "timestamp": int(time.time() * 1000)}
                 est.append("waitingForFill" if a["grouping"] == "normalTpsl" else "waitingForTrigger")
             elif o["t"]["limit"]["tif"] == "Ioc":
                 f = self.executar(s, o["b"], n, self.PX[s], o["r"])
@@ -288,6 +302,12 @@ class HyperliquidFalsa(Base):
                 self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": False, "reduceOnly": o["r"] and not self.esquece_reduz, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "orderType": "Limit", "timestamp": int(time.time() * 1000)}
                 est.append({"resting": {"oid": oid}})
         return ok("order", est)
+
+    def disparar(self, s, px):
+        for oid, o in list(self.ordens.items()):
+            if o["coin"] == s and o["orderType"] == "Stop Market" and (px <= float(o["triggerPx"]) if o["side"] == "A" else px >= float(o["triggerPx"])):
+                self.executar(s, o["side"] == "B", float(o["sz"]), px, o["reduceOnly"])
+                del self.ordens[oid]
 
     def executar_limite(self):
         for oid, o in list(self.ordens.items()):

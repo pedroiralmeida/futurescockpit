@@ -30,9 +30,10 @@ async def prova(e, p, url):
         P, d = await pg.evaluate(PONTAS), await pg.evaluate(DE, 'fib'); q, o = ('a', 'b') if k % 2 else ('b', 'a')
         de, outra = [next((a[:2] for a in P['o'] if a[2] == d[z]['p'] and a[3] == d[z]['t']), None) for z in (q, o)]
         if not de: maus.append(('a ponta saiu das wicks', d)); break
+        if outra and math.dist(de, outra) < 30: await e.toque('#g-faixa .lixo', 500); await ferr('fib'); await toque(*a); await toque(*b); continue # ficaram juntas: já não se sabia qual delas se agarrava
         if k % 3 == 0: x, y = random.uniform(10, P['w'] - 10), random.uniform(60, P['h'] - 10) # um sítio qualquer, mesmo no vazio
         else: w = random.choice([a for a in P['o'] if a[1] > 60 and 5 < a[0] < P['w'] - 5]); x, y = w[0] + random.uniform(-3, 3), w[1] + random.uniform(-3, 3) # ao pé de uma wick
-        if math.dist((x, y), de) < 15 or (outra and (math.dist(de, outra) < 30 or math.dist((x, y), outra) < 70)): continue
+        if math.dist((x, y), de) < 15 or (outra and math.dist((x, y), outra) < 70): continue
         await e.arrastar(X + de[0], Y + de[1], y - de[1], dx=x - de[0]); d2 = await pg.evaluate(DE, 'fib'); bem, v = certa(P, x, y, d2[q]); n += 1
         if not bem and v[3][2] != d2[o]['p']: maus.append(v)
     ok(f'{T}Fibonacci: em {n} arrastos, a ponta fica sempre na wick mais perto', n >= 25 and not maus, maus[:2]); await e.foto('desenho-fib')

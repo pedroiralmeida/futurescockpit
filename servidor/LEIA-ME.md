@@ -23,7 +23,7 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.1).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.2).
 
 ## Experimentar no próprio PC
 
@@ -59,6 +59,19 @@ parte da posição de agora), `preco` e `pedido`. Em `GET /api/conta` estas orde
 da posição que fecham, o `preco`, a `qtd` em moedas e, quando a corretora a dá, a hora em que foram criadas (`criada`).
 Cancelam-se em `POST /api/ordens/cancelar`, como as outras.
 
+## Stops parciais
+
+Desde a versão 1.2, um stop também pode fechar só uma parte da posição, e pode haver vários, ao lado do stop da posição toda. Cada um é uma
+ordem de stop da corretora, só de reduzir, que executa a mercado quando o preço mark lá chega. Por isso funcionam com a app e o servidor
+desligados.
+
+- Juntos, os stops parciais de uma posição não passam do tamanho dela. Contam à parte das ordens de fecho a limite.
+- O servidor reconhece-os pelo princípio da identificação que lhes dá ao pô-los. Assim, mudar o stop da posição não os tira.
+- Se a posição acabar de outra maneira, o servidor cancela os que ficaram, como faz às ordens de fecho a limite.
+
+Por dentro: `POST /api/posicoes/stop-parcial`, com os mesmos campos do fecho a limite. Em `GET /api/conta` vêm em `ordens`, com
+`tipo: "stop"`.
+
 ## Chaves das corretoras
 
 Cria uma chave só para esta app, com permissão para negociar e **sem permissão para levantar**.
@@ -86,11 +99,15 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 ## O que já foi testado, e o que não
 
 - Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`.
+  A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem
   `Gtc` com `reduce_only`). Na Bitstamp junta dois parâmetros que o servidor já usava em separado (ordem limite e `reduce_only`):
   não ficou confirmado na documentação dela que os aceita juntos, por isso experimenta primeiro na conta de teste.
+- Os stops parciais só foram testados com as corretoras a fingir. O servidor distingue-os do stop da posição toda pela identificação que lhes
+  dá, e a lista de ordens de cada corretora tem um campo para ela (`cliOrdId` na Kraken, `client_order_id` na Bitstamp, `cloid` na
+  Hyperliquid). Falta vê-lo numa conta verdadeira: põe um stop de 50 %, muda o da posição toda e confirma que o primeiro continua lá.
 - Não ficou confirmado o que cada corretora faz a uma ordem de fecho quando a posição acaba. O servidor não conta com isso:
   cancela ele as que ficarem sem posição.
 - Também não ficou confirmado, na Kraken e na Bitstamp, o que acontece a um stop maior do que a posição que restou depois de

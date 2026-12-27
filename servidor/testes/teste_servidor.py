@@ -168,7 +168,7 @@ async def principal():
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
     # ---------- Ordens limite que só fecham ----------
-    ver("versão com o fecho a limite", (await p("GET", "/estado"))[1]["versao"] == "1.1")
+    ver("versão com os stops parciais", (await p("GET", "/estado"))[1]["versao"] == "1.2")
     certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
     datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
              "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}
@@ -302,6 +302,49 @@ async def principal():
     ver("bitstamp: resto de posição abaixo do mínimo", e == 400 and "mínimo" in j["detail"] and e2 == 200 and [o["amount"] for o in b.ordens.values()] == ["0.05"], (j, j2, b.ordens))
     b.pos.clear(); b.ordens.clear()
     await asyncio.sleep(2.5)
+
+    # ---------- Stops parciais ----------
+    for i, f in falsas.items():
+        S_ = {"kraken": "PF_SOLUSD", "bitstamp": "solusd-perp", "hyperliquid": "SOL"}[i]
+        assentar = lambda: asyncio.sleep(0.9 if i == "bitstamp" else 0)
+
+        async def ver_conta():
+            j = (await p("GET", "/conta"))[1]
+            return next((x for x in j["posicoes"] if x["corretora"] == i), None), sorted(((o["tipo"], o["preco"], o["qtd"], o["id"]) for o in j["ordens"] if o["corretora"] == i), key=lambda o: o[1])
+        sp = {"corretora": i, "moeda": "SOL", "fracao": 0.5, "preco": 98}
+        ver(f"{i}: stop parcial sem posição", "já não está aberta" in (await p("POST", "/posicoes/stop-parcial", sp))[1]["detail"])
+        await p("POST", "/ordens", {**ordem, "corretora": i}); await assentar()
+        x, _ = await ver_conta(); q, lote = x["qtd"], 0.1 if i == "bitstamp" else 0.01; metade = round(int(q * 0.5 / lote + 1e-6) * lote, 6)
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", sp)
+        x, os_ = await ver_conta()
+        ver(f"{i}: stop parcial aceite, à parte do stop da posição", e == 200 and len(os_) == 1 and os_[0][0] == "stop" and abs(os_[0][1] - 98) < 1e-6 and abs(os_[0][2] - metade) < 1e-9 and os_[0][3] == j["ordem"] and abs(x["stop"] - 97) < 0.005 and x["alvo"] == 110, (j, x, os_))
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "preco": 101})
+        ver(f"{i}: do lado errado do preço", e == 400 and "abaixo do preço atual (" in j["detail"], j)
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "fracao": 0.75, "preco": 96})
+        ver(f"{i}: juntos não passam da posição", e == 400 and "Já tens stops parciais para" in j["detail"] and "só dá para pôr mais" in j["detail"], j)
+        rep = {**sp, "fracao": 0.25, "preco": 99, "pedido": f"stop-repetido-{i}"}
+        rs = await asyncio.gather(p("POST", "/posicoes/stop-parcial", rep), p("POST", "/posicoes/stop-parcial", rep)); await assentar()
+        x, os_ = await ver_conta(); ver(f"{i}: toque duplo só põe um", all(r[0] == 200 for r in rs) and rs[0][1] == rs[1][1] and [o[1] for o in os_] == [98, 99], (rs, os_))
+        # Um alvo parcial conta à parte: 100 % em stops não impede 50 % em alvos
+        e, j, _ = await p("POST", "/posicoes/fechar-limite", {**sp, "preco": 104}); await assentar(); _, os_ = await ver_conta(); ver(f"{i}: alvos e stops parciais contam à parte", e == 200 and [o[0] for o in os_] == ["stop", "stop", "fecho"], (j, os_))
+        # Mudar o stop da posição não mexe nos parciais, nem fechar uma parte a mercado
+        e, _, _ = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 96}); await assentar(); x, os_ = await ver_conta()
+        ver(f"{i}: mudar o stop da posição deixa os parciais", e == 200 and abs(x["stop"] - 96) < 0.005 and x["alvo"] == 110 and [o[1] for o in os_] == [98, 99, 104], (x, os_))
+        e, _, _ = await p("POST", "/ordens/cancelar", {"corretora": i, "moeda": "SOL", "id": os_[2][3]}); await assentar(); _, os_ = await ver_conta(); ver(f"{i}: cancelar o alvo parcial deixa os stops", e == 200 and [o[1] for o in os_] == [98, 99], os_)
+        # O preço chega ao primeiro: fecha essa parte, e o resto fica como estava
+        f.disparar(S_, 98.5); await assentar(); x, os_ = await ver_conta(); quarto = round(int(q * 0.25 / lote + 1e-6) * lote, 6)
+        ver(f"{i}: quando dispara, fecha só a parte dele", abs(x["qtd"] - (q - quarto)) < 1e-6 and [o[1] for o in os_] == [98] and abs(x["stop"] - 96) < 0.005, (x, os_))
+        # Num short é ao contrário, e fechar tudo leva os parciais
+        e, _, _ = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1}); ver(f"{i}: fechar tudo tira os stops parciais", e == 200 and not f.pos and not f.ordens, f.ordens); await assentar()
+        await p("POST", "/ordens", {**ordem, "corretora": i, "lado": "short", "stop": 103, "alvo": None}); await assentar()
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "preco": 98}); ver(f"{i}: num short, o stop fica acima", e == 400 and "acima do preço atual (" in j["detail"], j)
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "preco": 102}); await assentar(); x, os_ = await ver_conta(); ver(f"{i}: stop parcial de um short", e == 200 and [(o[0], o[1]) for o in os_] == [("stop", 102)] and abs(x["stop"] - 103) < 0.005, (j, x, os_))
+        # Sem posição (saiu no stop da corretora), o parcial deixa de se mostrar e cancela-se sozinho: mais tarde fechava uma posição nova
+        f.pos.clear(); _, os_ = await ver_conta(); await asyncio.sleep(2.6); ver(f"{i}: stop parcial sem posição é cancelado sem a app pedir", not os_ and not any("102" in str(o) for o in f.ordens.values()), (os_, f.ordens)); f.ordens.clear(); await assentar()
+        # Se a corretora não o puser a só reduzir, não fica
+        await p("POST", "/ordens", {**ordem, "corretora": i, "stop": None, "alvo": None}); await assentar(); f.esquece_reduz = True
+        e, j, _ = await p("POST", "/posicoes/stop-parcial", sp); await assentar(); await ver_conta(); await asyncio.sleep(0.4 if i != "bitstamp" else 1.2); await ver_conta(); await asyncio.sleep(0.4)
+        ver(f"{i}: stop parcial que a corretora não mostra como só de fecho é cancelado", not f.ordens, f.ordens); f.esquece_reduz = False; await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1}); f.ordens.clear(); await assentar()
 
     # ---------- Moedas em milhares e conta unificada ----------
     e, j, _ = await p("POST", "/ordens", {**ordem, "corretora": "hyperliquid", "moeda": "PEPE", "valor": 300, "stop": 0.0000095, "alvo": 0.000012})

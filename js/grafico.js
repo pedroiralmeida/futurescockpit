@@ -4,9 +4,9 @@ import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, Histog
 import { velas as pedirVelas, seguirVelas, garantirMoeda, tempo, TEMPOS, fonteDe, NOMES_FONTE } from './mercado.js';
 import { Rsi, cvd, delta } from './indicadores.js';
 import { OpenInterest, NOMES_OI, OI_COMECA } from './oi.js';
-import { Liquidacoes, NOMES_LIQ, bolsasPassadas } from './liquidacoes.js';
+import { Liquidacoes, NOMES_LIQ } from './liquidacoes.js';
 import { divergencias, ETIQUETAS } from './divergencias.js';
-import { el, num, comSinal, curto, preco, casasDoPreco, adiar, limitar, ICONES } from './util.js';
+import { el, num, comSinal, curto, eixoCurto, preco, casasDoPreco, adiar, limitar, ICONES } from './util.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' });
@@ -97,7 +97,7 @@ export class Grafico {
       lastValueVisible: !this.trade, priceLineVisible: !this.trade }, i); // num trade passado, o último preço à vista não interessa
   }
   serie_cvd(i) {
-    const s = this.chart.addSeries(LineSeries, { color: css('--azul-letra'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: { type: 'custom', minMove: 1e-6, formatter: curto } }, i);
+    const s = this.chart.addSeries(LineSeries, { color: css('--azul-letra'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: eixoCurto({ minMove: 1e-6 }) }, i);
     s.createPriceLine({ price: 0, color: css('--texto-3'), lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false });
     return s;
   }
@@ -145,13 +145,13 @@ export class Grafico {
   serie_oi(i) {
     // Em velas: verde quando entram contratos nessa vela, vermelha quando saem
     const verde = css('--long'), vermelho = css('--short');
-    return this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceLineVisible: false, priceFormat: { type: 'custom', minMove: 1e-6, formatter: curto } }, i);
+    return this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceLineVisible: false, priceFormat: eixoCurto({ minMove: 1e-6 }) }, i);
   }
 
   // Liquidações em barras: para cima e a verde, os shorts liquidados (compras forçadas); para baixo e a vermelho, os longs liquidados
   // (vendas forçadas). São duas séries na mesma escala; a escala mostra os dólares sem sinal.
   serie_liq(i) {
-    const barras = (cor) => this.chart.addSeries(HistogramSeries, { color: cor, base: 0, priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'custom', minMove: 1, formatter: dolares } }, i);
+    const barras = (cor) => this.chart.addSeries(HistogramSeries, { color: cor, base: 0, priceLineVisible: false, lastValueVisible: false, priceFormat: eixoCurto({ semSinal: true }) }, i);
     this.series.liqLongs = barras(css('--short'));
     const s = barras(css('--long'));
     s.createPriceLine({ price: 0, color: css('--texto-3'), lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false });
@@ -399,7 +399,7 @@ export class Grafico {
     if (!this.aoVivo || !this.prefs().aba.liq) { this.liq?.parar(); this.liq = null; return this.pintarLiq(); }
     if (this.liq?.chave !== chave) {
       this.liq?.parar();
-      this.liq = Object.assign(new Liquidacoes(this.moeda, { so, mudou: () => this.pintarLiq() }), { chave });
+      this.liq = Object.assign(new Liquidacoes(this.moeda, { so, guarda: true, mudou: () => this.pintarLiq() }), { chave });
       this.liq.seguir();
     }
     this.pintarLiq();
@@ -417,7 +417,7 @@ export class Grafico {
     const s = tempo(this.tf).s, chave = `trade|${this.trade.id}`, de = s < 300 ? this.ancora : this.velas[0].t;
     if (this.liq?.chave === chave) return this.pintarLiq();
     this.liq?.parar();
-    const liq = this.liq = Object.assign(new Liquidacoes(this.moeda, { bolsas: bolsasPassadas(this.ancora), mudou: () => { if (this.liq === liq) this.pintarLiq(); } }), { chave });
+    const liq = this.liq = Object.assign(new Liquidacoes(this.moeda, { mudou: () => { if (this.liq === liq) this.pintarLiq(); } }), { chave });
     this.pintarLiq();
     await liq.historia(de, s, this.velas.at(-1).t + s);
     if (this.liq === liq) this.pintarLiq();
@@ -440,19 +440,19 @@ export class Grafico {
     const { liq } = this, x = this.liqVelas?.[i];
     if (!liq) return [];
     const nomes = (l) => l.map((b) => NOMES_LIQ[b]).join(' + '), ativas = liq.bolsas.filter((b) => liq.estado[b] !== 'não tem'), uma = liq.bolsas.length === 1, { trade } = this;
-    const SEM = 'A Binance e a Bybit só dão as liquidações em direto: das passadas, contam as da Gate (180 dias) e as da OKX (um dia).';
+    const SEM = 'A Binance e a Bybit só dão as liquidações em direto: delas contam as que esta app viu na altura. A Gate guarda 180 dias e a OKX cerca de um.';
     if (trade && !ativas.length) return [el('span', { title: SEM }, 'nenhuma bolsa guardou as desta moeda')];
     if (!ativas.length) return [el('span', {}, `esta moeda não tem futuros ${uma ? 'na Binance' : 'na Binance, na Bybit, na OKX nem na Gate'}`)];
     if (!x) return [el('span', {}, 'a carregar')];
     // As bolsas que têm esta vela inteira, e as que só têm um bocado dela (começaram a ser seguidas a meio, ou a ligação caiu)
     const s = tempo(this.tf).s, de = x.t * 1000, ate = de + s * 1000, tem = ativas.filter((b) => liq.cobre(b, de, ate)), total = x.longs + x.shorts;
-    const parte = ativas.filter((b) => !tem.includes(b) && liq.desdeQuando(b) !== null && liq.desdeQuando(b) < ate);
+    const parte = ativas.filter((b) => !tem.includes(b) && liq.toca(b, de, ate));
     // Sem nenhuma bolsa a cobrir a vela, nem em parte, e sem nada contado, não se sabe se houve liquidações
     if (trade && !tem.length && !parte.length && !total) return [el('span', { title: SEM }, !liq.lida ? 'a carregar' : liq.falhou ? 'não consegui ler' : 'sem dados aqui')];
     if (!tem.length && !parte.length && !total) return [el('span', {}, !liq.fontes().length ? 'a ligar' : 'sem dados aqui', uma && liq.fontes().length ? el('span.folga', {}, ': a Binance só dá as liquidações em direto') : null)];
     // Em ecrãs estreitos não cabem os nomes: quando falta alguma bolsa, o total fica mais apagado, como as barras
     const falta = tem.length < ativas.length;
-    const quais = el('span.folga', trade ? { title: SEM } : {}, !falta ? `${trade ? 'só ' : ''}${nomes(tem)}` : [tem.length ? `${parte.length ? '' : 'só '}${nomes(tem)}` : '', parte.length ? `${nomes(parte)} em parte` : ''].filter(Boolean).join('; ') || 'incompleta');
+    const quais = el('span.folga', trade ? { title: SEM } : {}, !falta ? `${trade && tem.length < 4 ? 'só ' : ''}${nomes(tem)}` : [tem.length ? `${parte.length ? '' : 'só '}${nomes(tem)}` : '', parte.length ? `${nomes(parte)} em parte` : ''].filter(Boolean).join('; ') || 'incompleta');
     return [el(`b${falta ? '.parcial' : ''}`, {}, `${dolares(total)}\u202f$`), el('span', {}, 'longs ', el('b.short', {}, dolares(x.longs)), el('span.folga', {}, '\u202f$')), el('span', {}, 'shorts ', el('b.long', {}, dolares(x.shorts)), el('span.folga', {}, '\u202f$')), quais];
   }
 
@@ -492,7 +492,7 @@ export class Grafico {
       this.cursor ? el(`b.${cor}`, {}, comSinal((v.c / v.o - 1) * 100) + ' %') : el('span', {}, NOMES_FONTE[this.fonte] || ''));
     if (this.series.cvd) {
       const d = delta(v);
-      this.porLegenda('cvd', 'CVD', this.temCvd ? [el('b', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, 'nesta vela ', el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
+      this.porLegenda('cvd', 'CVD', this.temCvd ? [el('b', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
         : [el('span', {}, 'não existe para esta moeda: a Hyperliquid não diz quem comprou a mercado em cada vela')]);
     }
     if (this.series.oi) this.porLegenda('oi', 'OI', this.legendaOi(i));

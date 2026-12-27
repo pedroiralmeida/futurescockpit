@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { certo, perto, fim } from './base.mjs';
 import { NIVEIS, precoNoNivel, arrumarNomes, corLegivel, acertar, pontaPerto, somar, vwap, perfil } from '../js/calculos.js';
+import { eixoCurto } from '../js/util.js';
 
 // ---------- Fibonacci: os preços que o TradingView mostra numa retração da SOL de 70,88 a 51,96 ----------
 const TV = { 1.618: 82.57, 1.25: 75.61, 1: 70.88, 0.914: 69.25, 0.886: 68.72, 0.786: 66.83, 0.75: 66.15, 0.66: 64.45, 0.618: 63.65, 0.58: 62.93, 0.5: 61.42, 0.382: 59.19, 0.236: 56.43, 0.114: 54.12, 0: 51.96 };
@@ -98,5 +99,13 @@ certo('perfil: velas sem amplitude contam na linha delas', perto(perfil([k(1, 1,
 certo('perfil: sem dados devolve null', perfil([]) === null && perfil([k(1, 1, 5)]) === null);
 q = perfil(velas, { linhas: 24 });
 certo('perfil: não perde volume', perto(q.soma, velas.reduce((s, v) => s + v.v, 0), 1e-12));
+// ---------- Eixos de números grandes ----------
+const x1 = eixoCurto(), semFino = (l) => l.map((t) => t.replace(/[\u202f\u00a0]/g, ' ')).join(' | ');
+certo('eixo: antes de haver marcas, o valor vai em poucas letras', x1.formatter(4193456).replace(/\s/g, ' ') === '4,2 M', x1.formatter(4193456));
+certo('eixo: marcas próximas levam as casas que as distinguem', semFino(x1.tickmarksFormatter([4180000, 4190000, 4200000])) === '4,18 M | 4,19 M | 4,20 M', semFino(x1.tickmarksFormatter([4180000, 4190000, 4200000])));
+certo('eixo: e o valor por cima delas leva as mesmas', semFino([x1.formatter(4193456)]) === '4,19 M', x1.formatter(4193456));
+certo('eixo: um passo de 2,5 mil não se arredonda', semFino(x1.tickmarksFormatter([222500, 225000, 227500, 230000])) === '222,5 mil | 225,0 mil | 227,5 mil | 230,0 mil', semFino(x1.tickmarksFormatter([222500, 225000, 227500, 230000])));
+certo('eixo: passos redondos vão sem casas, na mesma unidade', semFino(eixoCurto({ semSinal: true }).tickmarksFormatter([-2e7, -1e7, 0, 1e7])) === '20 M | 10 M | 0 | 10 M' && semFino(x1.tickmarksFormatter([0, 500000, 1000000])) === '0 | 0,5 M | 1,0 M');
+certo('eixo: moedas pequenas', semFino(x1.tickmarksFormatter([0.0005, 0.001, 0.0015])) === '0,0005 | 0,0010 | 0,0015' && x1.tickmarksFormatter([7]).length === 1);
 certo('perfil: a zona de valor não passa dos 70%', q.total.slice(q.de, q.ate + 1).reduce((s, x) => s + x, 0) <= q.soma * 0.7 && q.de <= q.poc && q.poc <= q.ate);
 fim();

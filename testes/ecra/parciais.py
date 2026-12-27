@@ -52,7 +52,7 @@ async def prova(e, p, url):
     for _ in range(await pg.locator(f'{grupo(C, 1)} >> .saida').count()): await pg.locator(f'{grupo(C, 1)} >> .saida-tirar:visible').first.click()
     ok(T + 'tirar o último deixa o campo vazio', await pg.input_value(campo('alvo')) == '')
     await pg.fill(campo('alvo'), r(1.02)); await e.toque(f'{grupo(C, 1)} >> button:has-text("50 %")'); await e.toque(f'{C} .a-juntar:visible'); await pg.fill(campo('alvo 2'), r(1.04)); await guardar()
-    q = (await posto())['qtd']; await e.toque('.p-fechar'); await e.toque(f'{C} .seg >> nth=1 >> button:has-text("50 %")'); await e.toque(f'{C} .d-fim .cta'); await e.ate(f'{POSTO}.qtd', lambda v: v < q * .9); s = await posto()
+    q = (await posto())['qtd']; await e.toque('.p-fechar'); await e.toque(f'{C} .seg >> nth=1 >> button:has-text("50 %")'); await e.fechar_ja(); await e.ate(f'{POSTO}.qtd', lambda v: v < q * .9); s = await posto()
     ok(T + 'fechar metade: os dois alvos continuam a 50 % cada um', abs(s['qtd'] - q / 2) < 1e-6 and [x[2] for x in s['partes']] == [.5, .5], s)
     # 8. Uma ordem limite leva os parciais consigo
     await e.ir('grafico')

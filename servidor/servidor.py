@@ -24,9 +24,12 @@ from aiohttp import web
 
 from corretoras import CORRETORAS, Erro
 
-VERSAO = "1.1"  # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite)
+VERSAO = "1.2"  # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial)
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
+
+
+SO_FECHAM = ("fecho", "stop")  # ordens que só reduzem uma posição: as limite de fecho e os stops parciais
 
 
 class Dados:
@@ -196,20 +199,21 @@ class Servidor:
             out["saldos"][i] = c["saldo"]
             out["posicoes"] += [{k: v for k, v in p.items() if k not in ("saidas", "qtd_mercado")} for p in c["posicoes"]]
             for o in c["ordens"]:
-                if o.get("tipo") != "fecho":
+                if o.get("tipo") not in SO_FECHAM:
                     e = next((e for e in self.d["espera"] if e["id"] == o["id"]), {})
                     out["ordens"].append({**o, "alav": o["alav"] or e.get("alav"), "stop": e.get("stop"), "alvo": e.get("alvo")})
             out["ordens"] += [{k: v for k, v in o.items() if k != "qtd_mercado" and v is not None} for o in self.fechos(i, c)]
         return web.json_response(out)
 
-    # ---------- Ordens limite que só fecham ----------
+    # ---------- Ordens que só fecham: as limite e os stops parciais ----------
     def fechos(self, i, conta):
         """Das ordens de fecho de uma corretora, devolve as que ainda têm posição. Uma que ficou sem ela (a posição saiu no stop
         ou no alvo, foi liquidada, ou fechada no site da corretora) não pode ficar à espera: mais tarde reduzia uma posição
         nova. Não se mostra à app, e cancela-se depois de a ver assim durante uns segundos seguidos, para uma leitura atrasada
-        da corretora não deitar fora uma ordem boa. Só se cancelam ordens de fecho: no stop e no alvo ninguém mexe aqui."""
+        da corretora não deitar fora uma ordem boa. Aqui contam as ordens limite de fecho e os stops parciais; no stop e no alvo da posição
+        toda ninguém mexe."""
         abertas, agora = {(p["moeda"], p["lado"]) for p in conta["posicoes"]}, time.time()
-        todas = [o for o in conta["ordens"] if o.get("tipo") == "fecho"]
+        todas = [o for o in conta["ordens"] if o.get("tipo") in SO_FECHAM]
         # Solta: foi posta por aqui para só fechar e a corretora não a mostra assim. Não se espera: cancela-se já
         soltas = {(i, o["id"]): o for o in todas if o.get("solta")}
         orfas = {(i, o["id"]): o for o in todas if (o["moeda"], o["lado"]) not in abertas and (i, o["id"]) not in soltas}
@@ -300,17 +304,24 @@ class Servidor:
     async def fechar_limite(self, req):
         """Ordem limite que só fecha. É uma rota à parte da de fechar a mercado de propósito: um servidor de uma versão anterior
         que recebesse o preço na outra rota não o conhecia e fechava a mercado."""
+        return await self.fechar_parte(req, "fechar_limite", "fechar a limite")
+
+    async def stop_parcial(self, req):
+        """Um stop que só fecha uma parte da posição."""
+        return await self.fechar_parte(req, "stop_parcial", "stop parcial")
+
+    async def fechar_parte(self, req, como, nome):
         j = await self.corpo(req)
         c, moeda = self.qual(j.get("corretora")), str(j.get("moeda", ""))
         fracao, preco, pedido = self.num(j, "fracao", 0, 1), self.num(j, "preco"), j.get("pedido")
 
         async def fazer():
             async with self.trincos[c.id]:
-                log.info("fechar a limite %s %s %.0f%% a %s", c.id, moeda, fracao * 100, preco)
+                log.info("%s %s %s %.0f%% a %s", nome, c.id, moeda, fracao * 100, preco)
                 # A ronda passa a ir ver esta corretora, e já antes do pedido: a ordem pode entrar mesmo que a resposta se perca
                 self.com_fechos.add(c.id)
                 self.vazia.pop(c.id, None)
-                return await c.fechar_limite(moeda, fracao, preco, str(pedido))
+                return await getattr(c, como)(moeda, fracao, preco, str(pedido))
         return web.json_response(await self.uma_vez(pedido, fazer))
 
     async def ajustar(self, req):
@@ -377,7 +388,7 @@ class Servidor:
         a.add_routes([web.get("/api/estado", self.estado), web.get("/api/conta", self.conta), web.put("/api/limites", self.limites),
                       web.put("/api/corretoras/{id}", self.ligar), web.delete("/api/corretoras/{id}", self.desligar),
                       web.post("/api/ordens", self.abrir), web.post("/api/ordens/cancelar", self.cancelar),
-                      web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/fechar-limite", self.fechar_limite), web.post("/api/posicoes/ajustar", self.ajustar),
+                      web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/fechar-limite", self.fechar_limite), web.post("/api/posicoes/stop-parcial", self.stop_parcial), web.post("/api/posicoes/ajustar", self.ajustar),
                       web.route("OPTIONS", "/{tudo:.*}", self.estado)])
         a.on_startup.append(self.arrancar)
         a.on_cleanup.append(self.parar)

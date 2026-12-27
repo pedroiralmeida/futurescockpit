@@ -12,6 +12,8 @@ import { Desenhos } from './desenhos.js';
 import { Pegas } from './pegas.js';
 import { ecraDesenhos } from './ecra-desenhos.js';
 import { seguirFunding, contagem } from './funding.js';
+import { Liquidacoes, GRAVAM } from './liquidacoes.js';
+import { podeGravar } from './liq-gravadas.js';
 import { criarCaixa } from './caixa.js';
 import { ecraMoedas } from './ecra-moedas.js';
 import { ecraOrdem } from './ecra-ordem.js';
@@ -22,7 +24,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.8.1';
+const VERSAO = '1.8.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -408,7 +410,7 @@ function ligacaoTradingView() {
 // ---------- Moeda e tempo ----------
 async function mudarMoeda(m) {
   local.moeda = m; gravarLocal(); precoAtual = NaN; guardarVolta();
-  topo(); ecras.moedas.desenhar(); linhas();
+  topo(); ecras.moedas.desenhar(); linhas(); guardarLiquidacoes();
   await garantirMoeda(m);
   if (m !== local.moeda) return;
   ordem.mudarMoeda(m); vigiarFunding();
@@ -472,6 +474,18 @@ function vigiar() {
     numeros();
   });
 }
+// As liquidações das moedas em que há posições abertas também se vão ouvindo e guardando, mesmo com o gráfico noutra moeda: assim, o gráfico
+// do trade já as tem quando ele fechar. A da moeda à vista já se segue no gráfico, se o indicador estiver ligado.
+const aGuardar = new Map();
+function guardarLiquidacoes() {
+  const quer = podeGravar() ? [...new Set(contas.posicoes().map((p) => p.moeda))].filter((m) => m !== local.moeda || !estado.prefs.aba.liq).slice(0, 4) : [];
+  for (const [m, l] of aGuardar) if (!quer.includes(m)) { l.parar(); aGuardar.delete(m); }
+  for (const m of quer) if (!aGuardar.has(m)) { const l = new Liquidacoes(m, { bolsas: GRAVAM, guarda: true }); aGuardar.set(m, l); l.seguir(); l.historiaOkx(Date.now() - 864e5).catch(() => {}); } // a OKX ainda tem as do último dia
+}
+// Grava-se de minuto a minuto; ao esconder ou fechar a app, grava-se já o que falta
+function gravarLiquidacoes() { grafico.liq?.guardar(); for (const l of aGuardar.values()) l.guardar(); }
+addEventListener('pagehide', gravarLiquidacoes);
+
 // Antes de executar uma ordem, um stop ou um alvo, confirma-se se outro dispositivo não mudou nada há instantes: um stop que acabaste
 // de afastar no telemóvel não pode fechar a posição aqui.
 const aConfirmar = new Set();
@@ -492,7 +506,7 @@ async function disparar(corretora, moeda, px) {
 }
 let aNumerar = false;
 function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); saldosFeito?.numeros(); modo(); }); }
-function tudo() { modo(); linhas(); vigiar(); }
+function tudo() { modo(); linhas(); vigiar(); guardarLiquidacoes(); }
 mudou.ouvir((origem) => { if (origem === 'desenho' || origem === 'visto') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
 srv.servidor.mudou.ouvir(tudo);
 
@@ -527,7 +541,8 @@ largo.addEventListener('change', mudouLargura);
 document.addEventListener('visibilitychange', () => {
   vigiarFunding(); verQuentes();
   ordem.mostrar(!document.hidden && ordemVisivel()); // escondida, a app não segue os livros de ordens
-  if (document.hidden) return;
+  if (document.hidden) return gravarLiquidacoes();
+  for (const l of aGuardar.values()) l.acordar();
   grafico.acordar(); recuperar(); refrescarLista(); if (contas.real()) srv.lerContas();
 });
 addEventListener('online', () => { grafico.acordar(); recuperar(); });

@@ -9,21 +9,25 @@
 //   Gate     em direto, todas. Guarda a soma por período (5 minutos a 1 dia) até 180 dias para trás, e uma a uma por pedido.
 //   Bitget   em direto. Só a maior de longs e a maior de shorts de cada par em cada segundo. Não entra em "todas" enquanto não se
 //            vir a funcionar (ver TODAS).
+// O que se vê em direto fica guardado neste browser (ver liq-gravadas.js), e é daí que vêm, para trás, as da Binance e as da Bybit.
 // A Hyperliquid e a MEXC não publicam liquidações, e a BitMEX e a Kraken ficaram de fora (não se conseguiu vê-las a mandar dados).
-// Num trade já fechado só se pode contar com a Gate e, no próprio dia, com a OKX (ver bolsasPassadas).
 // Por isso "todas" quer dizer "as bolsas que as publicam", nunca o mercado inteiro. E para trás do momento em que a app abriu, uma
-// vela só tem o que a Gate e a OKX guardam: essas velas saem marcadas como parciais.
+// vela só tem o que a Gate e a OKX guardam e o que esta app já tinha visto: essas velas saem marcadas como parciais.
 import { pedir } from './util.js';
 import { moedas } from './mercado.js';
+import { gravar, lerGravadas, podeGravar, unir, semBuracos } from './liq-gravadas.js';
 
 export const NOMES_LIQ = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', gate: 'Gate', bitget: 'Bitget' };
 // As que se somam quando se pede "todas"
 export const TODAS = ['binance', 'bybit', 'okx', 'gate'];
+// As que vale a pena ir guardando: a Binance e a Bybit não têm história, e a OKX só tem cerca de um dia
+export const GRAVAM = ['binance', 'bybit', 'okx'];
 const GATE = 'https://api.gateio.ws/api/v4/futures/usdt', OKX = 'https://www.okx.com/api/v5/public';
 const LIMITE_GATE = 180 * 86400 - 86400; // a Gate recusa pedidos para lá de 180 dias
 // As somas da Gate andam cerca de um minuto atrasadas: a linha do período que começa em T junta as liquidações de [T − 60 s, T + período − 60 s).
 // Medido a 26/12/2026 contra as liquidações uma a uma (BTC e ETH, 6 horas): as somas batem ao contrato com um desvio entre 49 e 66 segundos.
 const DESVIO_GATE = 60;
+const DIA_OKX = 23.5 * 3600e3; // a OKX guarda as das últimas 24 horas; a meia hora é folga
 // A mesma moeda pode chamar-se PEPE, 1000PEPE, PEPE1000… Sem a lista da bolsa, pergunta-se por todos e fica o que responder.
 const nomes = (moeda) => [moeda, `1000${moeda}`, `${moeda}1000`, `10000${moeda}`, `1000000${moeda}`];
 const n = Number;
@@ -138,19 +142,18 @@ export function escada(s) {
   return p0 ? [...new Set([p0, Math.min(p0, 3600), 300])] : []; // velas de 1 minuto: nenhum período cabe
 }
 
-// As bolsas que ainda podem dizer as liquidações de um período que começou em 'de' (segundos)
-export const bolsasPassadas = (de) => (de > Date.now() / 1000 - 20 * 3600 ? ['okx', 'gate'] : ['gate']);
-
 // As liquidações de uma moeda. Uso:
 //   const liq = new Liquidacoes('BTC', { so: 'todas', mudou: () => pintar(liq.porVela(velas, s)) });
 //   liq.seguir(); await liq.historia(velas[0].t, s); ... liq.parar();
 export class Liquidacoes {
   // so: 'todas' (as de TODAS) ou 'binance'. bolsas: lista à medida, em vez de 'so'. mudou(): há dados novos (no máximo 4 vezes por segundo).
-  constructor(moeda, { so = 'todas', bolsas, mudou = () => {} } = {}) {
+  // guarda: o que se vir em direto fica gravado neste browser.
+  constructor(moeda, { so = 'todas', bolsas, mudou = () => {}, guarda = false } = {}) {
     Object.assign(this, {
       moeda, bolsas: bolsas || (so === 'binance' ? ['binance'] : TODAS), aoMudar: mudou,
-      eventos: [], vistos: new Set(), minutos: new Map(), blocos: new Map(), gate: { s: null, de: null, corte: null }, okxDesde: null, contratos: {},
+      eventos: [], vistos: new Set(), minutos: new Map(), blocos: new Map(), gate: { s: null, de: null, corte: null }, okxDesde: null, okxAte: 0, contratos: {},
       estado: {}, vivo: {}, caiuEm: {}, buracos: [], ligacoes: {}, parado: false, aAvisar: null,
+      guarda: guarda && podeGravar(), guardado: {}, nasceu: Date.now(), gravadas: { minutos: [], bocados: {}, de: Infinity },
     });
     for (const b of this.bolsas) this.estado[b] = 'a ligar'; // depois: 'ligada' ou 'não tem' (a moeda não existe nessa bolsa)
   }
@@ -180,10 +183,16 @@ export class Liquidacoes {
   fontes() { return this.bolsas.filter((b) => this.estado[b] === 'ligada'); }
 
   // ---------- Em direto ----------
-  seguir() { this.aSeguir = true; for (const b of this.bolsas) if (!this.ligacoes[b]) this[`seguir_${b}`](); }
+  seguir() {
+    this.aSeguir = true;
+    for (const b of this.bolsas) if (!this.ligacoes[b]) this[`seguir_${b}`]();
+    if (!this.guarda || this.relogio) return;
+    this.juntarGravadas(this.nasceu - 3 * 864e5, this.nasceu); // já, antes de se começar a gravar por cima
+    this.relogio = setInterval(() => this.guardar(), 60000);
+  }
   // Espera (no máximo ms) que uma bolsa diga se está ligada ou se não tem a moeda
   async esperar(b, ms) { for (let i = 0; this.aSeguir && this.estado[b] === 'a ligar' && i < ms / 100; i++) await new Promise((ok) => setTimeout(ok, 100)); }
-  parar() { this.parado = true; clearTimeout(this.aAvisar); for (const l of Object.values(this.ligacoes)) l.parar(); }
+  parar() { this.guardar(); clearInterval(this.relogio); this.parado = true; clearTimeout(this.aAvisar); for (const l of Object.values(this.ligacoes)) l.parar(); }
   // Depois de o telemóvel adormecer ou de a rede voltar: confirma que cada ligação está viva e abre outra se não estiver
   acordar() { for (const l of Object.values(this.ligacoes)) l.acordar(); }
 
@@ -319,13 +328,47 @@ export class Liquidacoes {
     }
   }
 
+  // ---------- Gravar o que se viu ----------
+  // De minuto a minuto, e ao parar. O minuto que ainda está a decorrer grava-se outra vez no seguinte, já com o resto.
+  async guardar() {
+    if (!this.guarda) return;
+    const agora = Date.now();
+    await Promise.all(GRAVAM.filter((b) => this.bolsas.includes(b)).map(async (b) => {
+      const inicio = this.desdeQuando(b), de = Math.max(inicio ?? Infinity, this.guardado[b] ?? 0), ate = this.caiuEm[b] ?? agora;
+      if (!(ate > de)) return;
+      const desde = Math.max(inicio, Math.floor(de / 60000) * 60000), minutos = new Map();
+      for (let i = this.eventos.length - 1; i >= 0 && this.eventos[i].t >= desde; i--) {
+        const e = this.eventos[i], t = Math.floor(e.t / 60000) * 60;
+        if (e.bolsa !== b) continue;
+        const m = minutos.get(t) || minutos.set(t, { t, longs: 0, shorts: 0 }).get(t);
+        m[e.lado === 'long' ? 'longs' : 'shorts'] += e.valor;
+      }
+      await gravar(this.moeda, b, [...minutos.values()], semBuracos([de, ate], this.buracos.filter((x) => x.bolsa === b).map((x) => [x.de, x.ate])));
+      this.guardado[b] = ate;
+    })).catch((e) => console.warn(e));
+  }
+  // Traz o que ficou gravado de outras vezes, até ao momento em que esta começou a ouvir. Instantes em milissegundos.
+  async juntarGravadas(de, ate) {
+    // Um pedido de cada vez; o segundo só vai buscar o que estiver para trás do que já se tem
+    return (this.aJuntar = (this.aJuntar || Promise.resolve()).then(async () => {
+      const g = this.gravadas, quais = this.bolsas.filter((b) => GRAVAM.includes(b));
+      if (!quais.length || de >= g.de) return;
+      const x = await lerGravadas(this.moeda, quais, de, Math.min(ate, this.nasceu, g.de)), bs = {};
+      for (const b of quais) { const v = unir([...(x.bocados[b] || []), ...(g.bocados[b] || [])]); if (v.length) bs[b] = v; }
+      this.gravadas = { minutos: [...x.minutos.filter((m) => !g.minutos.some((y) => y.t === m.t && y.bolsa === m.bolsa)), ...g.minutos], bocados: bs, de };
+    }).catch((e) => console.warn(e)));
+  }
+
   // ---------- História ----------
   // Vai buscar o que as bolsas guardam, para o painel não começar vazio. de: instante da primeira vela (segundos); s: segundos de cada
   // vela. Pode chamar-se outra vez: com um 'de' mais antigo vai buscar só o que falta para trás; de tempos a tempos (uns minutos),
   // troca as liquidações soltas da Gate pelas somas certas. Se o tempo das velas mudar, recomeça.
-  // Para um período que já passou (o gráfico de um trade fechado), dá-se também o fim, 'ate', e não é preciso seguir nada em direto.
+  // Para um período que já passou (o gráfico de um trade fechado), dá-se também o fim, 'ate', e não se segue nada em direto: contam as
+  // bolsas que ainda guardam esse tempo e as que esta app estava a ouvir na altura.
   async historia(de, s, ate) {
-    const r = await Promise.allSettled([this.bolsas.includes('gate') ? this.historiaGate(de, s, ate) : null, this.bolsas.includes('okx') ? this.historiaOkx(de * 1000) : null]);
+    await this.juntarGravadas(de * 1000, ate ? ate * 1000 : Infinity);
+    if (ate) this.bolsas = this.bolsas.filter((b) => b === 'gate' || this.gravadas.bocados[b] || (b === 'okx' && ate > Date.now() / 1000 - 20 * 3600));
+    const r = await Promise.allSettled([this.bolsas.includes('gate') ? this.historiaGate(de, s, ate) : null, this.bolsas.includes('okx') && !(ate < Date.now() / 1000 - 20 * 3600) ? this.historiaOkx(de * 1000, ate && ate * 1000) : null]);
     for (const x of r) if (x.status === 'rejected') console.warn(x.reason);
     this.lida = true; this.falhou = r.some((x) => x.status === 'rejected');
     this.avisar();
@@ -369,20 +412,25 @@ export class Liquidacoes {
     for (let x = a, k = 0; x < b && k < 6; x += 3600, k++) es.push(...ler.gateRest(await pedir(`${GATE}/liq_orders?contract=${c.nome}&from=${x}&to=${Math.min(b, x + 3600)}&limit=1000`), c.mult));
     this.juntar(es.filter((e) => (falha ? e.t / 1000 > a && e.t / 1000 < b : e.t / 1000 >= a && e.t / 1000 < vivo)), true);
   }
-  // As mais recentes da OKX, de 100 em 100, até chegar a 'de' (milissegundos) ou não haver mais
-  async historiaOkx(de) {
-    const c = await this.contratoOkx();
+  // As da OKX vêm de 100 em 100, das mais recentes para trás, e ela só guarda as do último dia. Num dia agitado, as de BTC passam das mil:
+  // vai-se até 'de' (milissegundos), e o que já se tem não se pede outra vez. ate: num trade fechado, onde acaba o que interessa.
+  async historiaOkx(de, ate = Infinity) {
+    const c = await this.contratoOkx(), agora = Date.now(), dia = agora - DIA_OKX;
     if (!c) { if (!this.aSeguir) this.naoTem('okx'); return; }
-    let antiga = Infinity;
-    for (let pagina = 0; pagina < 5; pagina++) {
-      const r = await pedir(`${OKX}/liquidation-orders?instType=SWAP&instFamily=${this.moeda}-USDT&state=filled&limit=100${antiga < Infinity ? `&after=${antiga}` : ''}`);
-      const es = ler.okx(r, c.mult).filter((e) => e.simbolo === c.nome);
-      if (!es.length) break;
-      this.juntar(es, true);
-      antiga = Math.min(antiga, ...es.map((e) => e.t));
-      if (antiga <= de) break;
-    }
-    if (antiga < Infinity) this.okxDesde = Math.min(this.okxDesde ?? Infinity, antiga);
+    // De 'antes' para trás até 'fim'. andou(t): já se tem tudo desde t.
+    const paraTras = async (antes, fim, andou = () => {}) => {
+      for (let pagina = 0; pagina < 40 && antes > fim; pagina++) {
+        // 'after' dá as anteriores a esse instante. Com mais um milissegundo, não se perdem as que caíram no mesmo e ficaram para a página seguinte.
+        const es = ler.okx(await pedir(`${OKX}/liquidation-orders?instType=SWAP&instFamily=${this.moeda}-USDT&state=filled&limit=100${antes < Infinity ? `&after=${antes + 1}` : ''}`), c.mult);
+        this.juntar(es.filter((e) => e.simbolo === c.nome), true);
+        const t = es.reduce((x, e) => Math.min(x, e.t), antes);
+        if (es.length < 100) return andou(Math.min(t, dia)); // não há mais: é o dia todo
+        andou(t); antes = t < antes ? t : t - 1;
+      }
+    };
+    if (this.okxDesde !== null) await paraTras(Infinity, this.okxAte); // primeiro, o que houve desde a última vez
+    this.okxAte = Math.max(this.okxAte, agora);
+    if ((this.okxDesde ?? Infinity) > Math.max(de, dia)) await paraTras(this.okxDesde ?? ate, de, (t) => { this.okxDesde = Math.min(this.okxDesde ?? Infinity, t); this.avisar(); });
   }
 
   // ---------- Ler ----------
@@ -392,11 +440,14 @@ export class Liquidacoes {
     if (b === 'okx' && this.okxDesde !== null) return Math.min(this.okxDesde, this.vivo.okx ?? Infinity);
     return this.vivo[b] ?? null;
   }
-  // Esta bolsa tem tudo entre dois instantes (milissegundos)?
-  cobre(b, de, ate) {
-    const desde = this.desdeQuando(b);
-    return desde !== null && de >= desde && !this.buracos.some((x) => x.bolsa === b && x.de < ate && x.ate > de);
+  // Os bocados de tempo (milissegundos) que se têm desta bolsa: o que ficou gravado de outras vezes e, daí para a frente, o de agora
+  bocadosDe(b) {
+    const desde = this.desdeQuando(b), g = this.gravadas.bocados[b] || [];
+    return desde === null ? g : unir([...g.map(([x, y]) => [x, Math.min(y, desde)]), [desde, Infinity]]);
   }
+  // Esta bolsa tem tudo entre dois instantes (milissegundos)? E alguma coisa?
+  cobre(b, de, ate, bs = this.bocadosDe(b)) { return bs.some(([x, y]) => de >= x && ate <= y) && !this.buracos.some((x) => x.bolsa === b && x.de < ate && x.ate > de); }
+  toca(b, de, ate) { return this.bocadosDe(b).some(([x, y]) => x < ate && y > de); }
   // Liquidações de cada vela, em dólares: [{ t, longs, shorts, parcial }], para um painel de barras (longs liquidados para baixo ou a
   // vermelho, shorts liquidados a verde). velas: [{ t }] por ordem, de s segundos cada. 'parcial' quer dizer que nessa vela falta pelo
   // menos uma das bolsas: ainda não estava a ser seguida, ou a ligação caiu e não deu para recuperar.
@@ -421,8 +472,12 @@ export class Liquidacoes {
       const i = onde(e.t / 1000);
       if (i >= 0) r[i][e.lado === 'long' ? 'longs' : 'shorts'] += e.valor;
     }
-    const ativas = this.bolsas.filter((b) => this.estado[b] !== 'não tem');
-    for (const x of r) x.parcial = ativas.some((b) => !this.cobre(b, x.t * 1000, (x.t + s) * 1000));
+    for (const m of this.gravadas.minutos) {
+      const desde = this.desdeQuando(m.bolsa), i = desde !== null && m.t * 1000 >= desde ? -1 : onde(m.t); // daí para a frente já se têm por outro lado
+      if (i >= 0) { r[i].longs += m.longs; r[i].shorts += m.shorts; }
+    }
+    const ativas = this.bolsas.filter((b) => this.estado[b] !== 'não tem').map((b) => [b, this.bocadosDe(b)]);
+    for (const x of r) x.parcial = ativas.some(([b, bs]) => !this.cobre(b, x.t * 1000, (x.t + s) * 1000, bs));
     return r;
   }
   // As últimas liquidações, da mais recente para a mais antiga, para uma lista em direto

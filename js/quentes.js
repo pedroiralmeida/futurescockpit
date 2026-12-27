@@ -32,9 +32,9 @@ export const OPCOES = {
   candidatas: 120, // em quantas moedas se vê a última hora
   aoMesmoTempo: 6, // pedidos em simultâneo
   esperaHl: 2, // segundos entre pedidos à Hyperliquid, que deixa fazer poucos por minuto
-  max: 30, // linhas da lista
-  // Raramente há 30 moedas a passar dos mínimos. A lista completa-se até ao máximo com as seguintes mais acima do normal, desde que
-  // estejam mesmo acima dele (mais de 1 vez) e tenham pelo menos este volume.
+  max: 50, // linhas da lista
+  // Raramente há 50 moedas a passar dos mínimos. A lista completa-se até ao máximo com as seguintes mais acima do normal que tenham
+  // pelo menos este volume. Num dia muito parado, as últimas podem estar no normal ou um pouco abaixo: o número de vezes diz isso.
   completar: true,
   chaoBaixo: { futuros: 5e6, vista: 1e6, hyperliquid: 1e6 }, // nas últimas 24 horas
   chaoBaixoHora: { futuros: 300e3, vista: 50e3, hyperliquid: 50e3 }, // na última hora
@@ -67,7 +67,7 @@ export function ordenar(linhas, modo = 'dia', opcoes = {}) {
   const porVezes = (a, b) => b[q] - a[q] || b.vol - a.vol, passa = (l, minimo, chao) => l[q] >= minimo && l[vol] >= porFonte(chao, l.fonte);
   const certas = linhas.filter((l) => passa(l, hora ? o.minimoHora : o.minimo, hora ? o.chaoHora : o.chao)).sort(porVezes).slice(0, o.max);
   if (!o.completar || certas.length >= o.max) return certas;
-  const ja = new Set(certas), resto = linhas.filter((l) => !ja.has(l) && l[q] > 1 && passa(l, 1, hora ? o.chaoBaixoHora : o.chaoBaixo)).sort(porVezes);
+  const ja = new Set(certas), resto = linhas.filter((l) => !ja.has(l) && l[q] > 0 && passa(l, 0, hora ? o.chaoBaixoHora : o.chaoBaixo)).sort(porVezes);
   return [...certas, ...resto.slice(0, o.max - certas.length)].sort(porVezes);
 }
 

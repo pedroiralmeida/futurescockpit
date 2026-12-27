@@ -21,7 +21,7 @@ import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes } from './atualizar.js';
 
-const VERSAO = '1.7.0';
+const VERSAO = '1.7.1';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -297,7 +297,8 @@ function linhas() {
     l.push({ preco: p.entrada, cor: 'texto-2', texto: `${p.lado === 'long' ? 'Long' : 'Short'} ${nomeCorretora(p.corretora)}` }, { preco: p.stop, cor: 'short', texto: 'Stop' }, { preco: p.alvo, cor: 'long', texto: 'Alvo' }, { preco: contas.liquidacao(p), cor: 'short', texto: 'Liquidação', tracejada: true });
   }
   if (ecra() !== 'indicadores') {
-    for (const o of contas.ordens()) if (o.moeda === local.moeda) l.push({ preco: o.preco, cor: 'texto-2', texto: o.tipo === 'fecho' ? 'Fecho' : `Ordem ${o.lado}`, tracejada: true });
+    const NOME = { fecho: ['Alvo parcial', 'long'], stop: ['Stop parcial', 'short'] };
+    for (const o of contas.ordens()) if (o.moeda === local.moeda) { const [texto, cor] = NOME[o.tipo] || [`Ordem ${o.lado}`, 'texto-2']; l.push({ preco: o.preco, cor, texto, tracejada: true }); }
     l.push(...rascunho);
   }
   const s = JSON.stringify(l);
@@ -393,12 +394,19 @@ async function mudarMoeda(m) {
 }
 function mudarTempo(tf) { local.tf = tf; gravarLocal(); topo(); grafico.abrir(local.moeda, tf); }
 
+// O stop e o alvo de uma ordem, por palavras
+function dizerSaidas(o) {
+  const de = (que, cheio) => { const ps = (o.partes || []).filter((x) => x.que === que); return [...ps.map((x) => `${pct(x.parte, 0)} a ${preco(x.preco)}`), cheio && `${ps.length ? 'o resto a ' : ''}${preco(cheio)}`].filter(Boolean).join(', '); };
+  const s = de('stop', o.stop), a = de('alvo', o.alvo);
+  return `${s ? `Stop: ${s}` : 'Sem stop'}${a ? `. Alvo: ${a}` : ''}`;
+}
+
 // ---------- Ecrãs ----------
 const ecras = {};
 const ordem = ecraOrdem($('#ordem'), {
   grafico: noGrafico, precoAtual: () => precoAtual, esconder: () => esconderOrdem(),
   confirmar: (o, px) => caixa.perguntar(`${o.tipo === 'limite' ? 'Pôr ordem' : 'Abrir'} ${o.lado} em ${o.moeda}`,
-    `${dolar(o.valor)} a ${o.alav}x na ${nomeCorretora(o.corretora)}, ${o.tipo === 'limite' ? `a ${preco(o.preco)}` : `perto de ${preco(px)}`}. ${o.stop ? `Stop em ${preco(o.stop)}` : 'Sem stop'}${o.alvo ? `, alvo em ${preco(o.alvo)}` : ''}. ${contas.quemPaga(o.corretora)}`, 'Enviar a ordem', o.lado === 'long' ? 'cta.long' : 'cta.short'),
+    `${dolar(o.valor)} a ${o.alav}x na ${nomeCorretora(o.corretora)}, ${o.tipo === 'limite' ? `a ${preco(o.preco)}` : `perto de ${preco(px)}`}. ${dizerSaidas(o)}. ${contas.quemPaga(o.corretora)}`, 'Enviar a ordem', o.lado === 'long' ? 'cta.long' : 'cta.short'),
   abriu: (o, x) => {
     aviso(o.tipo === 'limite' ? `Ordem ${o.lado} de ${o.moeda} posta a ${preco(o.preco)} na ${nomeCorretora(o.corretora)}.` : `${o.moeda} ${o.lado} aberto a ${preco(x?.eventos?.at(-1)?.preco ?? x?.entrada ?? precoAtual)} na ${nomeCorretora(o.corretora)}.`, 'bom');
     if (x?.aviso) caixa.abrir('Falta proteger a posição', [el('p.nota', {}, x.aviso)], [['Já vi']]);
@@ -422,9 +430,10 @@ let pararMarcas = () => {}, vigiados = '';
 const FEITO = {
   stop: (p) => [`${p.moeda}: saiu no stop a ${preco(p.saida)}.`, 'mau'], alvo: (p) => [`${p.moeda}: chegou ao alvo, a ${preco(p.saida)}.`, 'bom'],
   liquidada: (p) => [`${p.moeda}: posição liquidada, a margem perdeu-se.`, 'mau'], limite: (p) => [`${p.moeda}: ordem ${p.lado} executada a ${preco(p.entrada)}.`, 'bom'],
-  // Ordem a limite que fechou a posição, ou parte dela
-  fecho: (p) => { const u = p.eventos.at(-1); return [`${p.moeda}: ordem de fecho executada a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau']; },
+  // Um alvo ou um stop parcial: fechou uma parte, ou o que ainda restava
+  fecho: (p) => parte(p, 'alvo'), stopParte: (p) => parte(p, 'stop'),
 };
+function parte(p, onde) { const u = p.eventos.at(-1); return [`${p.moeda}: fechou ${p.qtd > 0 ? pct(u.qtd / (u.qtd + p.qtd), 0) : 'o que restava'} no ${onde}, a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau']; }
 const contar = (feito, sufixo = '') => { for (const f of feito) { const [t, c] = FEITO[f.que](f.p); aviso(t + sufixo, c); } };
 
 function vigiar() {

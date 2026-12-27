@@ -72,24 +72,52 @@ export async function mudarLimites(l) { await pedir('/limites', { metodo: 'PUT',
 // ---------- Ordens ----------
 // `pedido` identifica o toque no botão: se o mesmo pedido chegar duas vezes, o servidor só o executa uma.
 const depois = async (p) => { const r = await p; await lerContas(); return r; };
-export const abrir = (o) => depois(pedir('/ordens', { metodo: 'POST', corpo: { ...o, pedido: novoId() }, espera: 30000 }));
+// Os stops e alvos parciais põem-se depois de a posição abrir, um a um. Numa ordem limite não se sabe quando ela executa, por isso aí
+// não dá. Confirma-se tudo antes: uma posição aberta sem o stop que se pediu é pior do que não abrir.
+export async function abrir({ partes = [], ...o }) {
+  if (partes.length && o.tipo === 'limite') throw new Error('Na conta real, os stops e alvos parciais põem-se depois de a ordem limite executar. Tira-os do bilhete, ou abre a mercado.');
+  if (partes.length) sabe(partes.some((x) => x.que === 'stop') ? STOP_PARCIAL_DESDE : FECHO_LIMITE_DESDE);
+  const r = await depois(pedir('/ordens', { metodo: 'POST', corpo: { ...o, pedido: novoId() }, espera: 30000 }));
+  if (partes.length) {
+    const p = servidor.contas.posicoes.find((x) => x.corretora === o.corretora && x.moeda === o.moeda);
+    if (!p) throw new Error('A posição abriu, mas os stops e alvos parciais não ficaram postos. Põe-nos já em Posições.');
+    try { for (const x of partes) await porParte(p, x.que, x.preco, x.parte); } catch (e) { throw new Error(`A posição abriu, mas um stop ou alvo parcial não ficou posto: ${e.message} Vê isso já em Posições.`); } finally { await lerContas().catch(() => {}); }
+  }
+  return r;
+}
 export const fechar = (p, fracao) => depois(pedir('/posicoes/fechar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, pedido: novoId() }, espera: 30000 }));
 // O fecho a limite tem uma rota só dele, que os servidores antigos não conhecem: se fosse um campo a mais na rota de fechar, um
 // servidor antigo ignorava-o e fechava a mercado.
-const FECHO_LIMITE_DESDE = 1.1;
-export async function fecharLimite(p, { preco, fracao }) {
-  if (!(parseFloat(servidor.info?.versao) >= FECHO_LIMITE_DESDE)) throw new Error(`O teu servidor ainda não sabe pôr ordens de fecho a limite (tem a versão ${servidor.info?.versao ?? 'antiga'} e é preciso a ${FECHO_LIMITE_DESDE.toFixed(1)}). Atualiza-o, ou fecha a mercado.`);
-  return depois(pedir('/posicoes/fechar-limite', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, preco, pedido: novoId() }, espera: 30000 }));
+const FECHO_LIMITE_DESDE = 1.1, STOP_PARCIAL_DESDE = 1.2;
+function sabe(desde) {
+  const tem = servidor.info?.versao;
+  if (!(parseFloat(tem) >= desde)) throw new Error(`O teu servidor ainda não sabe pôr ${desde === STOP_PARCIAL_DESDE ? 'stops parciais' : 'ordens de fecho a limite'}: tem a versão ${tem ?? 'antiga'} e é preciso a ${desde.toFixed(1)}. Atualiza-o.`);
 }
-// As corretoras não têm todas um "mudar a ordem", por isso mudar o preço de uma ordem de fecho são dois passos: cancelar a que lá
-// está e pôr outra com a mesma quantidade. Se o segundo falhar, a posição fica sem essa ordem, e diz-se isso com todas as letras.
-export async function mudarFecho(p, o, preco) {
-  if (!(parseFloat(servidor.info?.versao) >= FECHO_LIMITE_DESDE)) throw new Error(`O teu servidor ainda não sabe pôr ordens de fecho a limite. Atualiza-o para a versão ${FECHO_LIMITE_DESDE.toFixed(1)}.`);
-  const fracao = Math.min(1, o.qtd / p.qtd);
+const porParte = (p, que, preco, fracao) => pedir(que === 'alvo' ? '/posicoes/fechar-limite' : '/posicoes/stop-parcial', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao: Math.min(1, fracao), preco, pedido: novoId() }, espera: 30000 });
+export async function fecharLimite(p, { preco, fracao }) { sabe(FECHO_LIMITE_DESDE); return depois(porParte(p, 'alvo', preco, fracao)); }
+// As corretoras não têm todas um "mudar a ordem", por isso mudar um alvo ou um stop parcial são dois passos: cancelar o que lá está e
+// pôr outro. Se o segundo falhar, a posição fica sem ele, e diz-se isso com todas as letras.
+const tirar = (o) => pedir('/ordens/cancelar', { metodo: 'POST', corpo: { corretora: o.corretora, moeda: o.moeda, id: o.id } });
+async function trocar(p, o, preco, qtd = o.qtd) {
+  const que = o.tipo === 'stop' ? 'stop' : 'alvo';
+  await tirar(o);
+  try { return await porParte(p, que, preco, qtd / p.qtd); } catch (e) { throw new Error(`O ${que} parcial que tinhas foi cancelado, mas o novo não entrou: ${String(e.message).replace(/\.?\s*$/, '.')} Põe-no outra vez em Posições.`); }
+}
+export async function mudarSaida(p, o, preco) {
+  sabe(o.tipo === 'stop' ? STOP_PARCIAL_DESDE : FECHO_LIMITE_DESDE);
+  try { return await trocar(p, o, preco); } finally { await lerContas().catch(() => {}); }
+}
+// Põe o stop, o alvo e as partes como se pede, mexendo só no que mudou: 'agora' são os parciais que lá estão
+export async function porSaidas(p, { stop = null, alvo = null, partes = [] }, agora) {
+  if (partes.some((x) => x.que === 'stop')) sabe(STOP_PARCIAL_DESDE); else if (partes.length) sabe(FECHO_LIMITE_DESDE);
   try {
-    await pedir('/ordens/cancelar', { metodo: 'POST', corpo: { corretora: o.corretora, moeda: o.moeda, id: o.id } });
-    try { return await pedir('/posicoes/fechar-limite', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, fracao, preco, pedido: novoId() }, espera: 30000 }); }
-    catch (e) { throw new Error(`A ordem de fecho que tinhas foi cancelada, mas a nova não entrou: ${String(e.message).replace(/\.?\s*$/, '.')} Põe-na outra vez em Posições.`); }
+    if ((p.stop ?? null) !== stop || (p.alvo ?? null) !== alvo) await pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, stop, alvo }, espera: 30000 });
+    for (const o of agora) if (!partes.some((x) => x.id === o.id)) await tirar(o);
+    for (const x of partes) {
+      const o = agora.find((y) => y.id === x.id);
+      if (!o) await porParte(p, x.que, x.preco, x.qtd / p.qtd);
+      else if (o.preco !== x.preco || Math.abs(o.qtd - x.qtd) > o.qtd * 1e-6) await trocar(p, o, x.preco, x.qtd);
+    }
   } finally { await lerContas().catch(() => {}); }
 }
 export const ajustar = (p, x) => depois(pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, ...x }, espera: 30000 }));

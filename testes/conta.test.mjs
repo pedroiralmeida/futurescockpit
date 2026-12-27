@@ -100,7 +100,7 @@ certo('abaixo do preço da ordem não executa', C.avaliar('kraken', 'SOL', 104.9
 f = C.avaliar('kraken', 'SOL', 105.3);
 p = C.posicoes()[0];
 const ev = p.eventos.at(-1);
-certo('executa ao preço da ordem, não ao do mercado, e só a parte pedida', f.length === 1 && f[0].que === 'fecho' && ev.preco === 105 && perto(ev.qtd, qtd0 / 2) && perto(p.qtd, qtd0 / 2) && ev.motivo === 'ordem limite' && ev.tipo === 'parcial');
+certo('executa ao preço da ordem, não ao do mercado, e só a parte pedida', f.length === 1 && f[0].que === 'fecho' && ev.preco === 105 && perto(ev.qtd, qtd0 / 2) && perto(p.qtd, qtd0 / 2) && ev.motivo === 'alvo parcial' && ev.tipo === 'parcial');
 certo('paga a comissão maker', perto(ev.comissao, 105 * (qtd0 / 2) * 0.0002, 1e-9), ev.comissao);
 certo('a outra ordem continua à espera', C.fechos(p.id).length === 1 && C.fechos(p.id)[0].id === o2.id);
 C.cancelar(o2.id);
@@ -116,7 +116,7 @@ certo('num short, o preço tem de ficar abaixo do atual', /abaixo do atual/.test
 C.fecharLimite(p.id, { preco: 96, qtd: p.qtd }, 100);
 certo('short: acima do preço da ordem não executa', C.avaliar('kraken', 'SOL', 96.1).length === 0);
 f = C.avaliar('kraken', 'SOL', 95.5);
-certo('short fechado todo pela ordem: vai para o histórico com o motivo certo', f.length === 1 && f[0].que === 'fecho' && C.posicoes().length === 0 && C.historico()[0].motivo === 'ordem limite' && C.historico()[0].saida === 96 && C.historico()[0].realizado > 0);
+certo('short fechado todo pela ordem: vai para o histórico com o motivo certo', f.length === 1 && f[0].que === 'fecho' && C.posicoes().length === 0 && C.historico()[0].motivo === 'alvo parcial' && C.historico()[0].saida === 96 && C.historico()[0].realizado > 0);
 // Fechar à mão uma parte: a ordem de fecho fica com a quantidade dela, mas nunca fecha mais do que resta
 limpar();
 p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
@@ -141,11 +141,11 @@ certo('short sem alvo: as duas ordens executam, da mais perto para a mais longe'
 limpar();
 p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
 o1 = C.fecharLimite(p.id, { preco: 105, qtd: p.qtd / 2 }, 100);
-certo('mudar o preço de uma ordem de fecho', C.mudarFecho(o1.id, 103, 100).preco === 103 && C.fechos(p.id)[0].preco === 103 && perto(C.fechos(p.id)[0].qtd, p.qtd / 2));
-certo('não deixa mudar para o lado errado do preço, e a ordem fica como estava', /acima do atual/.test(erroDe(() => C.mudarFecho(o1.id, 99, 100))) && C.fechos(p.id)[0].preco === 103);
+certo('mudar o preço de uma ordem de fecho', C.mudarSaida(o1.id, 103, 100).preco === 103 && C.fechos(p.id)[0].preco === 103 && perto(C.fechos(p.id)[0].qtd, p.qtd / 2));
+certo('não deixa mudar para o lado errado do preço, e a ordem fica como estava', /acima do preço/.test(erroDe(() => C.mudarSaida(o1.id, 99, 100))) && C.fechos(p.id)[0].preco === 103);
 f = C.avaliar('kraken', 'SOL', 103.2);
 certo('executa ao preço novo', f.length === 1 && f[0].que === 'fecho' && f[0].p.eventos.at(-1).preco === 103);
-certo('uma ordem que já executou não se muda', /já não está à espera/.test(erroDe(() => C.mudarFecho(o1.id, 104, 100))));
+certo('uma ordem que já executou não se muda', /já não está à espera/.test(erroDe(() => C.mudarSaida(o1.id, 104, 100))));
 certo('validarFecho: num short tem de ficar abaixo', /abaixo do atual/.test(C.validarFecho('short', 100, 100.5)) && C.validarFecho('short', 100, 99) === '' && C.validarFecho('long', 100, 101) === '');
 // A posição fechou noutro dispositivo com uma versão antiga, que não sabe cancelar as ordens de fecho: aqui deixam de contar
 limpar();
@@ -168,6 +168,73 @@ p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'hyperliquid', valor
 C.fecharLimite(p.id, { preco: 104, qtd: p.qtd }, 100);
 f = C.recuperar('SOL', [{ t: t1, o: 100, h: 105, l: 94, c: 100 }]);
 certo('app fechada: se a mesma vela toca no stop e na ordem de fecho, conta o stop', f.length === 1 && f[0].que === 'stop' && C.ordens().length === 0);
+
+console.log('Stops e alvos parciais');
+{
+  const deNovo = () => L.receberTudo({ sim: { saldos: { kraken: 1e4, bitstamp: 1e4, hyperliquid: 1e4 } } }); // sem o rasto das anteriores
+  const abre = (extra = {}) => { deNovo(); return C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'hyperliquid', valor: 1000, alav: 5, ...extra }, l100); };
+  const q = () => C.posicoes()[0]?.qtd ?? 0, aberto = () => C.posicoes().length;
+  let p = abre({ partes: [{ que: 'alvo', preco: 104, parte: 0.5 }, { que: 'alvo', preco: 108, parte: 0.5 }, { que: 'stop', preco: 97, parte: 0.25 }], stop: 92 });
+  const q0 = p.qtd;
+  certo('abre com dois alvos de 50 %, um stop de 25 % e um stop para o resto', C.fechos(p.id).length === 2 && C.stops(p.id).length === 1 && perto(C.stops(p.id)[0].qtd, q0 / 4) && p.stop === 92);
+  certo('  não prendem margem nem contam como posições', C.emUso('hyperliquid') === p.margem && aberto() === 1);
+  certo('nada acontece entre o stop e o alvo mais perto', C.avaliar('hyperliquid', 'SOL', 103.9).length === 0 && C.avaliar('hyperliquid', 'SOL', 97.1).length === 0);
+  let f = C.avaliar('hyperliquid', 'SOL', 96.8);
+  certo('o stop parcial fecha só a parte dele, ao preço do mercado e com comissão de ordem a mercado', f.length === 1 && f[0].que === 'stopParte' && perto(q(), q0 * 0.75) && f[0].p.eventos.at(-1).preco === 96.8 && perto(f[0].p.eventos.at(-1).comissao, 96.8 * q0 * 0.25 * 0.00045));
+  certo('  e os dois alvos encolhem na mesma proporção: cada um continua a ser metade do que há', C.fechos(p.id).every((o) => perto(o.qtd, q0 * 0.375)), JSON.stringify(C.fechos(p.id).map((o) => o.qtd / q0)));
+  f = C.avaliar('hyperliquid', 'SOL', 104.2);
+  certo('o primeiro alvo fecha metade do que restava, ao preço dele', f.length === 1 && f[0].que === 'fecho' && perto(q(), q0 * 0.375) && f[0].p.eventos.at(-1).preco === 104, q() / q0);
+  f = C.avaliar('hyperliquid', 'SOL', 109);
+  certo('o segundo fecha o que resta, e já não fica nada à espera', f.length === 1 && aberto() === 0 && C.ordens().length === 0 && C.historico()[0].motivo === 'alvo parcial');
+  p = abre({ partes: [{ que: 'stop', preco: 97, parte: 0.5 }], stop: 92 });
+  f = C.avaliar('hyperliquid', 'SOL', 91);
+  certo('um preço que salta para lá do stop fecha tudo de uma vez', f.length === 1 && f[0].que === 'stop' && aberto() === 0 && C.ordens().length === 0);
+  // Regras
+  certo('não deixa pôr alvos parciais que somem mais do que a posição', /somam 125 %/.test(erroDe(() => abre({ partes: [{ que: 'alvo', preco: 104, parte: 0.75 }, { que: 'alvo', preco: 108, parte: 0.5 }] })).replace(/\u202f/g, ' ')));
+  certo('nem um stop parcial do lado errado, nem para lá da liquidação', /abaixo do preço/.test(erroDe(() => abre({ partes: [{ que: 'stop', preco: 101, parte: 0.5 }] }))) && /liquidação/.test(erroDe(() => abre({ partes: [{ que: 'stop', preco: 60, parte: 0.5 }] }))));
+  // Mudar tudo de uma vez, na janela
+  p = abre({ stop: 95, alvo: 110 });
+  C.porSaidas(p.id, { stop: null, alvo: 110, partes: [{ que: 'stop', preco: 96, qtd: q0 / 2 }, { que: 'stop', preco: 93, qtd: q0 / 2 }, { que: 'alvo', preco: 105, qtd: q0 / 4 }] }, 100);
+  const s1 = C.stops(p.id).find((o) => o.preco === 96), a1 = C.fechos(p.id)[0];
+  certo('trocar o stop de tudo por dois de metade, e juntar um alvo parcial', C.posicoes()[0].stop === null && C.posicoes()[0].alvo === 110 && C.stops(p.id).length === 2 && C.fechos(p.id).length === 1);
+  C.porSaidas(p.id, { stop: null, alvo: 110, partes: [{ id: s1.id, que: 'stop', preco: 97, qtd: q0 / 2 }, { id: a1.id, que: 'alvo', preco: 105, qtd: q0 / 4 }] }, 100);
+  certo('  mudar um, manter outro e tirar o terceiro', C.stops(p.id).length === 1 && C.stops(p.id)[0].id === s1.id && C.stops(p.id)[0].preco === 97 && C.fechos(p.id)[0].upd === a1.upd);
+  const antes = JSON.stringify(L.estado.sim);
+  certo('  se um não servir, não muda nada', /acima do preço/.test(erroDe(() => C.porSaidas(p.id, { stop: 90, partes: [{ que: 'alvo', preco: 99, qtd: 1 }] }, 100))) && JSON.stringify(L.estado.sim) === antes);
+  certo('arrastar um stop parcial no gráfico', C.mudarSaida(s1.id, 96.5, 100).preco === 96.5 && /abaixo do preço/.test(erroDe(() => C.mudarSaida(s1.id, 101, 100))));
+  // Ordem limite com partes: só nascem quando ela executa, e dois dispositivos criam as mesmas
+  deNovo();
+  C.abrirLimite({ moeda: 'SOL', lado: 'short', corretora: 'kraken', preco: 102, valor: 510, alav: 5, stop: 110, partes: [{ que: 'alvo', preco: 96, parte: 0.5 }] });
+  certo('ordem limite com um alvo parcial: enquanto espera, só há uma ordem', C.ordens().length === 1 && aberto() === 0);
+  const base = structuredClone(L.estado); C.avaliar('kraken', 'SOL', 102.1); const la = structuredClone(L.estado);
+  L.receberTudo(base); C.avaliar('kraken', 'SOL', 102.2); L.receber(la);
+  certo('  executada em dois dispositivos, fica uma posição com um alvo parcial', aberto() === 1 && C.fechos().length === 1 && perto(C.fechos()[0].qtd, 2.5) && C.posicoes()[0].stop === 110, JSON.stringify(C.fechos()));
+  // Com a app fechada
+  p = abre({ partes: [{ que: 'stop', preco: 97, parte: 0.5 }], stop: 94, alvo: 110 });
+  const t1 = Math.floor(Date.now() / 1000) + 120, e0 = p.qtd;
+  f = C.recuperar('SOL', [{ t: t1, o: 99, h: 100, l: 93, c: 95 }]);
+  certo('app fechada: a vela passou pelos dois stops, cada parte sai ao preço dela', f.map((x) => x.que).join() === 'stopParte,stop' && perto(C.historico()[0].saida, (97 + 94) / 2, 1e-9) && aberto() === 0);
+  p = abre({ partes: [{ que: 'stop', preco: 97, parte: 0.5 }] });
+  f = C.recuperar('SOL', [{ t: t1, o: 96, h: 98, l: 95, c: 97 }]);
+  certo('app fechada: se a vela já abriu para lá do stop parcial, sai ao preço de abertura', f.length === 1 && f[0].p.eventos.at(-1).preco === 96 && perto(q(), e0 / 2, 1e-6));
+  // Ao calhas: o que se fecha é sempre o que se abriu, e as contas batem certo
+  let bem = true, k = 0;
+  const r = () => Math.random();
+  for (; k < 1500 && bem; k++) {
+    const lado = k % 2 ? 'long' : 'short', d = lado === 'long' ? 1 : -1, partes = [];
+    for (const que of ['stop', 'alvo']) for (let resta = 4, n = 1 + Math.floor(r() * 3); n-- && resta;) { const c = 1 + Math.floor(r() * resta); resta -= c; partes.push({ que, preco: 100 + (que === 'alvo' ? d : -d) * (1 + 11 * r()), parte: c / 4 }); }
+    const x = abre({ lado, partes, stop: r() < 0.5 ? 100 - d * 13 : null, alvo: r() < 0.5 ? 100 + d * 13 : null });
+    let px = 100;
+    for (let i = 0; i < 40 && aberto(); i++) {
+      px *= 1 + (r() - 0.5) * 0.05;
+      if (r() < 0.7) { const diz = C.aDisparar('hyperliquid', 'SOL', px), fez = C.avaliar('hyperliquid', 'SOL', px).length > 0; if (diz !== fez) bem = false; } else C.recuperar('SOL', [{ t: t1 + i * 60, o: px, h: px * 1.03, l: px * 0.97, c: px }]);
+    }
+    const z = L.estado.sim.posicoes[x.id], saiu = z.eventos.filter((e) => e.pnl !== undefined), soma = saiu.reduce((s, e) => s + e.qtd, 0);
+    const pnl = saiu.reduce((s, e) => s + d * (e.preco - z.entrada) * e.qtd, 0);
+    if (!perto(soma + z.qtd, x.qtd, 1e-6) || !perto(z.realizado, pnl, 1e-6) || z.qtd < 0 || (z.estado === 'fechada' && C.ordens().length)) bem = false;
+  }
+  certo('1500 posições ao calhas: fecha-se sempre o que se abriu, e o PnL bate certo', bem, k);
+}
 
 console.log('Escolha da corretora');
 const livros = { kraken: livro(100, 0.02), bitstamp: livro(100, 0.01), hyperliquid: livro(100, 0.005) };
@@ -220,7 +287,7 @@ console.log('Sincronização');
   // aDisparar diz o mesmo que avaliar
   let iguais = true, dispararam = 0;
   for (let k = 0; k < 3000 && iguais; k++) {
-    limpar();
+    L.receberTudo({ sim: { saldos: { kraken: 1e4 } } });
     const s = k % 2 ? 'long' : 'short', d = s === 'long' ? 1 : -1, r = () => Math.random();
     const q = C.abrirMercado({ moeda: 'SOL', lado: s, corretora: 'kraken', valor: 300, alav: 5, stop: r() < 0.6 ? 100 - d * (2 + 8 * r()) : null, alvo: r() < 0.6 ? 100 + d * (2 + 8 * r()) : null }, l100);
     if (r() < 0.5) C.fecharLimite(q.id, { preco: 100 + d * (1 + 9 * r()), qtd: q.qtd / 2 }, 100);

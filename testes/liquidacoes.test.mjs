@@ -133,7 +133,7 @@ certo('o que a Gate já deu somado não se conta outra vez quando chega solto', 
 // Mudar o tempo das velas refaz as somas
 pedidos.length = 0; await liq.historia(agora - 3 * 86400, 14400);
 const i4 = pedidos.filter(([, p]) => p.endsWith('contract_stats')).map(([, , q]) => q.interval);
-certo('mudar para velas de 4 horas refaz as somas com períodos de 4 horas e, para o que falta, de 1 hora e de 5 minutos', i4[0] === '4h' && '4h,1h,5m'.includes(i4.join()) && [...liq.blocos.values()].every((b) => [14400, 3600, 300].includes(b.p)) && seguidas(liq), i4.join());
+certo('mudar para velas de 4 horas refaz as somas com períodos de 4 horas e, para o que falta, de 1 hora e de 5 minutos', i4[0] === '4h' && i4.every((x, k) => ['4h', '1h', '5m'].indexOf(x) > ['4h', '1h', '5m'].indexOf(i4[k - 1])) /* na primeira hora de cada período de 4 não há horas inteiras */ && [...liq.blocos.values()].every((b) => [14400, 3600, 300].includes(b.p)) && seguidas(liq), i4.join());
 const v4 = Array.from({ length: 12 }, (_, i) => ({ t: Math.floor(agora / 14400) * 14400 - (11 - i) * 14400 }));
 r = liq.porVela(v4, 14400);
 certo('uma vela de 4 horas fechada soma 48 períodos de 5 minutos da Gate', (() => { const g = [...liq.blocos.values()].filter((b) => b.t >= v4[5].t && b.t < v4[5].t + 14400).reduce((s, b) => s + b.longs, 0); return perto(g, 48000); })());

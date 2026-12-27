@@ -23,6 +23,7 @@ export const marca = (p) => marcas.get(`${p.corretora}|${p.moeda}`) ?? p.marca ?
 
 export const liquidacao = (p) => (p.liq !== undefined ? p.liq : sim.precoLiquidacao(p));
 export const semPerda = (p) => sim.precoSemPerda(p);
+export const resultadoDe = sim.resultadoDe;
 // Ganho ou perda, com as comissões descontadas quando se conhecem
 export function ganho(p) {
   const m = marca(p);
@@ -41,10 +42,14 @@ export async function fechar(p, fracao) {
 }
 // Ordem a limite para fechar uma parte da posição (fracao, de 0 a 1) quando o preço chegar a 'preco'
 export async function fecharLimite(p, { preco, fracao }) { return real() ? srv.fecharLimite(p, { preco, fracao }) : sim.fecharLimite(p.id, { preco, qtd: p.qtd * fracao }, marca(p)); }
-// As ordens a limite que fecham esta posição, da mais perto do preço para a mais longe
-export const fechos = (p) => ordens().filter((o) => o.tipo === 'fecho' && (real() ? o.corretora === p.corretora && o.moeda === p.moeda : o.pid === p.id)).sort((a, b) => (p.lado === 'long' ? 1 : -1) * (a.preco - b.preco));
-// Muda o preço de uma ordem de fecho. Na conta real não há "mudar": cancela-se a ordem e põe-se outra igual ao preço novo.
-export async function mudarFecho(p, o, preco) { return real() ? srv.mudarFecho(p, o, preco) : sim.mudarFecho(o.id, preco, marca(p)); }
-export const validarFecho = (p, preco) => sim.validarFecho(p.lado, marca(p), preco);
+// O que fecha só uma parte desta posição: os alvos parciais (ordens a limite, tipo 'fecho') e os stops parciais (tipo 'stop'). Vêm do
+// mais perto do preço para o mais longe.
+const saidas = (tipo, p, s) => ordens().filter((o) => o.tipo === tipo && (real() ? o.corretora === p.corretora && o.moeda === p.moeda : o.pid === p.id)).sort((a, b) => s * (p.lado === 'long' ? 1 : -1) * (a.preco - b.preco));
+export const fechos = (p) => saidas('fecho', p, 1);
+export const stops = (p) => saidas('stop', p, -1);
+// Muda o preço de um alvo ou de um stop parcial. Na conta real não há "mudar": cancela-se a ordem e põe-se outra igual ao preço novo.
+export async function mudarSaida(p, o, preco) { return real() ? srv.mudarSaida(p, o, preco) : sim.mudarSaida(o.id, preco, marca(p)); }
+// Põe de uma vez o stop, o alvo e a lista completa das partes: ver conta.js
+export async function porSaidas(p, x) { return real() ? srv.porSaidas(p, x, [...fechos(p), ...stops(p)]) : sim.porSaidas(p.id, x, marca(p)); }
 export async function ajustar(p, x) { return real() ? srv.ajustar(p, x) : sim.ajustar(p.id, x, marca(p)); }
 export async function cancelar(o) { return real() ? srv.cancelar(o) : sim.cancelar(o.id); }

@@ -9,7 +9,7 @@ import { trade, filtrar, resumo, porTrade, porDia, diasComTrades } from './anali
 import { Grafico, LETRA } from './grafico.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const MOTIVOS = { stop: 'saiu no stop', alvo: 'chegou ao alvo', liquidada: 'foi liquidado', 'fechada por ti': 'fechado por ti', 'ordem limite': 'fechado por ordem limite' };
+const MOTIVOS = { stop: 'saiu no stop', alvo: 'chegou ao alvo', liquidada: 'foi liquidado', 'fechada por ti': 'fechado por ti', 'ordem limite': 'fechado por ordem limite', 'alvo parcial': 'fechado em alvos parciais', 'stop parcial': 'saiu no stop parcial' };
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short', timeZone: 'UTC' }), DIA_LONGO = new Intl.DateTimeFormat('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' }), DIA_LOCAL = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
 const maiuscula = (t) => t[0].toUpperCase() + t.slice(1), cor = (x) => (x >= 0 ? 'long' : 'short');

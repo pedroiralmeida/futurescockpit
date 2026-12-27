@@ -25,8 +25,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
   mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
 - **Gerir posições**, como nas corretoras. No cartão de cada posição o stop e o alvo estão sempre à vista, e um toque abre a
-  janela para os mudar. O botão Fechar fecha a mercado ou põe uma ordem a limite, para 25, 50, 75 ou 100 % da posição. No
-  gráfico, o stop, o alvo e as ordens de fecho têm uma etiqueta que se arrasta. Uma régua mostra a distância à liquidação.
+  janela para os mudar. Podem ser vários, cada um a fechar uma parte da posição. O botão Fechar fecha a mercado ou põe uma ordem a
+  limite, para 25, 50, 75 ou 100 % da posição. No gráfico, os stops e os alvos têm uma etiqueta que se arrasta. Uma régua mostra a
+  distância à liquidação.
 - **Aba Indicadores**: só os indicadores que escolheres, o gráfico se quiseres, e a troca de moeda ali mesmo. Cada indicador tem
   uma roda dentada ao lado do nome, que abre os ajustes dele.
   - RSI (14 de origem): o de Wilder, igual ao `talib.RSI` e ao `ta.rsi` do TradingView. Pode fazer-se com o fecho ou com outro
@@ -39,7 +40,7 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
     em moedas ou em dólares. Cada contrato conta uma vez. Só há 30 dias.
   - Liquidações, em barras por vela e em dólares: shorts liquidados a verde, para cima; longs liquidados a vermelho, para baixo.
     Binance + Bybit + OKX + Gate, ou só a Binance. Os limites estão mais abaixo.
-- **Aba Hot coins**: as 30 moedas que estão a negociar mais acima do normal delas. Compara o volume das últimas 24 horas com
+- **Aba Hot coins**: as 50 moedas que estão a negociar mais acima do normal delas. Compara o volume das últimas 24 horas com
   o de um dia normal dessa moeda (o dia do meio dos últimos 30) e diz quantas vezes é. Têm lugar primeiro as que passam de 3
   vezes e negoceiam o bastante para se entrar e sair; os lugares que sobram são das seguintes mais acima do normal. Ao lado, a última hora face ao que é habitual a essa hora do dia, para se ver se ainda está a
   acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
@@ -67,6 +68,11 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 
 ## O que mudou na versão 1.7
 
+- **Stops e alvos parciais** (1.7.1). Em cada stop e em cada alvo escolhe-se que parte da posição fecha: 25, 50, 75, 100 % ou outra. Pode
+  haver vários de cada, no bilhete e nas posições abertas, e todos se arrastam no gráfico. Se fechares uma parte da posição, os que
+  sobram encolhem na mesma proporção. As ordens de fecho a limite passaram a ser o mesmo que um alvo parcial. As percentagens de preço
+  já feitas saíram das janelas: o preço escreve-se, escolhe-se no gráfico ou arrasta-se.
+- **Hot coins com 50 moedas** (1.7.1).
 - **A mesma conta em todo o lado.** A app liga-se sozinha pela Forja, há um código para ligar outros dispositivos e o painel das posições
   avisa quando a conta só existe naquele browser. Antes, a cópia tinha de se ligar à mão em cada um e demorava até um minuto.
 - **Atualiza-se sozinha, mesmo aberta.** Procura versões novas quando voltas à app e de dez em dez minutos. Se estiveres a meio de
@@ -173,7 +179,8 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
 | `js/desenhos.js`, `js/ecra-desenhos.js` | Desenhar no gráfico: o que se pinta e os toques; os botões e as janelas |
-| `js/pegas.js` | As etiquetas de arrastar o stop, o alvo e as ordens de fecho no gráfico |
+| `js/pegas.js` | As etiquetas de arrastar os stops e os alvos no gráfico |
+| `js/saidas.js` | As linhas "preço + parte da posição" dos stops e dos alvos, no bilhete e na janela da posição |
 | `js/corretoras.js` | Comissões, livros de ordens e preço mark de cada corretora |
 | `js/rota.js` | Escolha da corretora |
 | `js/conta.js` | Conta simulada |
@@ -206,6 +213,10 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
    python3 testes/indicadores.py        # precisa de TA-Lib
    python3 servidor/testes/teste_servidor.py
    ```
+
+   E as provas no ecrã, que abrem a app num Chrome a sério com os preços verdadeiros e mexem nela no PC e no telemóvel (precisam de
+   `pip install playwright`): `python3 testes/ecra/posicoes.py`, e o mesmo com `bilhete.py`, `parciais.py` e `etiquetas.py`. Com um
+   endereço à frente, correm contra a app publicada.
 
 4. Publica nos dois ramos, que são iguais. O site sai do `gh-pages`:
 

@@ -1,7 +1,7 @@
 // Pegas do stop e do alvo no gráfico. Em cada posição aberta da moeda que se está a ver, a linha do stop e a do alvo têm uma etiqueta
 // pequena junto à margem esquerda: arrasta-se a etiqueta e a linha vai atrás, como na MEXC. Enquanto faltar o stop ou o alvo, a linha
 // da entrada tem uma pega de onde se puxa para criar o que falta. Faltando os dois, do lado do preço em que a posição perde nasce o
-// stop e do outro nasce o alvo. As ordens a limite que fecham a posição têm a mesma etiqueta: arrastar muda-lhes o preço, o × cancela-as.
+// stop e do outro nasce o alvo. Os stops e os alvos que fecham só uma parte têm a mesma etiqueta: arrastar muda-lhes o preço, o × tira-os.
 //
 // As etiquetas são elementos HTML postos por cima do gráfico, e não desenhos dentro dele. Um botão a sério fica com o dedo só para
 // si (o gráfico não desliza nem faz zoom), tem a zona de toque que se quiser e não se mistura com os toques dos desenhos, que ignoram
@@ -23,10 +23,12 @@ import { el, preco, pct, pctSinal, dolarSinal, aviso } from './util.js';
 import { nomeCorretora, CORRETORAS } from './corretoras.js';
 import { local } from './loja.js';
 import * as contas from './contas.js';
-import { ganhoBruto, resultado, validarSaidas, validarFecho } from './conta.js';
+import { ganhoBruto, resultado, validarSaidas } from './conta.js';
 import { empilhar } from './calculos.js';
 
-const NOMES = { stop: 'Stop', alvo: 'Alvo', fecho: 'Fecho', ordem: 'Ordem' }, ARTIGO = { ordem: 'o preço da ordem', stop: 'o stop', alvo: 'o alvo', fecho: 'o preço desta ordem de fecho' };
+// 'fecho' é o tipo de um alvo parcial e 'parada' o de um stop parcial (ver ordens, em conta.js)
+const NOMES = { stop: 'Stop', alvo: 'Alvo', fecho: 'Alvo', parada: 'Stop', ordem: 'Ordem' }, ARTIGO = { ordem: 'o preço da ordem', stop: 'o stop', alvo: 'o alvo', fecho: 'este alvo', parada: 'este stop' };
+const parcial = (que) => que === 'fecho' || que === 'parada';
 const PEGA = '<svg viewBox="0 0 8 12" aria-hidden="true"><circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/><circle cx="2" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.1"/><circle cx="2" cy="10" r="1.1"/><circle cx="6" cy="10" r="1.1"/></svg>';
 const CRUZ = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
 const FOLGA = 28; // quantos píxeis para lá das velas ainda conta como estar no gráfico
@@ -36,9 +38,10 @@ const MEDIDAS = { rato: { caixaAlta: 24, passo: 27 }, dedo: { caixaAlta: 28, pas
 const sinal = (lado) => (lado === 'long' ? 1 : -1);
 // O que a posição dá se sair a esse preço, com as comissões descontadas quando se conhecem: a mesma conta do cartão da posição
 const estimado = (p, px) => (p.realizado === undefined ? ganhoBruto(p, px) : resultado(p, px).liquido);
-// O que dá a parte que uma ordem de fecho fecha, com a comissão dessa saída (é uma ordem que fica no livro: paga a comissão maker)
+// O que dá a parte que um alvo ou um stop parcial fecha, com a comissão dessa saída (o alvo fica no livro e paga a comissão maker; o stop
+// sai a mercado)
 const parte = (p, o) => Math.min(1, o.qtd / p.qtd);
-const estimadoFecho = (p, o, px) => { const q = Math.min(o.qtd, p.qtd); return sinal(p.lado) * (px - p.entrada) * q - px * q * (CORRETORAS[p.corretora]?.taxas?.maker ?? 0); };
+const estimadoFecho = (p, o, px) => { const q = Math.min(o.qtd, p.qtd); return sinal(p.lado) * (px - p.entrada) * q - px * q * (CORRETORAS[p.corretora]?.taxas?.[o.tipo === 'stop' ? 'taker' : 'maker'] ?? 0); };
 
 export class Pegas {
   constructor(grafico) {
@@ -75,18 +78,18 @@ export class Pegas {
         Object.assign(l, { p, preco: que === 'entrada' ? p.entrada : p[que], varias: ps.length > 1, ordem: que === 'entrada' ? 1 : (que === 'alvo') === (p.lado === 'long') ? 0 : 2 });
         ficam.set(k, l);
       }
-      // As ordens a limite que fecham esta posição: arrasta-se a etiqueta para lhes mudar o preço, e o × cancela-as
-      for (const o of contas.fechos(p)) {
-        const k = `${id}|fecho|${o.id}`, l = this.linhas.get(k) || this.criar('fecho');
+      // Os alvos e os stops que fecham só uma parte: arrasta-se a etiqueta para lhes mudar o preço, e o × tira-os
+      for (const o of [...contas.fechos(p), ...contas.stops(p)]) {
+        const k = `${id}|parte|${o.id}`, l = this.linhas.get(k) || this.criar(o.tipo === 'stop' ? 'parada' : 'fecho');
         Object.assign(l, { p, o, preco: o.preco, varias: ps.length > 1, ordem: 1 });
         ficam.set(k, l);
       }
     }
     const r = serie && mostrar && bilhete?.moeda === local.moeda ? bilhete : null;
-    if (r) for (const que of ['alvo', 'ordem', 'stop']) {
-      if (!(r[que] > 0)) continue;
-      const k = `bilhete|${que}`, l = this.linhas.get(k) || this.criar(que);
-      Object.assign(l, { p: r, r, preco: r[que], varias: ps.length > 0, ordem: que === 'ordem' ? 1 : (que === 'alvo') === (r.lado === 'long') ? 0 : 2 });
+    // linhas: [{ que: 'ordem' | 'stop' | 'alvo', preco, parte (de 0 a 1), n (a linha do bilhete) }]
+    if (r) for (const { que, preco: px, parte: fatia = 1, n = 0 } of r.linhas) {
+      const k = `bilhete|${que}|${n}`, l = this.linhas.get(k) || this.criar(que);
+      Object.assign(l, { p: r, r, n, fatia, preco: px, varias: ps.length > 0, ordem: que === 'ordem' ? 1 : (que === 'alvo') === (r.lado === 'long') ? 0 : 2 });
       ficam.set(k, l);
     }
     for (const [k, l] of this.linhas) if (!ficam.has(k)) { if (this.arrasto?.l === l) { if (l.r) { this.arrasto = null; this.travar(false); } else this.soltar(false); } l.el.remove(); }
@@ -117,8 +120,8 @@ export class Pegas {
   escrever(l, que = l.que, px = l.preco, estado = '') {
     const { p, r } = l, casas = this.g.casas;
     // Numa ordem ainda sem tamanho não há dólares para mostrar: diz-se a distância à entrada
-    const dolares = r ? r.resultado(px) : null, longe = r && dolares === null ? pctSinal(px / r.entrada - 1) : '';
-    const marca = `${dolares}|${longe}|${que}|${px}|${estado}|${l.propria}|${l.varias}|${casas}|${p.corretora}|${p.lado}|${p.qtd}|${p.entrada}|${p.stop}|${p.alvo}|${p.realizado}|${p.comissoes}|${l.o?.qtd}`;
+    const dolares = r ? r.resultado(px, l.fatia) : null, longe = r && dolares === null ? pctSinal(px / r.entrada - 1) : '';
+    const marca = `${dolares}|${longe}|${que}|${px}|${estado}|${l.propria}|${l.varias}|${casas}|${p.corretora}|${p.lado}|${p.qtd}|${p.entrada}|${p.stop}|${p.alvo}|${p.realizado}|${p.comissoes}|${l.o?.qtd}|${l.fatia}`;
     if (marca === l.escrito) return;
     l.escrito = marca;
     const onde = !l.varias ? '' : r ? (que === 'ordem' ? ' nova' : ' da ordem') : ` ${nomeCorretora(p.corretora)}`;
@@ -127,18 +130,18 @@ export class Pegas {
       const falta = [!(p.stop > 0) && 'stop', !(p.alvo > 0) && 'alvo'].filter(Boolean);
       l.nome.textContent = falta.map((q) => NOMES[q]).join(' / ') + onde; l.px.textContent = ''; l.ganho.textContent = '';
       l.corpo.title = `Arrasta para pôr ${falta.map((q) => ARTIGO[q]).join(' ou ')}`;
-    } else if (que === 'fecho') {
+    } else if (parcial(que)) {
       const g = estimadoFecho(p, l.o, px);
-      l.nome.textContent = `Fecho ${pct(parte(p, l.o), 0)}${onde}`; l.px.textContent = preco(px, casas);
+      l.nome.textContent = `${NOMES[que]} ${pct(parte(p, l.o), 0)}${onde}`; l.px.textContent = preco(px, casas);
       l.ganho.textContent = dolarSinal(g); l.ganho.className = `pega-ganho ${g >= 0 ? 'long' : 'short'}`;
-      l.corpo.title = 'Arrasta para mudar o preço desta ordem de fecho';
-      l.tirar.title = 'Cancelar esta ordem de fecho'; l.tirar.setAttribute('aria-label', `Cancelar a ordem de fecho de ${p.moeda} a ${preco(l.o.preco, casas)}`);
+      l.corpo.title = `Arrasta para mudar ${ARTIGO[que]}`;
+      l.tirar.title = `Tirar ${ARTIGO[que]}`; l.tirar.setAttribute('aria-label', `Tirar o ${NOMES[que].toLowerCase()} parcial de ${p.moeda} a ${preco(l.o.preco, casas)}`);
     } else if (que === 'ordem') {
       l.nome.textContent = NOMES.ordem + onde; l.px.textContent = preco(px, casas); l.ganho.textContent = '';
       l.corpo.title = `Arrasta para mudar ${ARTIGO.ordem}`;
     } else {
       const g = r ? dolares ?? (que === 'alvo' ? 1 : -1) : estimado(p, px);
-      l.nome.textContent = NOMES[que] + onde; l.px.textContent = preco(px, casas);
+      l.nome.textContent = NOMES[que] + (l.fatia < 0.9995 ? ` ${pct(l.fatia, 0)}` : '') + onde; l.px.textContent = preco(px, casas);
       l.ganho.textContent = longe || dolarSinal(g); l.ganho.className = `pega-ganho ${g >= 0 ? 'long' : 'short'}`;
       l.corpo.title = `Arrasta para mudar ${ARTIGO[que]}`;
       l.tirar.title = `Tirar ${ARTIGO[que]}`; l.tirar.setAttribute('aria-label', `Tirar ${ARTIGO[que]} de ${p.moeda}`);
@@ -258,7 +261,7 @@ export class Pegas {
     const y = Math.max(0, Math.min(this.alto, a.y - a.desvio - r.top)), bruto = dentro ? this.serie.coordinateToPrice(y) : null;
     a.fim = null;
     if (!(bruto > 0)) { // fora do gráfico: a linha volta ao sítio, e largar aqui não muda nada
-      if (l.r) l.r.por(l.que, a.inicio);
+      if (l.r) l.r.por(l.que, a.inicio, l.n);
       l.el.style.transform = `translateY(${l.y}px)`;
       return this.escrever(l, l.que, l.preco, 'a-arrastar fora');
     }
@@ -271,8 +274,8 @@ export class Pegas {
       que = sinal(p.lado) * (px - ref) > 0 ? 'alvo' : 'stop';
       if (p[que] > 0) que = que === 'alvo' ? 'stop' : 'alvo';
     }
-    const erro = que === 'ordem' ? '' : que === 'fecho' ? validarFecho(p.lado, ref, px) : validarSaidas(p.lado, ref, { [que]: px }, l.r ? p.liq : contas.liquidacao(p));
-    if (l.r && !erro) l.r.por(que, px); // o bilhete acompanha
+    const erro = que === 'ordem' ? '' : validarSaidas(p.lado, ref, { [NOMES[que].toLowerCase()]: px }, l.r ? p.liq : contas.liquidacao(p));
+    if (l.r && !erro) l.r.por(que, px, l.n); // o bilhete acompanha
     a.fim = { que, preco: px, erro };
     this.escrever(l, que, px, `a-arrastar${erro ? ' invalida' : ''}`);
   }
@@ -285,7 +288,7 @@ export class Pegas {
     if (a.alvo !== a.l.corpo) return; // um clique na linha é um clique no gráfico
     if (performance.now() - this.dica < 4000) return;
     this.dica = performance.now();
-    aviso(a.l.que === 'entrada' ? `Arrasta esta etiqueta para cima ou para baixo para pôr ${[!(a.l.p.stop > 0) && ARTIGO.stop, !(a.l.p.alvo > 0) && ARTIGO.alvo].filter(Boolean).join(' ou ')}.` : `Arrasta esta etiqueta para mudar ${ARTIGO[a.l.que]}.${a.l.que === 'fecho' ? ' O × cancela-a.' : ''}`);
+    aviso(a.l.que === 'entrada' ? `Arrasta esta etiqueta para cima ou para baixo para pôr ${[!(a.l.p.stop > 0) && ARTIGO.stop, !(a.l.p.alvo > 0) && ARTIGO.alvo].filter(Boolean).join(' ou ')}.` : `Arrasta esta etiqueta para mudar ${ARTIGO[a.l.que]}.`);
   }
   // Acaba de arrastar. Com 'fica', guarda-se o que a etiqueta estava a mostrar; sem isso, volta tudo ao sítio.
   soltar(fica) {
@@ -295,11 +298,11 @@ export class Pegas {
     try { a.alvo.releasePointerCapture(a.dedo); } catch { /* já estava solto */ }
     const { l } = a, fim = fica ? a.fim : null;
     if (l.r) { // o bilhete já tem o preço novo; se não ficou, repõe-se o que tinha
-      if (!fim || fim.erro) l.r.por(l.que, a.inicio);
+      if (!fim || fim.erro) l.r.por(l.que, a.inicio, l.n);
       if (fim?.erro) aviso(fim.erro, 'erro');
       return this.repor(l);
     }
-    if (fim && !fim.erro && fim.preco !== (fim.que === 'fecho' ? l.o.preco : l.p[fim.que])) return this.guardar(l, fim.que, fim.preco);
+    if (fim && !fim.erro && fim.preco !== (parcial(fim.que) ? l.o.preco : l.p[fim.que])) return this.guardar(l, fim.que, fim.preco);
     if (fim?.erro) aviso(fim.erro, 'erro');
     this.repor(l);
   }
@@ -316,15 +319,15 @@ export class Pegas {
   }
 
   // ---------- Guardar ----------
-  // px a null tira o stop ou o alvo, ou cancela a ordem de fecho. Enquanto a conta não responde, a etiqueta fica onde se largou,
+  // px a null tira o stop ou o alvo. Enquanto a conta não responde, a etiqueta fica onde se largou,
   // mais apagada.
   async guardar(l, que, px) {
-    if (l.r) return l.r.por(que, px);
+    if (l.r) return l.r.por(que, px, l.n);
     const { p } = l, casas = this.g.casas;
     l.pendente = true;
     if (px) this.escrever(l, que, px, 'pendente'); else l.el.classList.add('pendente');
     try {
-      if (que === 'fecho') await this.guardarFecho(l, px);
+      if (parcial(que)) await this.guardarParte(l, que, px);
       else {
         const antes = p[que] ?? null;
         await contas.ajustar(p, { [que]: px });
@@ -336,11 +339,11 @@ export class Pegas {
     this.desenhar();
   }
   // Na conta simulada a ordem é a mesma com outro preço, e dá para anular. Na real cancelou-se uma e pôs-se outra: já não há a que voltar.
-  async guardarFecho(l, px) {
-    const { p, o } = l, casas = this.g.casas, antes = o.preco;
-    if (!px) { await contas.cancelar(o); return aviso(`Ordem de fecho de ${p.moeda} cancelada.`); }
-    await contas.mudarFecho(p, o, px);
-    aviso(`Ordem de fecho de ${p.moeda} a ${preco(px, casas)}.`, 'bom', contas.real() ? null
-      : ['Anular', async () => { try { await contas.mudarFecho(p, o, antes); } catch (e) { aviso(e.message, 'erro'); } }]);
+  async guardarParte(l, que, px) {
+    const { p, o } = l, casas = this.g.casas, antes = o.preco, nome = `${NOMES[que]} parcial de ${p.moeda}`;
+    if (!px) { await contas.cancelar(o); return aviso(`${nome} tirado.`); }
+    await contas.mudarSaida(p, o, px);
+    aviso(`${nome} em ${preco(px, casas)}.`, 'bom', contas.real() ? null
+      : ['Anular', async () => { try { await contas.mudarSaida(p, o, antes); } catch (e) { aviso(e.message, 'erro'); } }]);
   }
 }

@@ -21,13 +21,13 @@ export const PREFS = {
   alav: 3, risco: 1, // alavancagem e risco por negócio (% do saldo) com que o bilhete abre
   favoritas: ['BTC', 'ETH', 'SOL'],
 };
-const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desenhos: {}, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {} } });
+const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desenhos: {}, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {}, visto: 0 } });
 
 export let estado = vazio();
 export let local = {
   moeda: 'BTC', tf: '15m', ecra: 'grafico', modo: 'simulado', visto: 0,
   servidor: { url: '', chave: '' },
-  sync: { repo: '', token: '', ultima: 0, erro: '' },
+  sync: { repo: '', token: '', ultima: 0, erro: '', de: '', desligada: false, calado: false }, // ver sincronizar.js
 };
 export const mudou = emissor();
 
@@ -39,7 +39,8 @@ export function completar(e) {
     v: 1,
     prefs: { ...b.prefs, ...(e.prefs || {}), ...Object.fromEntries(['oi', 'liq', 'div', 'aba', 'fib', 'vwap', 'perfil'].map((k) => [k, { ...b.prefs[k], ...(e.prefs?.[k] || {}) }])) },
     desenhos: { ...(e.desenhos || {}) },
-    sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) } },
+    sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) },
+      visto: Number(e.sim?.visto) || 0 }, // até quando algum dos dispositivos esteve a vigiar as posições
   };
 }
 
@@ -50,32 +51,32 @@ export function ler() {
     local = { ...local, ...l, servidor: { ...local.servidor, ...l.servidor }, sync: { ...local.sync, ...l.sync } };
   } catch { /* fica como está */ }
 }
-export function gravar(origem = 'aqui') {
-  try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch (e) { console.error(e); }
-  mudou.emitir(origem);
-}
+const guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch (e) { console.error(e); } };
+export function gravar(origem = 'aqui') { guardar(); mudou.emitir(origem); }
+// A hora que se põe num registo quando ele muda. É sempre posterior à da versão que substitui: se o relógio de outro dispositivo
+// estiver adiantado, o que se muda aqui a seguir tem de ganhar na mesma.
+export const carimbo = (antes) => Math.max(Date.now(), (antes?.upd || 0) + 1);
 const gravarJa = () => { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(local)); } catch (e) { console.error(e); } };
 export const gravarLocal = adiar(gravarJa, 150);
 globalThis.addEventListener?.('pagehide', gravarJa);
 
 export function mudarPrefs(p) {
-  estado.prefs = { ...estado.prefs, ...p, upd: Date.now() };
+  estado.prefs = { ...estado.prefs, ...p, upd: carimbo(estado.prefs) };
   gravar();
 }
 export function mudarSaldos(s) {
-  estado.sim.saldos = { ...estado.sim.saldos, ...s, upd: Date.now() };
+  estado.sim.saldos = { ...estado.sim.saldos, ...s, upd: carimbo(estado.sim.saldos) };
   gravar();
 }
 // O que se desenhou num gráfico. Apagar deixa só uma marca, para a sincronização não o trazer de volta de outro dispositivo.
 export const desenhosDe = (moeda) => Object.values(estado.desenhos).filter((d) => d.moeda === moeda && !d.apagado);
-export function guardarDesenho(d) { estado.desenhos[d.id] = { ...d, upd: Date.now() }; gravar('desenho'); }
-export function apagarDesenho(id) { estado.desenhos[id] = { id, apagado: true, upd: Date.now() }; gravar('desenho'); }
+export function guardarDesenho(d) { estado.desenhos[d.id] = { ...d, upd: carimbo(estado.desenhos[d.id]) }; gravar('desenho'); }
+export function apagarDesenho(id) { estado.desenhos[id] = { id, apagado: true, upd: carimbo(estado.desenhos[id]) }; gravar('desenho'); }
 
 export function recomecarSimulacao(saldos) {
   // Não se apagam registos: marcam-se como anulados, para a sincronização não os trazer de volta de outro dispositivo
-  const t = Date.now();
-  for (const g of ['posicoes', 'ordens']) for (const x of Object.values(estado.sim[g])) estado.sim[g][x.id] = { id: x.id, anulada: true, upd: t };
-  estado.sim.saldos = { ...saldos, upd: t };
+  for (const g of ['posicoes', 'ordens']) for (const x of Object.values(estado.sim[g])) estado.sim[g][x.id] = { id: x.id, anulada: true, upd: carimbo(x) };
+  estado.sim.saldos = { ...saldos, upd: carimbo(estado.sim.saldos) };
   gravar();
 }
 
@@ -84,7 +85,8 @@ export function recomecarSimulacao(saldos) {
 // posições), por isso juntar registos nunca estraga o saldo.
 export function juntar(a, b) {
   a = completar(a); b = completar(b);
-  const maisNovo = (x, y) => ((y?.upd || 0) > (x?.upd || 0) ? y : x);
+  // Com a mesma hora e conteúdo diferente, escolhe-se sempre o mesmo dos dois, para todos os dispositivos ficarem com o mesmo
+  const maisNovo = (x, y) => { const d = (y?.upd || 0) - (x?.upd || 0); return d ? (d > 0 ? y : x) : JSON.stringify(y) > JSON.stringify(x) ? y : x; };
   const mapa = (x, y) => {
     const out = { ...x };
     for (const [k, v] of Object.entries(y)) out[k] = out[k] ? maisNovo(out[k], v) : v;
@@ -92,13 +94,15 @@ export function juntar(a, b) {
   };
   return {
     v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos),
-    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes), ordens: mapa(a.sim.ordens, b.sim.ordens) },
+    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes), ordens: mapa(a.sim.ordens, b.sim.ordens),
+      visto: Math.max(a.sim.visto, b.sim.visto) },
   };
 }
+export const receberTudo = (e) => { estado = completar(e); }; // para os testes
 export function receber(outro) {
-  const antes = JSON.stringify(estado);
+  const semHora = (e) => JSON.stringify({ ...e, sim: { ...e.sim, visto: 0 } }), antes = semHora(estado);
   estado = juntar(estado, outro);
-  if (JSON.stringify(estado) !== antes) gravar('sync');
+  if (semHora(estado) !== antes) gravar('sync'); else guardar(); // se só mudou a hora, não há nada para redesenhar
 }
 
 // Outro separador deste browser mudou os dados

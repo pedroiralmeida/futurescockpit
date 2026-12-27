@@ -9,7 +9,7 @@ import { regua } from './regua.js';
 
 export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconder }) {
   const f = { moeda: '', lado: 'long', tipo: 'mercado', tam: 'valor', quanto: NaN, alav: estado.prefs.alav, preco: NaN, stop: NaN, alvo: NaN, corretora: 'auto' };
-  let livros = {}, parar = [], visivel = false, escolha = null, aEnviar = false;
+  let livros = {}, parar = [], visivel = false, escolha = null, aEnviar = false, mexido = 0; // mexido: quando se escreveu no bilhete pela última vez
 
   // ---------- Peças ----------
   const segmento = (nome, opcoes, campo, classe = 'seg') => {
@@ -23,7 +23,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   const sTam = segmento('Como definir o tamanho', [['valor', 'Valor'], ['margem', 'Margem'], ['risco', 'Risco']], 'tam');
 
   const entrada = (campo, { fim, noGrafico, rotulo }) => {
-    const i = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': rotulo, placeholder: '–', oninput: () => { f[campo] = lerNumero(i.value); atualizar(); } });
+    const i = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': rotulo, placeholder: '–', oninput: () => { f[campo] = lerNumero(i.value); mexido = Date.now(); atualizar(); } });
     const txt = el('span.fim', {}, fim || '');
     const caixa = el('div.entrada', {}, i, txt, noGrafico && mira(() => noGraficoPara(campo, rotulo)));
     return { caixa, i, txt, por: (x) => { f[campo] = x; i.value = paraCampo(x, casas()); } };
@@ -173,11 +173,13 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       const x = await contas.abrir(o);
       // Limpa o bilhete, para um segundo toque no botão não abrir outra igual
       for (const e of [eQuanto, eStop, eAlvo, ePreco]) e.por(NaN);
+      mexido = 0;
       abriu(o, x);
     } catch (e) { aviso(e.message, 'erro'); } finally { aEnviar = false; atualizar(); }
   }
 
   return {
+    aMeio: () => aEnviar || ((f.quanto > 0 || f.stop > 0 || f.alvo > 0) && Date.now() - mexido < 600000), // valores escritos há pouco, que ainda não deram ordem nenhuma
     atualizar,
     mudarMoeda(m) {
       if (m === f.moeda) return;

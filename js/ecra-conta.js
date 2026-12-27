@@ -7,6 +7,7 @@ import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
 import { instalada, instalar, mudouInstalar } from './instalar.js';
+import { procurar, vista } from './atualizar.js';
 
 const MAX = 3;
 // O que cada corretora pede para se ligar. As chaves vão diretas para o teu servidor.
@@ -124,20 +125,70 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
       teto && el('div.c-linha', {}, el('span', {}, 'Valor máximo por ordem', el('br'), el('small', {}, 'o servidor recusa tudo o que passe disto')), el('div.entrada', {}, teto, el('span.fim', {}, '$'))));
   }
 
-  // ---------- Telemóvel e PC ----------
-  function ligarSync() {
+  // ---------- A mesma conta em todo o lado ----------
+  const ligarA = async (l, de) => { await sync.ligarSync(l.repo, l.token, de); aviso('Este dispositivo já tem a mesma conta dos outros.', 'bom'); };
+  function comToken() {
     const r = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'utilizador/repositório', value: local.sync.repo, 'aria-label': 'Repositório' });
     const t = el('input', { type: 'password', autocomplete: 'off', 'aria-label': 'Token do GitHub' }), erro = el('p.o-erro');
-    caixa.abrir('Sincronizar com o GitHub', [el('p.s', {}, 'Precisas de um repositório privado e de um token com permissão de escrita (Contents: Read and write) só nesse repositório.'),
+    caixa.abrir('Ligar com um token do GitHub', [el('p.s', {}, 'Só é preciso no primeiro dispositivo. Precisas de um repositório privado e de um token com permissão de escrita (Contents: Read and write) só nesse repositório.'),
       el('label.campo', {}, el('span.rotulo', {}, 'Repositório privado'), el('div.entrada', {}, r)), el('label.campo', {}, el('span.rotulo', {}, 'Token'), el('div.entrada', {}, t)), erro],
-    [['Cancelar'], ['Ligar', async () => { try { await sync.ligarSync(r.value, t.value); } catch (e) { erro.textContent = e.message; return false; } aviso('Sincronização ligada.', 'bom'); return true; }]]);
+    [['Cancelar'], ['Ligar', async () => { try { await ligarA({ repo: r.value, token: t.value }, 'token'); } catch (e) { erro.textContent = e.message; return false; } return true; }]]);
+  }
+  // Neste dispositivo, ainda por ligar
+  function ligarEste() {
+    const i = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'cola aqui a ligação', 'aria-label': 'Ligação copiada do outro dispositivo' }), erro = el('p.o-erro');
+    caixa.abrir('Ter aqui a mesma conta', [
+      el('ol.passos', {}, el('li', {}, 'Abre a app onde a conta já está sincronizada.'), el('li', {}, 'Lá, em Conta, carrega em “Ligar outro dispositivo”.'), el('li', {}, 'Lê o código com a câmara deste telemóvel, ou copia a ligação e cola-a aqui.')),
+      el('div.campo', {}, el('div.entrada', {}, i)), erro, el('p.s', {}, 'Ainda não ligaste nenhum? ', el('button.a-ligar', { type: 'button', onclick: comToken }, 'Liga com um token do GitHub')),
+    ], [['Cancelar'], ['Ligar', async () => {
+      const l = sync.lerLigacao(i.value);
+      if (!l) { erro.textContent = 'Isso não é uma ligação completa. Copia-a com o botão “Copiar ligação” do outro dispositivo.'; return false; }
+      try { await ligarA(l, 'ligacao'); } catch (e) { erro.textContent = e.message; return false; }
+      return true;
+    }]]);
+  }
+  // Num dispositivo já ligado, para ligar outro
+  function ligarOutro() {
+    const l = sync.ligacaoParaOutro(), q = el('div.qr'), i = el('input', { type: 'text', readonly: true, value: l, 'aria-label': 'Ligação', onfocus: () => i.select() }), aMao = el('div.campo', { hidden: true }, el('div.entrada', {}, i));
+    import('./qr.js').then((m) => { q.innerHTML = m.qrSvg(l); }).catch(() => { q.remove(); aMao.hidden = false; });
+    caixa.abrir('Ligar outro dispositivo', [
+      el('p.s', {}, 'Num telemóvel, aponta a câmara ao código e abre a ligação. Noutro browser, copia a ligação e cola-a na barra do endereço.'), q, aMao,
+      el('p.s', {}, `Esta ligação dá acesso ao teu repositório privado ${local.sync.repo}: não a mandes a ninguém.`),
+    ], [['Fechar'], ['Copiar ligação', async () => {
+      try { await navigator.clipboard.writeText(l); aviso('Ligação copiada. Cola-a na barra do endereço do outro browser.', 'bom'); } catch { aMao.hidden = false; i.focus(); aviso('Copia tu a ligação que está na janela.'); }
+      return false;
+    }]]);
+  }
+  // Abriu-se aqui uma ligação de outro dispositivo. Pergunta-se sempre: quem a abrisse por engano passava a guardar a conta no
+  // repositório de outra pessoa.
+  async function ligarCom(l) {
+    if (sync.ligado() && local.sync.repo === l.repo && local.sync.token === l.token) return aviso('Este dispositivo já estava ligado a essa conta.', 'bom');
+    if (!await caixa.perguntar('Ter aqui a mesma conta', `As posições, as ordens, os saldos, as favoritas, as preferências e os desenhos passam a ser os mesmos neste dispositivo e nos outros. Ficam guardados no repositório privado ${l.repo}. O que já tens aqui junta-se ao que lá está.`, 'Ligar')) return;
+    try { await ligarA(l, 'ligacao'); } catch (e) { aviso(e.message, 'erro'); }
   }
   function blocoSync() {
     const s = local.sync, forja = !sync.ligado() && sync.ligacaoDaForja();
-    return el('section.c-bloco', {}, el('h3', {}, 'Telemóvel e PC iguais'),
-      el('p.s', {}, 'Guarda as posições simuladas, as favoritas, as preferências e o que desenhas nos gráficos num ficheiro de um repositório privado teu, como na Forja. As ligações às corretoras não vão para lá.'),
-      sync.ligado() ? el('div.c-linha', {}, el('span', {}, s.repo, el('br'), el(`small${s.erro ? '.alerta' : ''}`, {}, s.erro || (s.ultima ? `Sincronizado às ${hora(s.ultima)}` : 'A sincronizar…'))), el('button.mini', { onclick: () => sync.desligarSync() }, 'Desligar'))
-        : el('div.fichas', {}, forja && el('button.simples', { onclick: async () => { try { await sync.ligarSync(forja.repo, forja.token); aviso('Sincronização ligada.', 'bom'); } catch (e) { aviso(e.message, 'erro'); } } }, 'Usar a ligação da Forja'), el('button.simples', { onclick: ligarSync }, 'Ligar com um token')));
+    return el('section.c-bloco', {}, el('h3', {}, 'A mesma conta em todo o lado'),
+      ...(sync.ligado() ? [
+        el('p.s', {}, 'As posições, as ordens, os saldos, as favoritas, as preferências e os desenhos são os mesmos em todos os dispositivos ligados. Ficam num repositório privado teu; as ligações às corretoras não vão para lá.'),
+        el('div.c-linha', {}, el('span', {}, s.repo, el('br'), el(`small${s.erro ? '.alerta' : ''}`, {}, s.erro || (s.ultima ? `Sincronizado às ${hora(s.ultima)}${s.de === 'forja' ? ', com a ligação da Forja' : ''}` : 'A sincronizar…'))), el('button.mini', { onclick: () => sync.desligarSync() }, 'Desligar')),
+        el('div.fichas', {}, el('button.simples', { onclick: ligarOutro }, 'Ligar outro dispositivo')),
+      ] : [
+        el('p.s', {}, 'Esta conta só existe neste browser. Liga-o para veres aqui as mesmas posições, ordens, favoritas e desenhos dos teus outros dispositivos.'),
+        el('div.fichas', {}, forja && el('button.simples', { onclick: async () => { try { await ligarA(forja, 'forja'); } catch (e) { aviso(e.message, 'erro'); } } }, 'Usar a ligação da Forja'), el('button.simples', { onclick: ligarEste }, 'Ligar este dispositivo')),
+      ]));
+  }
+
+  // ---------- Versão da app ----------
+  function blocoVersao() {
+    const b = el('button.simples', { onclick: async () => {
+      b.disabled = true; b.textContent = 'A procurar…';
+      const r = await procurar();
+      if (r === 'nova' || r === 'sem') return location.reload();
+      b.disabled = false; b.textContent = 'Atualizar';
+      if (r === 'erro') aviso('Não consegui procurar uma versão nova. Vê se tens internet.', 'erro'); else aviso(`Já tens a versão mais recente, a ${versao}.`, 'bom');
+    } }, 'Atualizar');
+    return el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, `Versão ${versao}`), b), el('p.s', {}, `A app procura versões novas sozinha${vista ? `. Última vez às ${hora(vista)}` : ''}.`));
   }
 
   // Abre a mesma moeda e o mesmo tempo no TradingView
@@ -151,7 +202,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
       el('div.c-cab', {}, el('span.s', {}, 'Recomeçar a simulação com 1\u00a0000\u00a0$ em cada corretora'), el('button.perigo', { onclick: async () => {
         if (await caixa.perguntar('Recomeçar a simulação', 'Apaga as posições, as ordens e o histórico simulados, em todos os teus dispositivos.', 'Recomeçar', 'perigo')) { recomecarSimulacao(Object.fromEntries(estado.prefs.ativas.map((id) => [id, 1000]))); aviso('Simulação recomeçada.'); }
       } }, 'Recomeçar')),
-      el('p.creditos', {}, `Versão ${versao}. Lista de mercados das corretoras de ${mercadosDe ? new Date(mercadosDe).toLocaleDateString('pt-PT') : '–'}.`, el('br'),
+      el('p.creditos', {}, `Lista de mercados das corretoras de ${mercadosDe ? new Date(mercadosDe).toLocaleDateString('pt-PT') : '–'}.`, el('br'),
         // O crédito que a licença da biblioteca do gráfico pede
         'Gráficos: TradingView Lightweight Charts™. Copyright © 2025 TradingView, Inc. ', el('a', { href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener' }, 'tradingview.com')));
   }
@@ -163,10 +214,10 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     const a = document.activeElement;
     if (a && corpo.contains(a) && a.matches('input[type=text]')) { pendente = true; return; }
     pendente = false;
-    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoTradingView(), blocoFim()].filter(Boolean));
+    corpo.replaceChildren(...[blocoInstalar(), blocoModo(), blocoCorretoras(), blocoServidor(), blocoSync(), blocoVersao(), blocoTradingView(), blocoFim()].filter(Boolean));
   }
   corpo.addEventListener('focusout', adiar(() => { if (pendente) desenhar(); }, 120));
   mudou.ouvir(desenhar); srv.servidor.mudou.ouvir(desenhar); sync.mudouSync.ouvir(desenhar); mudouInstalar.ouvir(desenhar);
   desenhar();
-  return { desenhar };
+  return { desenhar, ligarCom, ligarEste };
 }

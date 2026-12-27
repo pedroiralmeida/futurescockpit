@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="pt-PT">
+<html lang="pt-PT" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- Só corre código deste site. As ligações (connect-src) ficam abertas porque os preços vêm de várias bolsas e o
      endereço do servidor é escolhido por quem usa a app. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<title>FuturesCockpit</title>
+<title>Futures Cockpit</title>
+<meta name="google" content="notranslate">
 <meta name="description" content="Análise de moedas e gestão de posições em futuros de cripto.">
 <meta name="theme-color" content="#101216">
 <meta name="referrer" content="no-referrer">
@@ -14,11 +15,12 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="FuturesCockpit">
+<meta name="apple-mobile-web-app-title" content="Futures Cockpit">
 <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <!-- Os módulos pedem-se todos de uma vez, em vez de o browser os ir descobrindo uns dentro dos outros -->
 <link rel="modulepreload" href="js/analise.js">
+<link rel="modulepreload" href="js/atualizar.js">
 <link rel="modulepreload" href="js/caixa.js">
 <link rel="modulepreload" href="js/calculos.js">
 <link rel="modulepreload" href="js/conta.js">
@@ -52,7 +54,7 @@
 
 <header id="topo">
   <button class="voltar" title="Voltar atrás" aria-label="Voltar atrás" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5.5L4.5 12l6.5 6.5"/></svg></button>
-  <div id="marca" class="so-largo"><img src="icons/icon.svg" width="26" height="26" alt=""><b>FuturesCockpit</b></div>
+  <div id="marca" class="so-largo"><img src="icons/icon.svg" width="26" height="26" alt=""><b>Futures Cockpit</b></div>
   <nav id="abas" class="so-largo" aria-label="Abas"><button data-ir="grafico">Negociar</button><button data-ir="indicadores">Indicadores</button><button data-ir="quentes">Hot coins</button><button data-ir="resultados">Resultados</button></nav>
   <h1 id="t-titulo"></h1>
   <button class="modo" title="Ver a conta"></button>

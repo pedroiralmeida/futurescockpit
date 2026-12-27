@@ -2,7 +2,7 @@
 // contra o livro de ordens verdadeiro da corretora escolhida e pagam a comissão dela.
 //
 // O que a simulação não conta: o funding (a taxa que longs e shorts pagam uns aos outros de tempos a tempos).
-import { estado, gravar } from './loja.js';
+import { estado, gravar, carimbo } from './loja.js';
 import { CORRETORAS, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd } from './rota.js';
 import { id as novoId, dolar, preco, pct } from './util.js';
@@ -66,7 +66,8 @@ export function validarSaidas(lado, ref, { stop, alvo }, liq) {
   return '';
 }
 
-const mexer = (p) => { p.upd = Date.now(); estado.sim.posicoes[p.id] = p; };
+const mexer = (p) => { p.upd = carimbo(estado.sim.posicoes[p.id]); estado.sim.posicoes[p.id] = p; };
+const mexerOrdem = (o, muda) => (estado.sim.ordens[o.id] = { ...o, ...muda, upd: carimbo(o) });
 
 function verificarContraria(moeda, corretora, lado) {
   const c = posicoes().find((p) => p.moeda === moeda && p.corretora === corretora && p.lado !== lado);
@@ -74,10 +75,12 @@ function verificarContraria(moeda, corretora, lado) {
 }
 
 // ---------- Abrir ----------
-function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, preco: px, qtd, taxa, t = Date.now(), razao }) {
+// oid: a ordem limite de onde vem. Com a app aberta em dois dispositivos, os dois veem o preço chegar lá e executam-na. Por isso a
+// posição recebe um nome tirado do da ordem (ao juntar as contas são a mesma, e não duas), e o reforço fica marcado com ela.
+function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, preco: px, qtd, taxa, t = Date.now(), razao, oid }) {
   const comissao = px * qtd * taxa;
   const ja = posicoes().find((p) => p.moeda === moeda && p.corretora === corretora && p.lado === lado);
-  const ev = { t, tipo: ja ? 'reforço' : 'abrir', qtd, preco: px, comissao };
+  const ev = { t, tipo: ja ? 'reforço' : 'abrir', qtd, preco: px, comissao, ...(oid ? { o: oid } : {}) };
   if (ja) {
     const p = structuredClone(ja);
     p.entrada = (p.entrada * p.qtd + px * qtd) / (p.qtd + qtd);
@@ -89,7 +92,7 @@ function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, preco: px, qt
     mexer(p); gravar();
     return p;
   }
-  const p = { id: novoId(), moeda, lado, corretora, alav, qtd, entrada: px, margem: (px * qtd) / alav, stop: stop || null, alvo: alvo || null,
+  const p = { id: oid ? `p${oid}` : novoId(), moeda, lado, corretora, alav, qtd, entrada: px, margem: (px * qtd) / alav, stop: stop || null, alvo: alvo || null,
     aberta: t, estado: 'aberta', comissoes: comissao, realizado: 0, eventos: [ev], razao: razao || '' };
   mexer(p); gravar();
   return p;
@@ -120,8 +123,7 @@ export function abrirLimite(o) {
 export function cancelar(oid) {
   const o = estado.sim.ordens[oid];
   if (!o || !pendente(o)) return;
-  estado.sim.ordens[oid] = { ...o, estado: 'cancelada', upd: Date.now() };
-  gravar();
+  mexerOrdem(o, { estado: 'cancelada' }); gravar();
 }
 
 // ---------- Fechar ----------
@@ -139,7 +141,7 @@ function sair(p0, qtd, px, motivo, { t = Date.now(), taxa = CORRETORAS[p0.corret
     p.saida = saidas.reduce((s, e) => s + e.preco * e.qtd, 0) / saidas.reduce((s, e) => s + e.qtd, 0);
     Object.assign(p, { estado: 'fechada', fechada: t, motivo });
     // Já não há nada para fechar: as ordens de fecho que esta posição tinha à espera deixam de valer
-    for (const o of Object.values(estado.sim.ordens)) if (deFecho(o) && o.pid === p.id && o.estado === ESPERA_FECHO) estado.sim.ordens[o.id] = { ...o, estado: 'cancelada', upd: Date.now() };
+    for (const o of Object.values(estado.sim.ordens)) if (deFecho(o) && o.pid === p.id && o.estado === ESPERA_FECHO) mexerOrdem(o, { estado: 'cancelada' });
   }
   mexer(p); gravar();
   return p;
@@ -182,13 +184,13 @@ export function mudarFecho(oid, px, marca) {
   if (!(marca > 0)) throw new Error('Ainda não há preço desta moeda. Tenta outra vez daqui a pouco.');
   const erro = validarFecho(o.lado, marca, px);
   if (erro) throw new Error(erro);
-  estado.sim.ordens[oid] = { ...o, preco: px, upd: Date.now() }; gravar();
-  return estado.sim.ordens[oid];
+  const novo = mexerOrdem(o, { preco: px }); gravar();
+  return novo;
 }
 
 function executarFecho(o, t, extra = {}) {
   const p = estado.sim.posicoes[o.pid];
-  estado.sim.ordens[o.id] = { ...o, estado: p && aberta(p) ? 'feita' : 'cancelada', upd: Date.now() };
+  mexerOrdem(o, { estado: p && aberta(p) ? 'feita' : 'cancelada' });
   if (!p || !aberta(p)) { gravar(); return null; }
   return sair(p, Math.min(o.qtd, p.qtd), o.preco, 'ordem limite', { t, taxa: CORRETORAS[p.corretora].taxas.maker, ...extra });
 }
@@ -204,6 +206,16 @@ export function ajustar(pid, { stop, alvo }, marca) {
 }
 
 // ---------- Vigiar ----------
+// Este preço mark faz disparar alguma coisa? Serve para confirmar antes com os outros dispositivos se está tudo na mesma.
+export function aDisparar(corretora, moeda, marca) {
+  const aqui = (x) => x.corretora === corretora && x.moeda === moeda;
+  return posicoes().some((p) => {
+    if (!aqui(p)) return false;
+    const passou = (x, s) => x > 0 && s * sinal(p.lado) * (marca - x) >= 0; // s: 1 do lado do ganho, -1 do lado da perda
+    return passou(precoLiquidacao(p), -1) || passou(p.stop, -1) || passou(p.alvo, 1) || fechos(p.id).some((o) => passou(o.preco, 1));
+  }) || ordens().some((o) => aqui(o) && !deFecho(o) && sinal(o.lado) * (marca - o.preco) <= 0);
+}
+
 // Chamado sempre que chega o preço mark de uma moeda. Devolve o que aconteceu, para a app avisar.
 export function avaliar(corretora, moeda, marca, t = Date.now()) {
   const feito = [];
@@ -226,13 +238,15 @@ export function avaliar(corretora, moeda, marca, t = Date.now()) {
   }
   for (const o of ordens()) {
     if (o.corretora !== corretora || o.moeda !== moeda || deFecho(o)) continue;
-    if (sinal(o.lado) * (marca - o.preco) <= 0) feito.push({ p: executarLimite(o, t), que: 'limite' });
+    if (sinal(o.lado) * (marca - o.preco) <= 0) { const p = executarLimite(o, t); if (p) feito.push({ p, que: 'limite' }); }
   }
   return feito;
 }
 function executarLimite(o, t) {
-  estado.sim.ordens[o.id] = { ...o, estado: 'feita', upd: Date.now() };
-  return entrar({ ...o, qtd: o.valor / o.preco, taxa: CORRETORAS[o.corretora].taxas.maker, t });
+  mexerOrdem(o, { estado: 'feita' });
+  // Já executada por outro dispositivo: a posição veio de lá, só faltava a ordem deixar de estar à espera
+  if (Object.values(estado.sim.posicoes).some((p) => p.id === `p${o.id}` || p.eventos?.some((e) => e.o === o.id))) { gravar(); return null; }
+  return entrar({ ...o, oid: o.id, qtd: o.valor / o.preco, taxa: CORRETORAS[o.corretora].taxas.maker, t });
 }
 // Numa liquidação perde-se a margem toda: o que ainda sobrava dela fica com a corretora
 function liquidar(p, liq, extra) {
@@ -244,16 +258,18 @@ function liquidar(p, liq, extra) {
 
 // Enquanto a app esteve fechada, os stops e alvos simulados não estavam a ser vigiados. Ao voltar, percorrem-se as
 // velas desse tempo. Se a mesma vela tocar no stop e no alvo, conta o stop, que é o pior caso.
+// Cada posição e cada ordem só se compara com as velas depois da última vez que mudou: um stop posto há uma hora noutro dispositivo
+// não pode disparar com o preço de ontem.
 export function recuperar(moeda, velas) {
-  const feito = [];
+  const feito = [], desde = new Map([...posicoes(), ...ordens()].map((x) => [x.id, x.upd || 0])), cedo = (x, t) => t < Math.max(x.aberta || x.criada || 0, desde.get(x.id) || 0);
   for (const v of velas) {
     const t = v.t * 1000;
     for (const o of ordens()) {
-      if (o.moeda !== moeda || t < o.criada || deFecho(o)) continue;
-      if (o.lado === 'long' ? v.l <= o.preco : v.h >= o.preco) feito.push({ p: executarLimite(o, t), que: 'limite' });
+      if (o.moeda !== moeda || cedo(o, t) || deFecho(o)) continue;
+      if (o.lado === 'long' ? v.l <= o.preco : v.h >= o.preco) { const p = executarLimite(o, t); if (p) feito.push({ p, que: 'limite' }); }
     }
     for (const p of posicoes()) {
-      if (p.moeda !== moeda || t < p.aberta) continue;
+      if (p.moeda !== moeda || cedo(p, t)) continue;
       const longo = p.lado === 'long', liq = precoLiquidacao(p);
       const contra = longo ? v.l : v.h, favor = longo ? v.h : v.l, s = sinal(p.lado);
       const extra = { t, estimado: true };
@@ -264,7 +280,7 @@ export function recuperar(moeda, velas) {
       else {
         // Do lado do lucro, o preço passa primeiro pelas ordens de fecho que ficam antes do alvo, e só depois pelo alvo
         for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
-          if (t < o.criada || s * (favor - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) continue;
+          if (cedo(o, t) || s * (favor - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) continue;
           const q = executarFecho(o, t, { estimado: true });
           if (q) feito.push({ p: q, que: 'fecho' });
         }

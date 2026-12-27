@@ -1,4 +1,4 @@
-/* FuturesCockpit
+/* Futures Cockpit
    Tema escuro de corretora: painéis quase pretos com intervalos pretos, letra branca e cinzenta.
    Há três cores, e cada uma diz sempre a mesma coisa:
      azul      onde se carrega para avançar, e as linhas que a app calcula (CVD e RSI)
@@ -356,7 +356,9 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 
 /* ---------- Posições ---------- */
 .p-topo { position: sticky; top: 0; z-index: 2; background: var(--painel); padding: 0 16px; border-bottom: 1px solid var(--linha); display: flex; gap: 20px; align-items: center; justify-content: space-between; } .p-topo .abas { border: 0; } .p-topo .abas button { min-height: 44px; } .p-topo .abas button::after { bottom: 0 !important; }
-.p-topo + div { padding: 12px 16px; }
+.p-topo ~ div { padding: 12px 16px; }
+/* Aviso de que esta conta não está igual nos outros dispositivos */
+.p-topo ~ .p-nota { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 12px 16px 0; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--cartao); color: var(--texto-2); font-size: 13px; } .p-nota > span { flex: 1 1 190px; padding: 4px 0; } .p-nota .icone { width: 32px; height: 32px; } .p-nota .icone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .p-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
 .pos { background: var(--cartao); border-radius: 12px; padding: 14px 16px 16px; display: grid; gap: 12px; } .pos .regua .baixo::before { background: var(--cartao); }
 .p-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .p-cab button { text-align: left; line-height: 1.6; } .p-cab b { font-size: 16px; } .p-cab .s, .p-cab button > :is(.long, .short) { white-space: nowrap; }
@@ -382,7 +384,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 @container posicoes (min-width: 800px) { /* aqui os cinco botões cabem numa linha */
   .pos { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); } .p-acoes { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .p-fechos { grid-column: 1 / -1; grid-row: 2; } .p-fechar { padding: 0 24px; }
 }
-@media (max-width: 1079px) { .p-topo { margin: 0 -16px; } .p-topo + div { padding: 14px 0; } .p-acoes .mini, .p-saida { min-height: 40px; } }
+@media (max-width: 1079px) { .p-topo { margin: 0 -16px; } .p-topo ~ div { padding: 14px 0; } .p-topo ~ .p-nota { margin: 14px 0 0; padding: 6px 6px 6px 14px; } .p-acoes .mini, .p-saida { min-height: 40px; } }
 
 /* ---------- Resultados ---------- */
 .r-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: var(--painel); padding: 10px 16px; } .r-filtros .seg { flex: 0 1 400px; }
@@ -499,6 +501,9 @@ button.fechada:hover { background: var(--cartao); } button.fechada[aria-current=
 @media (min-width: 1080px) { .c-linha { background: var(--campo); } .c-linha .entrada, .c-linha .mini, #conta .seg { background: var(--painel); } .c-linha .mini:hover { background: var(--aceso); } }
 .c-linha small { font-size: 13px; color: var(--texto-2); } .c-linha small.alerta { color: var(--short); }
 .c-linha .entrada { width: 128px; min-height: 38px; padding: 0 12px; } .c-linha .entrada input { font-size: 15px; padding: 5px 0; text-align: right; }
+/* Código para ligar outro dispositivo: sempre com fundo branco, para a câmara o ler */
+.qr { justify-self: center; width: min(232px, 70vw); aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #fff; } .qr svg { display: block; width: 100%; height: 100%; }
+.a-ligar { color: var(--azul-letra); font-weight: 500; } .a-ligar:hover { text-decoration: underline; }
 .passos { margin: 0; padding-left: 20px; display: grid; gap: 6px; } .passos li::marker { color: var(--texto-2); }
 .creditos { font-size: 12.5px; color: var(--texto-2); } .creditos a { color: inherit; }
 

@@ -1,17 +1,27 @@
 // Posições abertas e ordens à espera. As fechadas estão na aba Resultados.
 import { el, mira, preco, dolar, dolarSinal, pct, pctSinal, num, quantidade, duracao, diaHora, lerNumero, paraCampo, casasDoPreco, aviso, ICONES, botaoIcone } from './util.js';
 import { CORRETORAS, nomeCorretora } from './corretoras.js';
-import { mudou } from './loja.js';
+import { mudou, local, gravarLocal } from './loja.js';
+import * as sync from './sincronizar.js';
 import { servidor } from './servidor.js';
 import * as contas from './contas.js';
 import { regua } from './regua.js';
 
-export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
+export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
   let aba = 'abertas';
-  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), corpo = el('div');
+  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), nota = el('div.p-nota', { hidden: true }), corpo = el('div');
   const ABAS = ['abertas', 'ordens'];
   for (const a of ABAS) seg.append(el('button', { role: 'radio', dataset: { a }, onclick: () => { aba = a; desenhar(); } }));
-  raiz.append(el('div.p-topo', {}, seg, total), corpo);
+  raiz.append(el('div.p-topo', {}, seg, total), nota, corpo);
+  // Diz aqui, onde se dá pela falta das posições, que esta conta não está sincronizada com os outros dispositivos
+  function anotar() {
+    const l = sync.ligado(), falha = l && local.sync.erro && Date.now() - local.sync.ultima > 60000;
+    nota.hidden = contas.real() || !sync.tentou || (l ? !falha : local.sync.calado);
+    if (nota.hidden) return;
+    nota.replaceChildren(el('span', {}, l ? `Sem sincronizar com os outros dispositivos. ${local.sync.erro}` : 'Esta conta só existe neste browser.'), ...(l ? [] : [
+      el('button.mini', { type: 'button', onclick: ligarConta }, 'Ter a mesma em todo o lado'), botaoIcone('fechar', 'Não mostrar mais', () => { local.sync.calado = true; gravarLocal(); anotar(); })]));
+  }
+  sync.mudouSync.ouvir(anotar);
   let cartoes = new Map(), desenhado = '';
 
   const DADO = matchMedia('(pointer: coarse)');
@@ -143,6 +153,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa }) {
   // ---------- Listas ----------
   const chave = (p) => `${p.id}|${p.lado}|${num(p.alav, 1)}`; // o que está escrito no topo do cartão
   function desenhar() {
+    anotar();
     const ps = contas.posicoes(), os = contas.ordens();
     const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}` };
     for (const b of seg.children) { b.textContent = nomes[b.dataset.a]; b.setAttribute('aria-checked', b.dataset.a === aba); }

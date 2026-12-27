@@ -1,4 +1,4 @@
-# FuturesCockpit
+# Futures Cockpit
 
 App para analisar moedas e gerir posições em futuros de cripto, no telemóvel e no computador. Abre em
 <https://pedroiralmeida.github.io/futurescockpit/> e instala-se como uma app.
@@ -51,6 +51,27 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
 Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal como estão.
+
+## A mesma conta em todo o lado
+
+As posições, as ordens, os saldos, as favoritas, as preferências e os desenhos podem ser os mesmos no telemóvel, na app do PC e em
+qualquer browser. Ficam num ficheiro (`futurescockpit.json`) de um repositório **privado** teu do GitHub, num ramo só dele.
+
+- Se nesse browser já ligaste a Forja a um repositório privado, a app usa a mesma ligação sozinha.
+- Nos outros: num dispositivo já ligado, **Conta → Ligar outro dispositivo**. Lê o código com a câmara do telemóvel, ou copia a ligação
+  e abre-a no outro browser. Essa ligação leva a chave do repositório: não a mandes a ninguém.
+- Se ainda não ligaste nenhum: **Conta → Ligar este dispositivo → Liga com um token do GitHub**.
+
+O que muda num dispositivo chega aos outros em cerca de dez segundos. Antes de executar uma ordem, um stop ou um alvo, a app confirma se
+outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dispositivos só conta uma vez.
+
+## O que mudou na versão 1.7
+
+- **A mesma conta em todo o lado.** A app liga-se sozinha pela Forja, há um código para ligar outros dispositivos e o painel das posições
+  avisa quando a conta só existe naquele browser. Antes, a cópia tinha de se ligar à mão em cada um e demorava até um minuto.
+- **Atualiza-se sozinha, mesmo aberta.** Procura versões novas quando voltas à app e de dez em dez minutos. Se estiveres a meio de
+  alguma coisa, mostra um aviso com o botão. Em **Conta** há sempre o botão **Atualizar**.
+- **O nome passou a "Futures Cockpit".**
 
 ## O que mudou na versão 1.6
 
@@ -161,7 +182,8 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
 | `css/app.css`, `fonts/` | O visual: as cores do tema (no princípio do ficheiro), a disposição de cada ecrã e a letra |
 | `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone e as imagens da janela de instalação |
-| `js/loja.js`, `js/sincronizar.js` | O que fica guardado (preferências, desenhos, simulação), e a cópia entre dispositivos |
+| `js/loja.js`, `js/sincronizar.js`, `js/qr.js` | O que fica guardado (preferências, desenhos, simulação), a cópia entre dispositivos e o código para os ligar |
+| `js/atualizar.js`, `sw.js` | Procurar e instalar versões novas; guardar a app no dispositivo |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
 | `servidor/` | O servidor das ordens verdadeiras (Python) |
 

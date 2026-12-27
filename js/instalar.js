@@ -14,7 +14,7 @@ addEventListener('beforeinstallprompt', (e) => {
 });
 addEventListener('appinstalled', () => {
   convite = null; local.instalada = true; gravarLocal();
-  aviso('FuturesCockpit instalada. Abre-a pelo ícone.', 'bom'); mudouInstalar.emitir();
+  aviso('Futures Cockpit instalada. Abre-a pelo ícone.', 'bom'); mudouInstalar.emitir();
 });
 
 export async function instalar(caixa) {

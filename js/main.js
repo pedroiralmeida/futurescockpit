@@ -2,11 +2,11 @@
 import { $, $$, el, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone } from './util.js';
 import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, velas, tempo } from './mercado.js';
 import { carregarMercados, seguirMarcas, nomeCorretora } from './corretoras.js';
-import { ler, estado, local, gravarLocal, mudou, mudarPrefs } from './loja.js';
+import { ler, estado, local, gravar, gravarLocal, mudou, mudarPrefs } from './loja.js';
 import * as sim from './conta.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
-import { iniciarSync } from './sincronizar.js';
+import { iniciarSync, confirmarSync, ligado as syncLigado, lerLigacao } from './sincronizar.js';
 import { Grafico, FONTES_RSI } from './grafico.js';
 import { Desenhos } from './desenhos.js';
 import { Pegas } from './pegas.js';
@@ -19,8 +19,9 @@ import { ecraPosicoes } from './ecra-posicoes.js';
 import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
+import { iniciarAtualizacoes } from './atualizar.js';
 
-const VERSAO = '1.6.5';
+const VERSAO = '1.7.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -208,7 +209,7 @@ function topo() {
   tPreco.className = `${Number.isFinite(v) ? tVar.className : ''}${parado ? ' parado' : ''}`; // o preço tem a cor do dia, como nas corretoras
   const vol = m?.vol > 0 ? `${curto(m.vol)}\u202f$` : '';
   if (tVol.textContent !== vol) tVol.textContent = vol;
-  document.title = `${local.moeda} ${tPreco.textContent} | FuturesCockpit`;
+  document.title = `${local.moeda} ${tPreco.textContent} | Futures Cockpit`;
   for (const b of $$('#tempos button')) b.setAttribute('aria-checked', String(b.dataset.tf === local.tf));
 }
 function modo() {
@@ -407,7 +408,7 @@ const ordem = ecraOrdem($('#ordem'), {
 ecras.moedas = ecraMoedas($('#moedas'), { escolher: (m) => mudarMoeda(m) });
 // Escolher na janela mantém a aba, se nela se vê a moeda; nas outras vai para o gráfico
 ecras.troca = ecraMoedas($('#troca-lista'), { escolher: (m) => { troca.close(); if (!['grafico', 'indicadores'].includes(ecra())) ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
-ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
+ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, ligarConta: () => ecras.conta.ligarEste(), grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.resultados = ecraResultados($('#resultados'), { prefs: () => estado.prefs, mudou: guardarVolta });
 ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, fecharPainel: fecharConta, mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
 for (const b of $$('#g-abrir .cta')) b.onclick = () => abrirOrdem(b.dataset.lado);
@@ -435,26 +436,45 @@ function vigiar() {
   pararMarcas = seguirMarcas(pares.map((x) => x.split('|')), (corretora, moeda, px) => {
     contas.marcas.set(`${corretora}|${moeda}`, px);
     // Enquanto não se vir o que aconteceu com a app fechada, os preços de agora não podem fechar posições
-    if (!contas.real() && recuperado && !aRecuperar) { contar(sim.avaliar(corretora, moeda, px)); local.visto = Date.now(); gravarLocal(); }
+    if (!contas.real() && recuperado && !aRecuperar) disparar(corretora, moeda, px);
     numeros();
   });
+}
+// Antes de executar uma ordem, um stop ou um alvo, confirma-se se outro dispositivo não mudou nada há instantes: um stop que acabaste
+// de afastar no telemóvel não pode fechar a posição aqui.
+const aConfirmar = new Set();
+async function disparar(corretora, moeda, px) {
+  const k = `${corretora}|${moeda}`;
+  if (aConfirmar.has(k)) return;
+  if (sim.aDisparar(corretora, moeda, px)) {
+    if (syncLigado()) {
+      aConfirmar.add(k);
+      try { await confirmarSync(4000); } finally { aConfirmar.delete(k); }
+      if (contas.real() || aRecuperar) return;
+    }
+    contar(sim.avaliar(corretora, moeda, px));
+  }
+  local.visto = Date.now(); gravarLocal();
+  // Os outros dispositivos ficam a saber, de cinco em cinco minutos, até quando as posições estiveram a ser vigiadas
+  if (syncLigado() && local.visto - estado.sim.visto > 300000) { estado.sim.visto = local.visto; gravar('visto'); }
 }
 let aNumerar = false;
 function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); modo(); }); }
 function tudo() { modo(); linhas(); vigiar(); }
-mudou.ouvir((origem) => { if (origem === 'desenho') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
+mudou.ouvir((origem) => { if (origem === 'desenho' || origem === 'visto') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
 srv.servidor.mudou.ouvir(tudo);
 
 // O que aconteceu às posições simuladas enquanto a app esteve fechada
 let aRecuperar = false, recuperado = false;
 async function recuperar() {
   if (contas.real() || aRecuperar) return;
-  const desde = local.visto, falta = (Date.now() - desde) / 1000;
-  const ms = [...new Set([...sim.posicoes(), ...sim.ordens()].map((x) => x.moeda))];
-  if (!desde || falta < 90 || !ms.length) { recuperado = true; return; }
   aRecuperar = true;
-  const tf = ['1m', '5m', '15m', '1h', '4h', '1d'].find((x) => falta / tempo(x).s < 950) || '1d';
   try {
+    await confirmarSync(20000); // primeiro, o que os outros dispositivos fizeram entretanto
+    const desde = Math.max(local.visto, estado.sim.visto), falta = (Date.now() - desde) / 1000;
+    const ms = [...new Set([...sim.posicoes(), ...sim.ordens()].map((x) => x.moeda))];
+    if (!desde || falta < 90 || !ms.length) { recuperado = true; return; }
+    const tf = ['1m', '5m', '15m', '1h', '4h', '1d'].find((x) => falta / tempo(x).s < 950) || '1d';
     for (const m of ms) {
       await garantirMoeda(m);
       if (!fonteDe(m)) continue;
@@ -501,22 +521,27 @@ async function comecar() {
   await recuperar(); tudo();
 }
 
-topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa);
+// Ligação à mesma conta, vinda de outro dispositivo (#ligar=…). Sai logo do endereço, porque traz a chave do repositório.
+function verLigacao() {
+  if (!location.hash.startsWith('#ligar=')) return;
+  const l = lerLigacao(location.hash);
+  history.replaceState(history.state, '', location.pathname);
+  if (l) ecras.conta.ligarCom(l); else aviso('Essa ligação não está completa. Copia-a outra vez no outro dispositivo.', 'erro');
+}
+addEventListener('hashchange', verLigacao);
+
+topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); verLigacao();
 (async () => {
   await carregarMercados();
   ordem.reiniciar(); ecras.conta.desenhar(); ecras.moedas.desenhar();
   vigiar();
+  iniciarSync(aviso); // antes de se ver o que aconteceu às posições: os outros dispositivos podem ter feito alguma coisa
   comecar();
   setInterval(() => { if (!document.hidden && ultimaLista) refrescarLista().catch(() => {}); }, 60000);
   setInterval(() => { if (!document.hidden && contas.real()) srv.lerContas(); }, 5000);
-  iniciarSync();
   if (srv.configurado()) { await srv.atualizarInfo(); if (contas.real()) await srv.lerContas(); }
 })();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn(e));
-  navigator.serviceWorker.ready.then((r) => r.active?.postMessage('conferir'));
-  // Chegou uma versão nova: recarrega uma vez, quando não se estiver a meio de nada
-  let tinha = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!tinha) { tinha = true; return; } if (!corpo.classList.contains('ordem-aberta') && !$('#caixa').open && !troca.open && !inteiro() && !desenhos.modo) location.reload(); });
-}
+// Recarregar a app a meio disto perdia o que se está a fazer
+iniciarAtualizacoes(VERSAO, () => corpo.classList.contains('ordem-aberta') || $('#caixa').open || troca.open || inteiro() || !!desenhos.modo || !!grafico.aEscolher || !!pegas.arrasto || ordem.aMeio()
+  || !!document.activeElement?.matches('input:not([type=checkbox], [type=radio], [type=range]), textarea'));

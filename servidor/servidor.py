@@ -1,4 +1,4 @@
-"""Servidor do FuturesCockpit: guarda as chaves das corretoras e envia as ordens que a app pede.
+"""Servidor do Futures Cockpit: guarda as chaves das corretoras e envia as ordens que a app pede.
 
   python servidor.py --senha        cria (ou troca) a senha de acesso e mostra-a uma única vez
   python servidor.py                põe o servidor a correr em http://127.0.0.1:8787
@@ -385,7 +385,7 @@ class Servidor:
 
 
 def principal():
-    p = argparse.ArgumentParser(description="Servidor do FuturesCockpit")
+    p = argparse.ArgumentParser(description="Servidor do Futures Cockpit")
     p.add_argument("--senha", action="store_true", help="cria uma senha de acesso nova e mostra-a")
     p.add_argument("--teto", type=float, help="valor máximo, em dólares, a que o limite por ordem pode chegar")
     p.add_argument("--dados", default=os.environ.get("COCKPIT_DADOS", "~/.futurescockpit"), help="pasta onde ficam as chaves")

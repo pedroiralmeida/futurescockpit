@@ -1,7 +1,7 @@
 {
  "id": "/futurescockpit/",
- "name": "FuturesCockpit",
- "short_name": "FuturesCockpit",
+ "name": "Futures Cockpit",
+ "short_name": "Futures Cockpit",
  "description": "Análise de moedas e gestão de posições em futuros de cripto.",
  "lang": "pt-PT",
  "start_url": "./",

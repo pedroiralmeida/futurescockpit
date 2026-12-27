@@ -1,74 +1,203 @@
-// Mantém o telemóvel e o PC iguais, com um ficheiro num repositório privado teu do GitHub (como na Forja).
-// Vai lá o que está em `estado`: posições simuladas, favoritas e preferências. As ligações às corretoras não vão.
+// A mesma conta em todos os browsers e dispositivos, com um ficheiro num repositório privado teu do GitHub (como na Forja).
+// Vai lá o que está em `estado`: posições e ordens simuladas, saldos, favoritas, preferências e desenhos. As ligações às corretoras
+// não vão. O que muda aqui segue ao fim de um segundo; o que muda nos outros vê-se em dez segundos, no máximo.
+//
+// Se neste browser já ligaste a Forja ao GitHub, a app usa essa ligação sozinha: é o mesmo site, por isso o browser deixa lê-la. Nos
+// outros, abre-se uma ligação copiada de um dispositivo já ligado (ver ligacaoParaOutro).
 import { estado, local, gravarLocal, receber, juntar, completar, mudou } from './loja.js';
-import { adiar, emissor } from './util.js';
+import { adiar, emissor, dormir } from './util.js';
 
-const FICHEIRO = 'futurescockpit.json', FORJA = 'forja.local.v1';
+const API = 'https://api.github.com', FICHEIRO = 'futurescockpit.json', FORJA = 'forja.local.v1';
+// O ficheiro fica num ramo só dele. São muitas gravações por dia, e assim não se misturam com o histórico da Forja nem chocam com as
+// gravações dela, que ficam no ramo principal.
+const RAMO = 'futurescockpit';
+const CADA = 10000, SOSSEGO = 800; // de quanto em quanto tempo se vê se há novidades; espera depois de uma alteração, para as juntar
+
 export const mudouSync = emissor();
-let aCorrer = null, outraVez = false;
-
+export let tentou = false; // já se viu, neste arranque, se havia uma ligação para usar
 export const ligado = () => !!(local.sync.repo && local.sync.token);
 
-// A Forja está no mesmo site, por isso o browser deixa ler a ligação que lá fizeste. Só se usa se carregares no botão.
+let la = null; // o que se sabe que está no GitHub: { sha, etag, dados }
+let ramo = RAMO, porMandar = true, mudancas = 0, lidaEm = 0, falhas = 0, tentarDepoisDe = 0;
+const esquecer = () => { la = null; ramo = RAMO; porMandar = true; lidaEm = 0; falhas = 0; tentarDepoisDe = 0; };
+
 export function ligacaoDaForja() {
   try {
     const s = JSON.parse(localStorage.getItem(FORJA))?.sync;
-    return s?.provider === 'repo' && s.token && s.repo ? { repo: s.repo, token: s.token } : null;
+    return s?.provider === 'repo' && s.token && s.repo ? { repo: s.repo.trim(), token: s.token.trim() } : null;
   } catch { return null; }
 }
 
-async function gh(metodo, corpo) {
-  const { repo, token } = local.sync;
-  const r = await fetch(`https://api.github.com/repos/${repo}/contents/${FICHEIRO}`, {
-    method: metodo, cache: 'no-store', body: corpo ? JSON.stringify(corpo) : undefined,
-    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
-  });
-  if (r.status === 404 && metodo === 'GET') return null;
-  if (r.ok) return r.json();
-  if (r.status === 401) throw new Error('O token do GitHub não é válido ou já expirou.');
-  if (r.status === 404 || r.status === 403) throw new Error('O token não tem acesso a esse repositório, ou o nome está errado.');
-  throw Object.assign(new Error(`O GitHub respondeu com o erro ${r.status}.`), { status: r.status });
+// ---------- Falar com o GitHub ----------
+const SEM_ACESSO = 'O token não tem acesso a esse repositório, ou o nome está errado.';
+async function gh(caminho, { metodo = 'GET', corpo, etag, aSair } = {}) {
+  const { repo, token } = local.sync, body = corpo && JSON.stringify(corpo);
+  let r;
+  try {
+    r = await fetch(`${API}/repos/${repo}${caminho}`, {
+      method: metodo, cache: 'no-store', body, keepalive: !!aSair && body.length < 60000, signal: AbortSignal.timeout?.(30000),
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}), ...(etag ? { 'If-None-Match': etag } : {}) },
+    });
+  } catch { throw new Error('Não consegui chegar ao GitHub.'); }
+  if (r.status === 304) return { igual: true };
+  if (r.ok) return { j: await r.json(), etag: r.headers.get('etag') || '' };
+  const motivo = r.status === 401 ? 'O token do GitHub não é válido ou já expirou.' : r.status === 404 ? SEM_ACESSO
+    : r.status === 403 || r.status === 429 ? 'O GitHub recusou o pedido: o token não pode escrever nesse repositório, ou houve pedidos a mais.' : `O GitHub respondeu com o erro ${r.status}.`;
+  throw Object.assign(new Error(motivo), { status: r.status });
 }
-const para64 = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)).replace(/[\s\S]/g, (c) => c));
+function para64(t) {
+  const b = new TextEncoder().encode(t);
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 const de64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
-const texto = (e) => JSON.stringify(completar(e), null, 1);
+const texto = (e) => JSON.stringify(completar(e));
+const noRamo = () => (ramo ? `?ref=${ramo}` : '');
 
-async function volta() {
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
-    const f = await gh('GET');
-    const la = f ? JSON.parse(de64(f.content)) : null;
-    if (la) receber(la);
-    const quero = texto(la ? juntar(la, estado) : estado);
-    if (la && texto(la) === quero) return;
-    try { await gh('PUT', { message: 'FuturesCockpit', content: para64(quero), ...(f ? { sha: f.sha } : {}) }); return; } catch (e) {
-      if (e.status !== 409 && e.status !== 422) throw e; // outro dispositivo gravou entretanto: lê outra vez e junta
+// Lê o ficheiro. Devolve true se lá estiver alguma coisa que ainda não se conhecia.
+async function ler() {
+  let r;
+  try { r = await gh(`/contents/${FICHEIRO}${noRamo()}`, { etag: la?.etag }); } catch (e) {
+    if (e.status !== 404) throw e;
+    if (ramo) { await criarRamo(); return ler(); }
+    la = { sha: null, etag: '', dados: null }; lidaEm = Date.now(); return false; // ainda não há ficheiro no ramo principal
+  }
+  lidaEm = Date.now();
+  if (r.igual) return false;
+  if (r.j.sha === la?.sha) { la.etag = r.etag; return false; } // é o que se mandou daqui
+  // Acima de 1 MB, o GitHub manda o conteúdo por outro caminho
+  const b64 = r.j.content || (await gh(`/git/blobs/${r.j.sha}`)).j.content;
+  la = { sha: r.j.sha, etag: r.etag, dados: completar(JSON.parse(de64(b64))) };
+  return true;
+}
+
+// A primeira vez neste repositório: cria o ramo, só com este ficheiro. Se o token não o deixar criar, usa-se o ramo principal.
+let criacoes = 0;
+async function criarRamo() {
+  const { j: repo } = await gh('');
+  if (!repo.private) throw new Error('Esse repositório é público. A conta só se guarda num repositório privado.');
+  if (++criacoes > 4) { criacoes = 0; throw new Error('O GitHub está a demorar a criar o ficheiro. Volto a tentar daqui a pouco.'); }
+  // As versões da app até à 1.6 guardavam no ramo principal: aproveita-se o que lá estiver
+  let antigo = null;
+  try { antigo = JSON.parse(de64((await gh(`/contents/${FICHEIRO}`)).j.content)); } catch (e) { if (e.status !== 404) throw e; }
+  const conteudo = texto(antigo ? juntar(antigo, estado) : estado), mensagem = { message: 'Futures Cockpit' };
+  try {
+    let commit;
+    try {
+      const arvore = await gh('/git/trees', { metodo: 'POST', corpo: { tree: [{ path: FICHEIRO, mode: '100644', type: 'blob', content: conteudo }] } });
+      commit = (await gh('/git/commits', { metodo: 'POST', corpo: { ...mensagem, tree: arvore.j.sha, parents: [] } })).j.sha;
+    } catch (e) {
+      if (e.status !== 409) throw e; // 409: o repositório está vazio e precisa de um primeiro ficheiro antes de ter ramos
+      commit = (await gh(`/contents/${FICHEIRO}`, { metodo: 'PUT', corpo: { ...mensagem, content: para64(conteudo) } })).j.commit.sha;
     }
+    await gh('/git/refs', { metodo: 'POST', corpo: { ref: `refs/heads/${RAMO}`, sha: commit } });
+  } catch (e) {
+    if (e.status === 422) return dormir(400); // outro dispositivo acabou de o criar
+    if (e.status !== 403 && e.status !== 404) throw e;
+    ramo = '';
   }
 }
-export async function sincronizar() {
-  if (!ligado() || !navigator.onLine) return;
+
+async function mandar(dados, conteudo, aSair) {
+  const { j } = await gh(`/contents/${FICHEIRO}`, { metodo: 'PUT', aSair, corpo: { message: 'Futures Cockpit', content: para64(conteudo), ...(la.sha ? { sha: la.sha } : {}), ...(ramo ? { branch: ramo } : {}) } });
+  la = { sha: j.content.sha, etag: '', dados };
+}
+async function volta() {
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    if (tentativa) await dormir(250 * tentativa);
+    if (await ler()) { receber(la.dados); porMandar = true; }
+    if (!porMandar && la.dados) return;
+    const de = mudancas, dados = la.dados ? juntar(la.dados, estado) : completar(estado), quero = texto(dados);
+    if (la.dados && quero === texto(la.dados)) { porMandar = false; return; }
+    try { await mandar(dados, quero); if (mudancas === de) porMandar = false; return; } catch (e) {
+      if (e.status !== 409 && e.status !== 422) throw e; // outro dispositivo gravou entretanto: lê outra vez e junta
+      la.etag = '';
+    }
+  }
+  throw new Error('Há vários dispositivos a gravar ao mesmo tempo. Volto a tentar já a seguir.');
+}
+
+// ---------- Quando sincroniza ----------
+let aCorrer = null, outraVez = false;
+export function sincronizar() {
+  if (!ligado() || !navigator.onLine) return Promise.resolve();
   if (aCorrer) { outraVez = true; return aCorrer; }
   aCorrer = (async () => {
-    try { await volta(); Object.assign(local.sync, { ultima: Date.now(), erro: '' }); } catch (e) { local.sync.erro = e.message; } finally {
+    try {
+      await volta();
+      Object.assign(local.sync, { ultima: Date.now(), erro: '' }); falhas = 0; criacoes = 0;
+    } catch (e) {
+      console.warn('sincronizar', e);
+      if (e.status === 401 && trocarToken()) outraVez = true;
+      else { local.sync.erro = e.message; tentarDepoisDe = Date.now() + Math.min(300000, CADA * 2 ** Math.min(5, falhas++)); }
+    } finally {
       gravarLocal(); aCorrer = null; mudouSync.emitir();
-      if (outraVez) { outraVez = false; setTimeout(sincronizar, 1500); }
+      if (outraVez) { outraVez = false; depois(); }
     }
   })();
   return aCorrer;
 }
-export async function ligarSync(repo, token) {
-  const antes = { ...local.sync };
-  local.sync = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), token: token.trim(), ultima: 0, erro: '' };
-  if (!/^[\w.-]+\/[\w.-]+$/.test(local.sync.repo)) { local.sync = antes; throw new Error('Escreve o repositório como utilizador/nome.'); }
-  await sincronizar();
-  if (local.sync.erro) { const e = local.sync.erro; local.sync = antes; gravarLocal(); mudouSync.emitir(); throw new Error(e); }
-}
-export function desligarSync() { local.sync = { repo: '', token: '', ultima: 0, erro: '' }; gravarLocal(); mudouSync.emitir(); }
+const depois = adiar(sincronizar, SOSSEGO);
 
-const depois = adiar(sincronizar, 5000);
-export function iniciarSync() {
-  mudou.ouvir((origem) => { if (origem !== 'sync' && ligado()) depois(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
-  setInterval(() => { if (!document.hidden) sincronizar(); }, 60000);
-  sincronizar();
+// Garante que se conhece o que os outros dispositivos fizeram até agora. Espera no máximo 'limite' ms: se o GitHub não responder, a
+// app continua com o que tem.
+export async function confirmarSync(limite = 4000) {
+  if (!ligado() || (Date.now() - lidaEm < 1500 && !aCorrer)) return;
+  await Promise.race([sincronizar(), dormir(limite)]);
+}
+
+// Ao sair da app, o que ainda não seguiu vai já, sem esperar pela resposta
+function aSair() {
+  if (!ligado() || !porMandar || !la?.dados || aCorrer) return;
+  const dados = juntar(la.dados, estado), quero = texto(dados);
+  if (quero !== texto(la.dados)) mandar(dados, quero, true).catch(() => { /* fica guardado aqui e segue da próxima vez */ });
+}
+
+export function iniciarSync(aviso = () => {}) {
+  mudou.ouvir((origem) => { if (origem === 'sync') return; mudancas++; porMandar = true; if (ligado()) depois(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (porMandar) sincronizar(); return; } // em segundo plano, o telemóvel pode parar o temporizador
+    tentarDepoisDe = 0; sincronizar();
+  });
+  addEventListener('online', () => { tentarDepoisDe = 0; sincronizar(); });
+  addEventListener('pagehide', aSair);
+  setInterval(() => { if (!document.hidden && Date.now() >= tentarDepoisDe) sincronizar(); }, CADA);
+  const f = !ligado() && !local.sync.desligada && ligacaoDaForja();
+  const primeira = f ? ligarSync(f.repo, f.token, 'forja').then(() => aviso('Esta conta passou a ser a mesma em todos os teus dispositivos.', 'bom')).catch((e) => console.warn('ligação da Forja', e)) : sincronizar();
+  return primeira.finally(() => { tentou = true; mudouSync.emitir(); });
+}
+
+// ---------- Ligar e desligar ----------
+export async function ligarSync(repo, token, de = 'token') {
+  const antes = { ...local.sync };
+  repo = repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$|\/$/g, '');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Escreve o repositório como utilizador/nome.');
+  if (aCorrer) await aCorrer;
+  local.sync = { ...antes, repo, token: token.trim(), ultima: 0, erro: '', de, desligada: false };
+  esquecer();
+  await sincronizar();
+  if (local.sync.erro || !local.sync.ultima) {
+    const e = local.sync.erro || 'Sem internet. Tenta outra vez quando houver rede.';
+    local.sync = antes; esquecer(); gravarLocal(); mudouSync.emitir();
+    throw new Error(e);
+  }
+}
+// Desligada por ti, a app não volta a ligar-se sozinha pela Forja
+export function desligarSync() { local.sync = { ...local.sync, repo: '', token: '', ultima: 0, erro: '', de: '', desligada: true }; esquecer(); gravarLocal(); mudouSync.emitir(); }
+// O token expirou, mas na Forja já puseste outro
+function trocarToken() {
+  const f = local.sync.de === 'forja' && ligacaoDaForja();
+  if (!f || f.token === local.sync.token) return false;
+  Object.assign(local.sync, f); esquecer();
+  return true;
+}
+
+// ---------- Ligar outro dispositivo ----------
+// A ligação leva o repositório e o token depois do #: essa parte do endereço nunca sai do browser. No outro dispositivo, a app tira-a
+// logo do endereço (ver main.js).
+export const ligacaoParaOutro = () => `${location.origin}${location.pathname}#ligar=${local.sync.repo}:${local.sync.token}`;
+export function lerLigacao(t) {
+  const m = String(t || '').trim().match(/(?:#ligar=|^)([\w.-]+\/[\w.-]+):([\w-]{20,})$/);
+  return m ? { repo: m[1], token: m[2] } : null;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala o servidor do FuturesCockpit num Ubuntu ou Debian:   sudo bash servidor/instalar.sh
+# Instala o servidor do Futures Cockpit num Ubuntu ou Debian:   sudo bash servidor/instalar.sh
 # Pode correr-se outra vez para atualizar: as chaves e a senha ficam como estão.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Corre com sudo:  sudo bash servidor/instalar.sh"; exit 1; }
@@ -25,7 +25,7 @@ echo "2/4  Bibliotecas (demora um minuto)"
 echo "3/4  Arranque automático"
 cat > /etc/systemd/system/futurescockpit.service <<FIM
 [Unit]
-Description=Servidor do FuturesCockpit
+Description=Servidor do Futures Cockpit
 After=network-online.target
 Wants=network-online.target
 

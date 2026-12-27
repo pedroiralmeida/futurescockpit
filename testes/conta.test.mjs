@@ -191,6 +191,52 @@ e = R.escolher({ ...base, ordem: { moeda: 'SOL', lado: 'long', valor: 1000, alav
 certo('alavancagem acima do teto', e.id === 'hyperliquid');
 
 console.log('Sincronização');
+{
+  // Dois dispositivos com a mesma conta: 'noutro' corre uma coisa com uma cópia do estado e devolve o que lá ficou
+  const copia = () => structuredClone(L.estado), noutro = (de, fn) => { const meu = copia(); L.receberTudo(de); fn(); const o = copia(); L.receberTudo(meu); return o; };
+  limpar();
+  C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 99, valor: 500, alav: 5 });
+  let base = copia(), b1 = noutro(base, () => C.avaliar('kraken', 'SOL', 98.9));
+  C.avaliar('kraken', 'SOL', 98.8); L.receber(b1);
+  certo('dois dispositivos executam a mesma ordem limite: fica uma posição só', C.posicoes().length === 1 && perto(C.posicoes()[0].qtd, 500 / 99) && C.ordens().length === 0, JSON.stringify(C.posicoes().map((x) => x.id)));
+  C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 95, valor: 475, alav: 5 }); // reforço
+  base = copia(); b1 = noutro(base, () => C.avaliar('kraken', 'SOL', 94.9)); C.avaliar('kraken', 'SOL', 94.8); L.receber(b1);
+  certo('  e o reforço também só conta uma vez', C.posicoes().length === 1 && perto(C.posicoes()[0].qtd, 500 / 99 + 5) && C.posicoes()[0].eventos.length === 2, C.posicoes()[0].qtd);
+  // A posição já veio do outro dispositivo, mas a ordem ainda aparece aqui à espera
+  const o = Object.values(L.estado.sim.ordens).find((z) => z.estado === 'feita'); L.estado.sim.ordens[o.id] = { ...o, estado: 'pendente' };
+  certo('  nem se a ordem ainda aparecer à espera', C.avaliar('kraken', 'SOL', 94).filter((x) => x.que === 'limite').length === 0 && C.posicoes().length === 1 && C.ordens().length === 0);
+  // Mexeu-se no stop num, cancelou-se uma ordem no outro
+  limpar();
+  const p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 5, stop: 95 }, l100), x = C.abrirLimite({ moeda: 'ETH', lado: 'long', corretora: 'kraken', preco: 99, valor: 100, alav: 5 });
+  b1 = noutro(copia(), () => C.ajustar(p.id, { stop: 90 }, 100)); C.cancelar(x.id); L.receber(b1);
+  certo('cada dispositivo muda uma coisa: ficam as duas', C.posicoes()[0].stop === 90 && C.ordens().length === 0);
+  // Relógio adiantado noutro dispositivo
+  L.estado.sim.posicoes[p.id].upd = Date.now() + 60000; const adiantado = copia();
+  C.ajustar(p.id, { stop: 92 }, 100); L.receber(adiantado);
+  certo('com o relógio do outro adiantado, ganha na mesma a alteração feita depois', C.posicoes()[0].stop === 92);
+  // Mesma hora, conteúdo diferente
+  const m1 = { sim: { posicoes: { x: { id: 'x', upd: 5, v: 'a' } }, visto: 7 } }, m2 = { sim: { posicoes: { x: { id: 'x', upd: 5, v: 'b' } }, visto: 9 } };
+  certo('à mesma hora, todos escolhem o mesmo', JSON.stringify(L.juntar(m1, m2).sim) === JSON.stringify(L.juntar(m2, m1).sim) && L.juntar(m1, m2).sim.visto === 9);
+  // aDisparar diz o mesmo que avaliar
+  let iguais = true, dispararam = 0;
+  for (let k = 0; k < 3000 && iguais; k++) {
+    limpar();
+    const s = k % 2 ? 'long' : 'short', d = s === 'long' ? 1 : -1, r = () => Math.random();
+    const q = C.abrirMercado({ moeda: 'SOL', lado: s, corretora: 'kraken', valor: 300, alav: 5, stop: r() < 0.6 ? 100 - d * (2 + 8 * r()) : null, alvo: r() < 0.6 ? 100 + d * (2 + 8 * r()) : null }, l100);
+    if (r() < 0.5) C.fecharLimite(q.id, { preco: 100 + d * (1 + 9 * r()), qtd: q.qtd / 2 }, 100);
+    if (r() < 0.5) C.abrirLimite({ moeda: 'SOL', lado: s, corretora: 'kraken', preco: 100 - d * (1 + 9 * r()), valor: 100, alav: 5 });
+    const px = 100 + (r() * 2 - 1) * 25, diz = C.aDisparar('kraken', 'SOL', px), fez = C.avaliar('kraken', 'SOL', px).length > 0;
+    iguais = diz === fez; dispararam += fez;
+  }
+  certo('saber se um preço dispara alguma coisa dá o mesmo que disparar (3000 casos)', iguais && dispararam > 500 && dispararam < 2900, dispararam);
+  // Um stop posto agora noutro dispositivo não dispara com velas de antes
+  limpar();
+  const v = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 5, stop: 90 }, l100), agora = Date.now();
+  L.estado.sim.posicoes[v.id] = { ...L.estado.sim.posicoes[v.id], aberta: agora - 864e5, stop: 98, upd: agora - 36e5 };
+  const vela = (min, l) => ({ t: Math.floor(agora / 1000) - min * 60, o: 100, h: 101, l, c: 100 });
+  certo('app fechada: o stop não dispara com um preço anterior a ele ter mudado', C.recuperar('SOL', [vela(600, 95), vela(120, 97)]).length === 0);
+  certo('  mas dispara com um preço de depois', C.recuperar('SOL', [vela(600, 95), vela(30, 97)]).map((z) => z.que).join() === 'stop');
+}
 const a = { sim: { posicoes: { x: { id: 'x', upd: 5, v: 'a' }, y: { id: 'y', upd: 1 } } }, prefs: { rsi: 14, upd: 3 } };
 const b = { sim: { posicoes: { x: { id: 'x', upd: 9, v: 'b' }, z: { id: 'z', upd: 1 } } }, prefs: { rsi: 21, upd: 2 } };
 const ab = L.juntar(a, b), ba = L.juntar(b, a);

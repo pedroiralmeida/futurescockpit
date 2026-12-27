@@ -1,4 +1,4 @@
-# Servidor do FuturesCockpit
+# Servidor do Futures Cockpit
 
 É um programa pequeno que corre numa máquina tua. Guarda as chaves das corretoras e envia as ordens que a app pede. Só é
 preciso para negociar com dinheiro verdadeiro: a conta simulada funciona sem ele.

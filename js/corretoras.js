@@ -25,7 +25,8 @@ export async function carregarMercados() {
 export const usarMercados = (m) => { mercados = m; }; // para os testes
 export const mercadoEm = (id, moeda) => mercados.corretoras[id]?.[moeda] || null;
 // As comissões de uma moeda numa corretora: há mercados que pagam mais do que o normal (tk, em mercados.json)
-export function taxasDe(id, moeda) { const t = CORRETORAS[id].taxas, tk = mercadoEm(id, moeda)?.tk; return tk ? { ...t, taker: tk } : t; }
+export function taxasDe(id, moeda) { const t = CORRETORAS[id]?.taxas || SEM_TAXA, tk = mercadoEm(id, moeda)?.tk; return tk ? { ...t, taker: tk } : t; }
+const SEM_TAXA = { maker: 0.0002, taker: 0.0005 }; // uma corretora que esta versão da app ainda não conhece (a posição veio de um dispositivo mais atualizado)
 export const moedasEm = (id) => Object.keys(mercados.corretoras[id] || {}).length;
 export const corretorasDe = (moeda) => IDS.filter((id) => mercadoEm(id, moeda));
 export const moedasNegociaveis = () => new Set(IDS.flatMap((id) => Object.keys(mercados.corretoras[id] || {})));
@@ -37,7 +38,7 @@ const porUnidade = (niveis, e) => niveis.map(([p, q]) => [p / e, q * e]);
 
 // A Bitstamp guarda cada resposta durante um segundo e, quando a repete, esquece-se da autorização de que o browser
 // precisa para a ler. Um número diferente em cada pedido obriga-a a responder de novo.
-const bitstamp = (rota) => pedir(`https://www.bitstamp.net/api/v2/${rota}/?_=${Date.now()}${Math.floor(Math.random() * 1e4)}`);
+const bitstamp = (rota, mais = '') => pedir(`https://www.bitstamp.net/api/v2/${rota}/?_=${Date.now()}${Math.floor(Math.random() * 1e4)}${mais}`);
 
 const ASTER = 'https://fapi.asterdex.com/fapi/v1';
 
@@ -73,86 +74,176 @@ const LIVRO = {
 
 // Preço mark: o preço de referência que a corretora usa para as liquidações. É por ele que os stops devem disparar,
 // porque o do último negócio às vezes dá saltos que não existem em mais lado nenhum.
+// Uma moeda que falhe não pode deixar as outras da mesma corretora sem preço: fica só ela de fora. Se falharem todas, falha o pedido.
+async function cada(ms, ler) {
+  const r = await Promise.allSettled(ms.map(async ([moeda, m]) => [moeda, await ler(m, moeda)])), bons = r.filter((x) => x.status === 'fulfilled');
+  if (!bons.length && r.length) throw r[0].reason;
+  return Object.fromEntries(bons.map((x) => x.value));
+}
 const MARCA = {
-  async bitstamp(ms) {
-    return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => [moeda, n((await bitstamp(`ticker/${m.s}`)).mark_price)])));
-  },
+  bitstamp: (ms) => cada(ms, async (m) => n((await bitstamp(`ticker/${m.s}`)).mark_price)),
   async hyperliquid(ms) {
     const [{ universe }, ctx] = await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"type":"metaAndAssetCtxs"}' });
     const px = Object.fromEntries(universe.map((u, i) => [u.name, n(ctx[i].markPx)]));
     return Object.fromEntries(ms.map(([moeda, m]) => [moeda, px[m.s]]));
   },
-  async lighter(ms) {
-    return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => {
-      const j = await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails?market_id=${m.id}`);
-      const d = j.order_book_details[0];
-      return [moeda, n(d.mark_price || d.last_trade_price)];
-    })));
-  },
-  async okx(ms) {
-    return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => [moeda, n((await pedir(`https://www.okx.com/api/v5/public/mark-price?instType=FUTURES&instId=${m.s}`)).data[0].markPx)])));
-  },
-  async aster(ms) {
-    return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => [moeda, n((await pedir(`${ASTER}/premiumIndex?symbol=${m.s}`)).markPrice)])));
-  },
+  lighter: (ms) => cada(ms, async (m) => {
+    const d = (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/orderBookDetails?market_id=${m.id}`)).order_book_details[0];
+    return n(d.mark_price || d.last_trade_price);
+  }),
+  okx: (ms) => cada(ms, async (m) => n((await pedir(`https://www.okx.com/api/v5/public/mark-price?instType=FUTURES&instId=${m.s}`)).data[0].markPx)),
+  aster: (ms) => cada(ms, async (m, moeda) => { const j = await pedir(`${ASTER}/premiumIndex?symbol=${m.s}`); verFunding('aster', moeda, n(j.lastFundingRate), j.nextFundingTime); return n(j.markPrice); }),
 };
 
-// A Kraken não responde a pedidos normais vindos de uma página web, só a uma ligação em direto.
+// As velas da própria corretora, para se ver o que aconteceu a uma posição enquanto não se esteve a olhar para o preço: o de outra bolsa
+// pode ter tocado num sítio a que o desta não chegou. A Kraken não as dá a páginas web. lote: quantas vêm em cada pedido.
+const TF = { 60: '1m', 300: '5m', 900: '15m', 3600: '1h' };
+const VELAS = {
+  bitstamp: { lote: 1000, ler: async (m, s, a, b) => (await bitstamp(`ohlc/${m.s}`, `&step=${s}&limit=1000&start=${a}&end=${b}`)).data.ohlc.map((k) => [n(k.timestamp), k.open, k.high, k.low, k.close]) },
+  hyperliquid: { lote: 5000, ler: async (m, s, a, b) => (await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'candleSnapshot', req: { coin: m.s, interval: TF[s], startTime: a * 1000, endTime: b * 1000 } }) })).map((k) => [k.t / 1000, k.o, k.h, k.l, k.c]) },
+  aster: { lote: 1500, ler: async (m, s, a, b) => (await pedir(`${ASTER}/markPriceKlines?symbol=${m.s}&interval=${TF[s]}&limit=1500&startTime=${a * 1000}&endTime=${b * 1000}`)).map((k) => [k[0] / 1000, k[1], k[2], k[3], k[4]]) },
+  okx: { lote: 100, ler: async (m, s, a, b) => (await pedir(`https://www.okx.com/api/v5/market/history-mark-price-candles?instId=${m.s}&bar=${TF[s].replace('h', 'H')}&limit=100&before=${a * 1000 - 1}&after=${b * 1000 + 1}`)).data.map((k) => [k[0] / 1000, k[1], k[2], k[3], k[4]]) },
+  lighter: { lote: 500, ler: async (m, s, a, b) => (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/candles?market_id=${m.id}&resolution=${TF[s]}&start_timestamp=${a * 1000}&end_timestamp=${b * 1000}&count_back=500`)).c.map((k) => [k.t / 1000, k.o, k.h, k.l, k.c]) },
+};
+// Quantas velas a corretora dá de cada vez, ou 0 se não as der. velasDe devolve-as entre dois instantes (em segundos), por 1 moeda.
+export const loteDeVelas = (id, moeda) => (mercadoEm(id, moeda) && VELAS[id]?.lote) || 0;
+export async function velasDe(id, moeda, s, desde, ate) {
+  const m = mercadoEm(id, moeda), { lote, ler } = VELAS[id], e = m.e || 1, pedidos = [];
+  for (let a = Math.floor(desde / s) * s; a <= ate; a += lote * s) pedidos.push(ler(m, s, a, Math.floor(Math.min(ate, a + lote * s - 1))));
+  const v = new Map((await Promise.all(pedidos)).flat().map(([t, o, h, l, c]) => [t, { t, o: n(o) / e, h: n(h) / e, l: n(l) / e, c: n(c) / e }]));
+  return [...v.values()].filter((x) => x.t >= Math.floor(desde / s) * s && x.t <= ate).sort((x, y) => x.t - y.t);
+}
+
+// O funding: de tempos a tempos, quem está do lado com mais gente paga uma taxa a quem está do outro. Estas são as que cada corretora já cobrou,
+// [instante em ms, taxa], positivas quando são os longs a pagar. max: quantas vêm em cada pedido; cada: de quantas em quantas horas são.
+const HORA = 3600000;
+const COBRADO = {
+  bitstamp: { cada: 8, max: 100, ler: async (m, a, b) => (await bitstamp(`funding_rate_history/${m.s}`, `&limit=100&since_timestamp=${Math.floor(a / 1000)}&until_timestamp=${Math.ceil(b / 1000)}`)).funding_rate_history.map((x) => [n(x.timestamp) * 1000, n(x.funding_rate)]) },
+  hyperliquid: { cada: 1, max: 500, ler: async (m, a, b) => ((await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'fundingHistory', coin: m.s, startTime: a, endTime: b }) })) || []).map((x) => [x.time, n(x.fundingRate)]) },
+  okx: { cada: 8, max: 100, ler: async (m, a, b) => (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${b + 1}`)).data.map((x) => [n(x.fundingTime), n(x.realizedRate || x.fundingRate)]) },
+  lighter: { cada: 1, max: 500, ler: async (m, a, b) => (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/fundings?market_id=${m.id}&resolution=1h&start_timestamp=${a}&end_timestamp=${b}&count_back=500`)).fundings.map((x) => [x.timestamp * 1000, (x.direction === 'short' ? -1 : 1) * n(x.rate) / 100]) },
+};
+export const horasDoFunding = (id) => COBRADO[id]?.cada || (id === 'aster' ? 8 : 1);
+// As desta corretora entre dois instantes, ou null se ela não as der a páginas web (a Kraken e a Aster): dessas, só se sabem as que se viram passar
+export async function fundingCobrado(id, moeda, de, ate) {
+  const m = mercadoEm(id, moeda), c = COBRADO[id];
+  if (!m || !c) return null;
+  const pedidos = [], passo = c.max * c.cada * HORA;
+  for (let a = de; a < ate; a += passo) pedidos.push(c.ler(m, a, Math.min(ate, a + passo)));
+  const v = new Map((await Promise.all(pedidos)).flat().filter(([t, x]) => Number.isFinite(x) && t > de && t <= ate + 60000).map(([t, x]) => [Math.round(t / 60000) * 60000, x])); // umas trazem uns milésimos a mais na hora
+  return [...v].map(([t, taxa]) => ({ t, taxa })).sort((a, b) => a.t - b.t);
+}
+// O que se vai vendo passar na Kraken e na Aster: 'kraken|SOL' -> Map(instante em que se paga -> a última taxa que se viu para ele)
+const passou = new Map();
+export const fundingVisto = (id, moeda) => passou.get(`${id}|${moeda}`) || new Map();
+export function verFunding(id, moeda, taxa, quando) {
+  if (!Number.isFinite(taxa) || !(quando > 0)) return;
+  const k = `${id}|${moeda}`, v = passou.get(k) || new Map();
+  v.set(Math.round(quando / 60000) * 60000, taxa); passou.set(k, v);
+}
+
+// A Kraken não responde a pedidos normais vindos de uma página web, só a uma ligação em direto. Tem duas: a nova, e a antiga, que fecha a 1 de
+// março de 2027 e fica de reserva até lá. Se uma falhar duas vezes seguidas, experimenta-se a outra.
+//
+// Uma ligação pode morrer sem avisar (o telemóvel adormeceu, mudou de rede): fica aberta e não chega mais nada. Elas dão sinal de vida de
+// tempos a tempos: sem nada durante 'calada' ms, o que se sabe já não serve; durante 'morta' ms, deita-se fora e liga-se outra vez.
+const FUNDO = 500; // quantos preços de cada lado se pedem à nova. Ela só diz o que muda nesses: os que ficam de fora têm de se deitar fora
+const LIGACOES = [{
+  url: 'wss://uws.kraken.com/v2/public', calada: 8000, morta: 14000,
+  pedido: (liga, canal, s) => ({ method: liga ? 'subscribe' : 'unsubscribe', params: { channel: canal, asset_class: 'derivatives', symbol: [s], ...(canal === 'book' ? { depth: FUNDO } : {}) } }),
+  ler(j, k) {
+    if (Array.isArray(j.data)) for (const d of j.data) {
+      if (j.channel === 'ticker') k.preco(d.symbol, d.mark, d.relative_funding_rate, Date.parse(d.next_funding_rate_time));
+      if (j.channel === 'book') { const [c, v] = [d.bids, d.asks].map((x) => (x || []).map((y) => [y.price, y.qty])); if (j.type === 'snapshot') k.livroNovo(d.symbol, c, v); else k.mudarLivro(d.symbol, c, v, FUNDO); }
+    }
+  },
+}, {
+  url: 'wss://futures.kraken.com/ws/v1', calada: 14000, morta: 25000, ola: '{"event":"subscribe","feed":"heartbeat"}',
+  pedido: (liga, canal, s) => ({ event: liga ? 'subscribe' : 'unsubscribe', feed: canal, product_ids: [s] }),
+  ler(j, k) {
+    if (j.feed === 'ticker') k.preco(j.product_id, j.markPrice, j.relative_funding_rate, j.next_funding_rate_time);
+    if (j.feed === 'book_snapshot') k.livroNovo(j.product_id, j.bids.map((x) => [x.price, x.qty]), j.asks.map((x) => [x.price, x.qty]));
+    if (j.feed === 'book' && j.price !== undefined) { const x = [[j.price, j.qty]]; k.mudarLivro(j.product_id, j.side === 'buy' ? x : [], j.side === 'buy' ? [] : x); }
+  },
+}];
+// Um lado do livro está sempre por ordem, do melhor preço para o pior. s: 1 nas vendas, -1 nas compras. Uma quantidade zero tira o preço.
+function porNivel(v, preco, qtd, s) {
+  let a = 0, b = v.length;
+  while (a < b) { const m = (a + b) >> 1; if (s * (v[m][0] - preco) < 0) a = m + 1; else b = m; }
+  const ha = v[a]?.[0] === preco;
+  if (!(qtd > 0)) { if (ha) v.splice(a, 1); } else if (ha) v[a] = [preco, qtd]; else v.splice(a, 0, [preco, qtd]);
+}
 const kraken = {
-  ws: null, livros: new Map(), marcas: new Map(), querem: new Map(), mudou: emissor(), falhas: 0,
-  pedirCanal(feed, s) {
-    const k = `${feed}|${s}`;
+  ws: null, qual: 0, livros: new Map(), marcas: new Map(), funding: new Map(), querem: new Map(), mudou: emissor(), falhas: 0, ouvida: 0, vigia: null, espera: null,
+  viva() { return this.ws?.readyState === 1 && Date.now() - this.ouvida < LIGACOES[this.qual].calada; },
+  pedirCanal(canal, s) {
+    const k = `${canal}|${s}`;
     this.querem.set(k, (this.querem.get(k) || 0) + 1);
-    if (this.querem.get(k) === 1) this.enviar('subscribe', feed, s);
+    if (this.querem.get(k) === 1) this.enviar(true, canal, s);
     let largado = false;
     return () => {
       if (largado) return;
       largado = true;
       const q = this.querem.get(k) - 1;
       if (q > 0) return this.querem.set(k, q);
-      this.querem.delete(k); this.enviar('unsubscribe', feed, s);
-      if (feed === 'book') this.livros.delete(s); else this.marcas.delete(s);
-      if (!this.querem.size) { const w = this.ws; this.ws = null; try { w?.close(); } catch { /* já fechou */ } }
+      this.querem.delete(k); this.enviar(false, canal, s);
+      if (canal === 'book') this.livros.delete(s); else this.marcas.delete(s);
+      if (!this.querem.size) this.largarLigacao();
     };
   },
-  enviar(event, feed, s) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ event, feed, product_ids: [s] }));
-    else if (!this.ws && event === 'subscribe') this.ligar();
+  enviar(liga, canal, s) {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(LIGACOES[this.qual].pedido(liga, canal, s)));
+    else if (!this.ws && liga) this.ligar();
+  },
+  largarLigacao() {
+    clearTimeout(this.espera); clearInterval(this.vigia); this.vigia = null;
+    const w = this.ws; this.ws = null; this.livros.clear(); this.marcas.clear();
+    if (w) { w.onopen = w.onmessage = w.onclose = w.onerror = null; try { w.close(); } catch { /* já fechou */ } }
   },
   ligar() {
-    const ws = (this.ws = new WebSocket('wss://futures.kraken.com/ws/v1'));
+    this.largarLigacao();
+    const l = LIGACOES[this.qual], ws = (this.ws = new WebSocket(l.url));
+    this.ouvida = Date.now();
+    this.vigia = setInterval(() => { if (Date.now() - this.ouvida > l.morta) this.caiu(); }, 3000);
     ws.onopen = () => {
-      this.falhas = 0;
-      for (const k of this.querem.keys()) { const [feed, s] = k.split('|'); this.enviar('subscribe', feed, s); }
+      if (l.ola) ws.send(l.ola);
+      for (const k of this.querem.keys()) this.enviar(true, ...k.split('|'));
     };
-    ws.onmessage = (m) => this.ler(JSON.parse(m.data));
-    ws.onclose = () => {
-      if (this.ws !== ws) return;
-      this.ws = null; this.livros.clear(); this.falhas++;
-      if (this.querem.size) setTimeout(() => { if (!this.ws && this.querem.size) this.ligar(); }, Math.min(15000, 700 * 2 ** this.falhas));
-    };
+    ws.onmessage = (m) => { this.ouvida = Date.now(); let j; try { j = JSON.parse(m.data); } catch { return; } l.ler(j, this); };
+    ws.onclose = () => { if (this.ws === ws) this.caiu(); };
     ws.onerror = () => { try { ws.close(); } catch { /* já fechou */ } };
   },
-  ler(j) {
-    if (j.feed === 'book_snapshot') {
-      this.livros.set(j.product_id, { compras: new Map(j.bids.map((x) => [x.price, x.qty])), vendas: new Map(j.asks.map((x) => [x.price, x.qty])), t: Date.now() });
-    } else if (j.feed === 'book' && j.price !== undefined) {
-      const l = this.livros.get(j.product_id);
-      if (!l) return;
-      const lado = j.side === 'buy' ? l.compras : l.vendas;
-      if (j.qty > 0) lado.set(j.price, j.qty); else lado.delete(j.price);
-      l.t = Date.now();
-    } else if (j.feed === 'ticker' && j.markPrice) {
-      this.marcas.set(j.product_id, { px: j.markPrice, t: Date.now() });
-      this.mudou.emitir(j.product_id);
-    }
+  caiu() {
+    this.largarLigacao(); this.falhas++;
+    if (this.falhas % 2 === 0) this.qual = 1 - this.qual;
+    if (this.querem.size) this.espera = setTimeout(() => { if (!this.ws && this.querem.size) this.ligar(); }, Math.min(15000, 700 * 2 ** this.falhas));
   },
-  livro(s) {
+  // A app voltou a estar à vista, ou a rede voltou: não se espera pelo relógio
+  acordar() { if (this.querem.size && (!this.ws || Date.now() - this.ouvida > LIGACOES[this.qual].calada)) { this.falhas = 0; this.ligar(); } },
+  preco(s, px, taxa, quando) {
+    if (!(px > 0)) return;
+    this.falhas = 0;
+    this.marcas.set(s, { px, t: Date.now() }); this.funding.set(s, [taxa, quando]);
+    this.mudou.emitir(s);
+  },
+  livroNovo(s, compras, vendas) { this.falhas = 0; this.livros.set(s, { compras: compras.sort((a, b) => b[0] - a[0]), vendas: vendas.sort((a, b) => a[0] - b[0]) }); },
+  mudarLivro(s, compras, vendas, fundo = Infinity) {
     const l = this.livros.get(s);
-    if (!l || !l.compras.size || !l.vendas.size) return null;
-    return { compras: [...l.compras].sort((a, b) => b[0] - a[0]), vendas: [...l.vendas].sort((a, b) => a[0] - b[0]) };
+    if (!l) return;
+    for (const [p, q] of compras) porNivel(l.compras, p, q, -1);
+    for (const [p, q] of vendas) porNivel(l.vendas, p, q, 1);
+    for (const v of [l.compras, l.vendas]) if (v.length > fundo) v.length = fundo;
+  },
+  // O livro só serve enquanto a ligação estiver viva: parado, era o de há minutos, e uma ordem executava-se a um preço que já não existe
+  livro(s) {
+    const l = this.viva() && this.livros.get(s);
+    if (!l || !l.compras.length || !l.vendas.length) return null;
+    // Compras acima das vendas: perdeu-se alguma mensagem pelo caminho. Pede-se um novo.
+    if (l.compras[0][0] >= l.vendas[0][0]) { this.livros.delete(s); this.enviar(false, 'book', s); this.enviar(true, 'book', s); return null; }
+    return l;
   },
 };
+export const acordarCorretoras = () => kraken.acordar();
 
 function arrumar(livro, m) {
   const e = m.e || 1;
@@ -176,6 +267,7 @@ export async function livroAgora(idc, moeda) {
     }
   }
   const largar = kraken.pedirCanal('book', m.s);
+  kraken.acordar();
   try {
     for (let i = 0; i < 80; i++) {
       const l = kraken.livro(m.s);
@@ -225,20 +317,19 @@ export function seguirMarcas(pares, cb) {
     if (idc === 'kraken') {
       const porS = new Map(ms.map(([moeda, m]) => [m.s, [moeda, m]]));
       for (const [, m] of ms) largar.push(kraken.pedirCanal('ticker', m.s));
-      const dizer = (s) => { const x = porS.get(s), p = kraken.marcas.get(s); if (x && p && !parado) cb(idc, x[0], p.px / (x[1].e || 1)); };
+      const dizer = (s) => { const x = porS.get(s), p = kraken.marcas.get(s); if (!x || !p || parado) return; verFunding(idc, x[0], ...(kraken.funding.get(s) || [])); cb(idc, x[0], p.px / (x[1].e || 1)); };
       largar.push(kraken.mudou.ouvir(dizer));
       for (const s of porS.keys()) dizer(s);
       continue;
     }
+    // Numa janela escondida pergunta-se menos vezes, mas não se deixa de perguntar: num computador, a app minimizada continua a vigiar
     const volta = async () => {
       if (parado) return;
-      if (!document.hidden) {
-        try {
-          const px = await MARCA[idc](ms);
-          if (!parado) for (const [moeda, m] of ms) if (px[moeda] > 0) cb(idc, moeda, px[moeda] / (m.e || 1));
-        } catch (e) { console.warn('preço mark', idc, e.message); }
-      }
-      if (!parado) relogios[idc] = setTimeout(volta, idc === 'lighter' ? 6000 : 4000);
+      try {
+        const px = await MARCA[idc](ms);
+        if (!parado) for (const [moeda, m] of ms) if (px[moeda] > 0) cb(idc, moeda, px[moeda] / (m.e || 1));
+      } catch (e) { console.warn('preço mark', idc, e.message); }
+      if (!parado) relogios[idc] = setTimeout(volta, document.hidden ? 15000 : idc === 'lighter' ? 6000 : 4000);
     };
     volta();
   }

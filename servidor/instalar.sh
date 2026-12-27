@@ -28,6 +28,8 @@ cat > /etc/systemd/system/futurescockpit.service <<FIM
 Description=Servidor do Futures Cockpit
 After=network-online.target
 Wants=network-online.target
+# Volta sempre a tentar, por mais vezes que caia: pode haver um stop por pôr
+StartLimitIntervalSec=0
 
 [Service]
 User=cockpit

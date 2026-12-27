@@ -94,7 +94,7 @@ const peso = 1 + 200 / ((1000 + 1023) / 2 + 500), d250 = em(x, 250);
 certo('  para lá do que a Gate guarda, conta com o peso que ela tinha, e diz que é uma estimativa', Math.abs(d250.c / ((bin(tEm(x, 250) + 14400) + 500) * peso) - 1) < 0.005 && x.oi.quais(tEm(x, 250)).estimado && x.oi.quais(tEm(x, 250)).tem.join() === 'binance,bybit' && !x.oi.quais(tEm(x, 100)).estimado, JSON.stringify([d250, x.oi.pesos]));
 certo('  sem saltos: nenhuma vela mexe mais do que o normal', x.k.slice(10).every((k) => Math.abs(k.c / k.o - 1) < 0.03), Math.max(...x.k.slice(10).map((k) => Math.abs(k.c / k.o - 1))));
 x = await abrir('NOVA', '4h', 14400, 900); await recuarTudo(x);
-certo('moeda que só entrou na Binance há 60 dias: antes disso somam-se as outras duas, sem estimativas', perto(em(x, 90).c, 700) && em(x, 40).c > 1700 && !x.oi.quais(tEm(x, 90)).estimado && x.oi.quais(tEm(x, 90)).tem.join() === 'bybit,gate', JSON.stringify([em(x, 90), em(x, 40)]));
+certo('moeda que só entrou na Binance há 60 dias: antes disso somam-se as outras duas, sem estimativas', perto(em(x, 90).c, 700) && em(x, 40).c >= 1700 && !x.oi.quais(tEm(x, 90)).estimado && x.oi.quais(tEm(x, 90)).tem.join() === 'bybit,gate', JSON.stringify([em(x, 90), em(x, 40)]));
 // Ficheiros com a hora do ponto anterior
 for (const [d, nome] of [[300, 'atrasada'], [0, 'certa']]) {
   atraso = d; x = await abrir('BTC', '15m', 900, 4000, true); const ab = new Map(x.v.map((v) => [v.t, preco(v.t)])); await recuarTudo(x, ab);

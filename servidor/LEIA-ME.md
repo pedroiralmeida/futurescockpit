@@ -23,7 +23,7 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.2).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.3).
 
 ## Experimentar no próprio PC
 
@@ -72,6 +72,25 @@ desligados.
 Por dentro: `POST /api/posicoes/stop-parcial`, com os mesmos campos do fecho a limite. Em `GET /api/conta` vêm em `ordens`, com
 `tipo: "stop"`.
 
+## Quando alguma coisa corre mal
+
+Desde a versão 1.3. Uma resposta que não chega não quer dizer que a ordem não entrou, e é aí que se perde dinheiro: uma posição sem stop, ou a
+mesma ordem duas vezes.
+
+- **A corretora não responde a uma ordem.** O servidor vai ver à conta se ela entrou, e só depois diz alguma coisa. Se entrou, põe o stop e o alvo.
+- **O stop não entra.** Fica escrito no ficheiro que ele falta, e o servidor tenta outra vez de poucos em poucos segundos até ficar. A app mostra-o
+  no topo. Se entretanto o preço já tiver passado o stop, fecha a posição a mercado.
+- **O servidor vai abaixo** entre a ordem e o stop: ao voltar, lê o ficheiro e põe-no.
+- **A app não recebe a resposta do servidor.** Volta a perguntar com o mesmo nome de pedido, e o servidor responde o que já fez, em vez de o fazer
+  outra vez. Isto vale mesmo que ele tenha recomeçado.
+- **Só há quem compre uma parte** quando se manda fechar tudo: insiste até quatro vezes, e diz quanto ficou por fechar.
+- **O stop desaparece da corretora, ou a posição cresce por fora da app** e o stop deixa de chegar para tudo: a app avisa.
+- **O preço mudou mais de 1 %** desde que se carregou no botão, ou o preço de uma ordem limite está mais de 1 % para lá do mercado: a ordem não segue.
+- **O ficheiro das chaves estraga-se** (falta de luz a meio de uma gravação): usa a cópia anterior, `dados.bak`.
+
+O que continua a depender dele: o stop de uma ordem limite, na Kraken e na Bitstamp, só pode ir para a corretora depois de a ordem executar. Se o
+servidor estiver desligado nessa altura, a posição fica sem stop até ele voltar. A app lembra isso antes de se enviar a ordem.
+
 ## Chaves das corretoras
 
 Cria uma chave só para esta app, com permissão para negociar e **sem permissão para levantar**.
@@ -98,7 +117,8 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 
 ## O que já foi testado, e o que não
 
-- Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`.
+- Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`. O que
+  acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.

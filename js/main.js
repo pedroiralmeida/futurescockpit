@@ -1,12 +1,16 @@
 // Junta tudo: navegação, topo, gráfico, bilhete de ordem, posições e conta.
-import { $, $$, el, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone } from './util.js';
-import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, velas, tempo } from './mercado.js';
-import { carregarMercados, seguirMarcas, nomeCorretora } from './corretoras.js';
-import { ler, estado, local, gravar, gravarLocal, mudou, mudarPrefs } from './loja.js';
-import * as sim from './conta.js';
+import { $, $$, el, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone, dormir, duracao, diaHora } from './util.js';
+import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, tempo } from './mercado.js';
+import { carregarMercados, seguirMarcas, acordarCorretoras, nomeCorretora } from './corretoras.js';
+import { ler, estado, local, gravarLocal, mudou, mudarPrefs, juntarCopia, semGuardar } from './loja.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
-import { iniciarSync, confirmarSync, ligado as syncLigado, lerLigacao } from './sincronizar.js';
+import { iniciarSync, lerLigacao } from './sincronizar.js';
+import { criarVigia } from './vigia.js';
+import { acertarFunding } from './funding-pago.js';
+import { conferirHora, mudouHora } from './relogio.js';
+import { agora as horaCerta } from './hora.js';
+import { sitio } from './envios.js';
 import { Grafico, FONTES_RSI } from './grafico.js';
 import { Desenhos } from './desenhos.js';
 import { Pegas } from './pegas.js';
@@ -21,10 +25,10 @@ import { ecraPosicoes } from './ecra-posicoes.js';
 import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
-import { iniciarAtualizacoes } from './atualizar.js';
+import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.8.2';
+const VERSAO = '1.9.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -431,9 +435,9 @@ const ordem = ecraOrdem($('#ordem'), {
   grafico: noGrafico, precoAtual: () => precoAtual, esconder: () => esconderOrdem(),
   usar: (id, moeda) => usarCorretora(caixa, id, moeda, () => ordem.reiniciar()), transferir: (pedido) => irSaldos(pedido),
   confirmar: (o, px) => caixa.perguntar(`${o.tipo === 'limite' ? 'Pôr ordem' : 'Abrir'} ${o.lado} em ${o.moeda}`,
-    `${dolar(o.valor)} a ${o.alav}x na ${nomeCorretora(o.corretora)}, ${o.tipo === 'limite' ? `a ${preco(o.preco)}` : `perto de ${preco(px)}`}. ${dizerSaidas(o)}. ${contas.quemPaga(o.corretora)}`, 'Enviar a ordem', o.lado === 'long' ? 'cta.long' : 'cta.short'),
+    `${dolar(o.valor)} a ${o.alav}x na ${nomeCorretora(o.corretora)}, ${o.tipo === 'limite' ? `a ${preco(o.preco)}` : `perto de ${preco(px)}`}. ${dizerSaidas(o)}. ${o.tipo === 'limite' && (o.stop || o.alvo) && o.corretora !== 'hyperliquid' ? `Só vão para a ${nomeCorretora(o.corretora)} quando a ordem executar, e é o servidor que os põe: tem de estar ligado nessa altura. ` : ''}${contas.quemPaga(o.corretora)}`, 'Enviar a ordem', o.lado === 'long' ? 'cta.long' : 'cta.short'),
   abriu: (o, x) => {
-    aviso(o.tipo === 'limite' ? `Ordem ${o.lado} de ${o.moeda} posta a ${preco(o.preco)} na ${nomeCorretora(o.corretora)}.` : `${o.moeda} ${o.lado} aberto a ${preco(x?.eventos?.at(-1)?.preco ?? x?.entrada ?? precoAtual)} na ${nomeCorretora(o.corretora)}.`, 'bom');
+    aviso(o.tipo === 'limite' && !x?.eventos ? `Ordem ${o.lado} de ${o.moeda} posta a ${preco(o.preco)} na ${nomeCorretora(o.corretora)}.` : `${o.moeda} ${o.lado} aberto a ${preco(x?.eventos?.at(-1)?.preco ?? x?.entrada ?? precoAtual)} na ${nomeCorretora(o.corretora)}.`, 'bom');
     if (x?.aviso) caixa.abrir('Falta proteger a posição', [el('p.nota', {}, x.aviso)], [['Já vi']]);
     esconderOrdem();
   },
@@ -461,18 +465,14 @@ const FEITO = {
 function parte(p, onde) { const u = p.eventos.at(-1); return [`${p.moeda}: fechou ${p.qtd > 0 ? pct(u.qtd / (u.qtd + p.qtd), 0) : 'o que restava'} no ${onde}, a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau']; }
 const contar = (feito, sufixo = '') => { for (const f of feito) { const [t, c] = FEITO[f.que](f.p); aviso(t + sufixo, c); } };
 
+const vigia = criarVigia({ contar, mudou: () => numeros() });
 function vigiar() {
   const pares = [...new Set([...contas.posicoes(), ...contas.ordens()].map((x) => `${x.corretora}|${x.moeda}`))].sort();
   const s = pares.join();
   if (s === vigiados) return;
   vigiados = s; pararMarcas();
   for (const k of [...contas.marcas.keys()]) if (!pares.includes(k)) contas.marcas.delete(k);
-  pararMarcas = seguirMarcas(pares.map((x) => x.split('|')), (corretora, moeda, px) => {
-    contas.marcas.set(`${corretora}|${moeda}`, px);
-    // Enquanto não se vir o que aconteceu com a app fechada, os preços de agora não podem fechar posições
-    if (!contas.real() && recuperado && !aRecuperar) disparar(corretora, moeda, px);
-    numeros();
-  });
+  pararMarcas = seguirMarcas(pares.map((x) => x.split('|')), vigia.chegou);
 }
 // As liquidações das moedas em que há posições abertas também se vão ouvindo e guardando, mesmo com o gráfico noutra moeda: assim, o gráfico
 // do trade já as tem quando ele fechar. A da moeda à vista já se segue no gráfico, se o indicador estiver ligado.
@@ -486,49 +486,57 @@ function guardarLiquidacoes() {
 function gravarLiquidacoes() { grafico.liq?.guardar(); for (const l of aGuardar.values()) l.guardar(); }
 addEventListener('pagehide', gravarLiquidacoes);
 
-// Antes de executar uma ordem, um stop ou um alvo, confirma-se se outro dispositivo não mudou nada há instantes: um stop que acabaste
-// de afastar no telemóvel não pode fechar a posição aqui.
-const aConfirmar = new Set();
-async function disparar(corretora, moeda, px) {
-  const k = `${corretora}|${moeda}`;
-  if (aConfirmar.has(k)) return;
-  if (sim.aDisparar(corretora, moeda, px)) {
-    if (syncLigado()) {
-      aConfirmar.add(k);
-      try { await confirmarSync(4000); } finally { aConfirmar.delete(k); }
-      if (contas.real() || aRecuperar) return;
-    }
-    contar(sim.avaliar(corretora, moeda, px));
-  }
-  local.visto = Date.now(); gravarLocal();
-  // Os outros dispositivos ficam a saber, de cinco em cinco minutos, até quando as posições estiveram a ser vigiadas
-  if (syncLigado() && local.visto - estado.sim.visto > 300000) { estado.sim.visto = local.visto; gravar('visto'); }
-}
 let aNumerar = false;
 function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); saldosFeito?.numeros(); modo(); }); }
-function tudo() { modo(); linhas(); vigiar(); guardarLiquidacoes(); }
+// Vigiar vem primeiro, e um erro a desenhar não pode deixar as posições sem ninguém a olhar
+function tudo() { for (const f of [vigiar, modo, linhas, guardarLiquidacoes, alarmes]) { try { f(); } catch (e) { console.error(e); } } }
 mudou.ouvir((origem) => { if (origem === 'desenho' || origem === 'visto') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
 srv.servidor.mudou.ouvir(tudo);
 
-// O que aconteceu às posições simuladas enquanto a app esteve fechada
-let aRecuperar = false, recuperado = false;
-async function recuperar() {
-  if (contas.real() || aRecuperar) return;
-  aRecuperar = true;
-  try {
-    await confirmarSync(20000); // primeiro, o que os outros dispositivos fizeram entretanto
-    const desde = Math.max(local.visto, estado.sim.visto), falta = (Date.now() - desde) / 1000;
-    const ms = [...new Set([...sim.posicoes(), ...sim.ordens()].map((x) => x.moeda))];
-    if (!desde || falta < 90 || !ms.length) { recuperado = true; return; }
-    const tf = ['1m', '5m', '15m', '1h', '4h', '1d'].find((x) => falta / tempo(x).s < 950) || '1d';
-    for (const m of ms) {
-      await garantirMoeda(m);
-      if (!fonteDe(m)) continue;
-      contar(sim.recuperar(m, await velas(m, tf, { desde: Math.floor(desde / 1000), limite: 1000 })), ' Foi enquanto a app esteve fechada.');
-    }
-    local.visto = Date.now(); gravarLocal(); recuperado = true;
-  } catch (e) { console.warn('recuperar', e); setTimeout(recuperar, 8000); } finally { aRecuperar = false; tudo(); }
+// ---------- Alarmes ----------
+// Uma linha no topo da app, só quando há alguma coisa que pode custar dinheiro: não se consegue guardar, uma posição ficou sem o stop, uma
+// corretora deixou de mandar preços, o servidor não responde. Mostra-se só o mais grave.
+const barra = $('#alarme'), eLista = (v) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} e ${v.at(-1)}` : v[0]);
+function queAlarme() {
+  if (semGuardar.aviso) return [semGuardar.aviso];
+  const ps = contas.posicoes();
+  if (contas.real()) {
+    const { falta, erros, velhas } = srv.servidor.contas, nas = (ids) => ids.filter((id) => ps.some((p) => p.corretora === id)), sites = (ids) => ids.map((id) => [nomeCorretora(id), sitio(id)?.site]);
+    if (falta[0]) { const x = falta[0]; return [`${x.moeda} na ${nomeCorretora(x.corretora)} está sem ${x.stop ? `o stop (${preco(x.stop)})` : `o alvo (${preco(x.alvo)})`}. O servidor está a tentar pô-lo. ${x.erro || ''}`, sites([x.corretora])]; }
+    if (srv.servidor.erro && ps.length) return [`${srv.servidor.erro} Os stops que já estão nas corretoras continuam lá. Se precisares de fechar já, fá-lo no site:`, sites(nas([...new Set(ps.map((p) => p.corretora))]))];
+    const [mau] = Object.keys(erros);
+    if (mau) { const ha = horaCerta() - velhas[mau]; return [`O servidor não consegue falar com a ${nomeCorretora(mau)}. O que vês dela é de há ${ha < 60000 ? 'menos de um minuto' : duracao(ha)}.`, sites([mau])]; }
+    const sem = ps.find((p) => p.perdeu), curto = ps.find((p) => p.cobre < 0.99);
+    if (sem) return [`O stop de ${sem.moeda} na ${nomeCorretora(sem.corretora)} (${preco(sem.perdeu)}) já não está lá. Se não foste tu a tirá-lo, põe-no outra vez.`];
+    if (curto) return [`O stop de ${curto.moeda} na ${nomeCorretora(curto.corretora)} só fecha ${pct(curto.cobre, 0)} da posição, que entretanto cresceu. Guarda-o outra vez para fechar tudo.`];
+    return [''];
+  }
+  const [estranho] = [...vigia.estranhos.keys()].map((k) => k.split('|')), parados = [...new Set(ps.filter((p) => contas.parado(p) > 60).map((p) => nomeCorretora(p.corretora)))];
+  if (estranho) return [`O preço de ${estranho[1]} na ${nomeCorretora(estranho[0])} não bate certo com o das outras bolsas. Enquanto for assim, não mexo nessa posição.`];
+  if (parados.length) return [`${navigator.onLine ? `Sem preços da ${eLista(parados)}` : 'Sem internet'}. Quando ${navigator.onLine ? 'voltarem' : 'voltar'}, vejo o que aconteceu entretanto às posições.`];
+  return [''];
 }
+let alarmeDito = '';
+function alarmes() {
+  const [texto, sites = []] = queAlarme(), s = texto + sites;
+  if (s === alarmeDito) return;
+  alarmeDito = s; barra.hidden = !texto;
+  barra.replaceChildren(texto.trim(), ...sites.filter(([, u]) => u).flatMap(([nome, href]) => [' ', el('a', { href, target: '_blank', rel: 'noopener' }, nome)]));
+}
+// O que o servidor fez sozinho (pôr um stop que tinha falhado, fechar uma posição que já o tinha passado). Diz-se uma vez, numa janela: num aviso
+// que passa, podia não se dar por ele.
+function avisosDoServidor() {
+  const novos = contas.real() ? srv.servidor.contas.avisos.filter((a) => a.t > (local.avisado || 0)) : [];
+  if (!novos.length || $('#caixa').open || document.hidden) return;
+  local.avisado = Math.max(...novos.map((a) => a.t)); gravarLocal();
+  caixa.abrir('O servidor fez isto sozinho', novos.map((a) => el('p', {}, el('span.s', {}, `${diaHora(a.t)}  `), a.texto)), [['Já vi']]);
+}
+srv.servidor.mudou.ouvir(avisosDoServidor);
+semGuardar.mudou.ouvir(alarmes);
+setInterval(() => { conferirHora(); vigia.rondar(); numeros(); alarmes(); }, 10000);
+const contarFunding = () => { if (!contas.real()) acertarFunding((p) => contas.marca(p)).catch((e) => console.warn(e)); };
+setInterval(contarFunding, 60000);
+mudouHora.ouvir((d) => { if (Math.abs(d) > 120000) aviso(`O relógio deste dispositivo está ${d > 0 ? 'atrasado' : 'adiantado'} ${duracao(Math.abs(d))}. A app já conta com isso, mas convém acertá-lo.`); });
 
 // ---------- Arranque ----------
 function mudouLargura() {
@@ -542,10 +550,12 @@ document.addEventListener('visibilitychange', () => {
   vigiarFunding(); verQuentes();
   ordem.mostrar(!document.hidden && ordemVisivel()); // escondida, a app não segue os livros de ordens
   if (document.hidden) return gravarLiquidacoes();
+  acordarCorretoras(); vigia.voltar();
   for (const l of aGuardar.values()) l.acordar();
-  grafico.acordar(); recuperar(); refrescarLista(); if (contas.real()) srv.lerContas();
+  grafico.acordar(); refrescarLista().catch(() => {}); if (contas.real()) srv.lerContas();
 });
-addEventListener('online', () => { grafico.acordar(); recuperar(); });
+addEventListener('online', () => { acordarCorretoras(); vigia.voltar(); grafico.acordar(); alarmes(); });
+addEventListener('offline', () => alarmes());
 
 let ultimaLista = 0;
 async function refrescarLista() {
@@ -565,7 +575,7 @@ async function comecar() {
   }
   avisoRede = ''; avisoGrafico();
   await mudarMoeda(local.moeda);
-  await recuperar(); tudo();
+  tudo();
 }
 
 // Ligação à mesma conta, vinda de outro dispositivo (#ligar=…). Sai logo do endereço, porque traz a chave do repositório.
@@ -579,10 +589,16 @@ addEventListener('hashchange', verLigacao);
 
 topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); verLigacao();
 (async () => {
-  await carregarMercados();
-  ordem.reiniciar(); ecras.conta.desenhar(); ecras.moedas.desenhar();
+  document.documentElement.dataset.pronta = '1'; // ver arranque.js: a app abriu
+  // Sem a lista de mercados não se sabe pedir preços a nenhuma corretora: insiste-se até ela vir
+  for (let n = 0; ; n++) { try { await carregarMercados(); break; } catch (e) { console.warn('mercados', e); await dormir(Math.min(10000, 1000 * 2 ** n)); } }
+  await juntarCopia();
   vigiar();
+  for (const f of [ordem.reiniciar, ecras.conta.desenhar, ecras.moedas.desenhar, tudo]) { try { f(); } catch (e) { console.error(e); } }
+  conferirHora();
   iniciarSync(aviso); // antes de se ver o que aconteceu às posições: os outros dispositivos podem ter feito alguma coisa
+  vigia.voltar(); setTimeout(abriu, 3000); setTimeout(contarFunding, 12000);
+  if (contas.posicoes().length || contas.ordens().length) navigator.storage?.persist?.().catch(() => {}); // que o browser não apague isto quando lhe faltar espaço
   comecar();
   setInterval(() => { if (!document.hidden && ultimaLista) refrescarLista().catch(() => {}); }, 60000);
   setInterval(() => { if (!document.hidden && contas.real()) srv.lerContas(); }, 5000);

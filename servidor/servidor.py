@@ -22,9 +22,11 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
-from corretoras import CORRETORAS, Erro
+from corretoras import CORRETORAS, REDE, Erro, SemResposta
 
-VERSAO = "1.2"  # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial)
+# 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial). 1.3: não se perde o que
+# estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar
+VERSAO = "1.3"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -33,19 +35,40 @@ SO_FECHAM = ("fecho", "stop")  # ordens que só reduzem uma posição: as limite
 
 
 class Dados:
-    """Ficheiro com a senha (só o resumo), as chaves e os limites. Só o dono do processo o pode ler."""
+    """Ficheiro com a senha (só o resumo), as chaves, os limites e o que está a meio. Só o dono do processo o pode ler. A versão anterior fica ao
+    lado: se a máquina se desligar a meio de uma gravação, é essa que serve."""
 
     def __init__(self, pasta):
         self.f = Path(pasta).expanduser() / "dados.json"
         self.f.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.d = {"senha": "", "corretoras": {}, "limites": {"ordem": 50, "teto": 1000}, "espera": []}
-        if self.f.exists():
-            self.d.update(json.loads(self.f.read_text("utf-8")))
+        self.d = {"senha": "", "corretoras": {}, "limites": {"ordem": 50, "teto": 1000}, "espera": [], "feitos": {}, "avisos": [], "limpar": [], "stops": {}}
+        lidos, havia = None, False
+        for f in (self.f, self.antiga):
+            if f.exists():
+                havia = True
+                try:
+                    lidos = json.loads(f.read_text("utf-8"))
+                    if isinstance(lidos, dict):
+                        break
+                except ValueError:
+                    log.error("%s está estragado", f)
+                lidos = None
+        if havia and lidos is None:  # começar do zero apagava as chaves e os stops que faltava pôr
+            raise SystemExit(f"Não consigo ler {self.f}. Se tens uma cópia, põe-na lá. Senão, apaga-o, cria a senha outra vez (python servidor.py --senha) e volta a ligar as corretoras na app.")
+        self.d.update(lidos or {})
+
+    @property
+    def antiga(self):
+        return self.f.with_suffix(".bak")
 
     def gravar(self):
         tmp = self.f.with_suffix(".tmp")
         with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
             json.dump(self.d, f, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        if self.f.exists():
+            os.replace(self.f, self.antiga)
         os.replace(tmp, self.f)
 
 
@@ -55,6 +78,8 @@ def resumo(senha):
 
 class Servidor:
     ESPERA = 30  # segundos
+    DESISTE = 90  # segundos à espera de que apareça a posição de uma ordem a mercado de que não veio resposta
+    SUMIU = 20  # segundos seguidos sem ver um stop que lá estava, até se dizer que ele desapareceu
     ORFA = 10  # segundos seguidos sem posição até se cancelar uma ordem de fecho
     RONDA = 15  # de quantos em quantos segundos se vão ver as ordens de fecho, enquanto as houver
 
@@ -67,7 +92,7 @@ class Servidor:
         self.http, self.acorda = None, asyncio.Event()
 
     async def arrancar(self, app):
-        self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20))
+        self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15, connect=6))
         for i, cred in self.d["corretoras"].items():
             self.ligadas[i] = CORRETORAS[i](self.http, cred)
         self.tarefa, self.ronda = asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())
@@ -99,9 +124,9 @@ class Servidor:
                 r = web.json_response({"detail": str(e)}, status=400)
             except web.HTTPException as e:
                 r = web.json_response({"detail": e.reason}, status=e.status)
-            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            except REDE as e:
                 log.warning("ligação: %r", e)
-                r = web.json_response({"detail": "A corretora não respondeu a tempo. Vê no site dela se a ordem entrou antes de repetires."}, status=504)
+                r = web.json_response({"detail": "A corretora não respondeu a tempo. Vê em Posições como ficou antes de repetires."}, status=504)
             except Exception:
                 log.exception("erro em %s", req.path)
                 r = web.json_response({"detail": "O servidor teve um erro inesperado. Os detalhes estão no registo dele."}, status=500)
@@ -134,14 +159,42 @@ class Servidor:
         return float(x)
 
     async def uma_vez(self, pedido, fn):
-        """O mesmo pedido, repetido por um toque a mais ou por uma ligação que falhou, só se executa uma vez."""
+        """O mesmo pedido, repetido por um toque a mais ou por uma ligação que falhou, só se executa uma vez. O que deu fica também no ficheiro: a
+        app pode voltar a perguntar já depois de o servidor ter recomeçado."""
         if not isinstance(pedido, str) or not 6 <= len(pedido) <= 64:
             raise Erro("Falta a identificação do pedido.")
         if pedido not in self.pedidos:
+            ja = self.d["feitos"].get(pedido)
+            if ja:
+                if ja.get("r") is not None:
+                    return ja["r"]
+                raise Erro(ja.get("erro") or "O servidor foi abaixo a meio deste pedido. Vê em Posições como ficou antes de o repetires.")
             while len(self.pedidos) > 500:
                 self.pedidos.pop(next(iter(self.pedidos)))
-            self.pedidos[pedido] = asyncio.ensure_future(fn())
+            self.pedidos[pedido] = asyncio.ensure_future(self.anotado(pedido, fn))
         return await asyncio.shield(self.pedidos[pedido])
+
+    async def anotado(self, pedido, fn):
+        feitos = self.d["feitos"]
+        while len(feitos) > 200:
+            feitos.pop(next(iter(feitos)))
+        feitos[pedido] = {"t": int(time.time())}
+        self.dados.gravar()
+        try:
+            r = await fn()
+            feitos[pedido]["r"] = r
+            return r
+        except Exception as e:
+            feitos[pedido]["erro"] = str(e) if isinstance(e, Erro) else "A corretora não respondeu a tempo. Vê em Posições como ficou antes de repetires."
+            raise
+        finally:
+            self.dados.gravar()
+
+    def avisar(self, texto):
+        """O que o servidor fez sozinho, para a app o mostrar quando se abrir."""
+        log.warning(texto)
+        self.d["avisos"] = [*self.d["avisos"][-19:], {"t": int(time.time() * 1000), "texto": texto}]
+        self.dados.gravar()
 
     # ---------- Rotas ----------
     async def estado(self, req):
@@ -189,21 +242,40 @@ class Servidor:
         async def uma(i, c):
             try:
                 return i, await c.conta(), ""
-            except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            except (Erro, *REDE) as e:
                 return i, None, str(e) if isinstance(e, Erro) else "Não respondeu a tempo."
-        out = {"saldos": {}, "posicoes": [], "ordens": [], "erros": {}}
+        # falta: os stops e os alvos que ainda não se conseguiu pôr
+        out = {"saldos": {}, "posicoes": [], "ordens": [], "erros": {}, "avisos": self.d["avisos"],
+               "falta": [{k: e.get(k) for k in ("corretora", "moeda", "lado", "stop", "alvo", "erro")} for e in self.d["espera"] if e.get("falhas")]}
         for i, c, erro in await asyncio.gather(*(uma(i, c) for i, c in self.ligadas.items())):
             if erro:
                 out["erros"][i] = erro
                 continue
             out["saldos"][i] = c["saldo"]
+            self.ver_stops(i, c["posicoes"])
             out["posicoes"] += [{k: v for k, v in p.items() if k not in ("saidas", "qtd_mercado")} for p in c["posicoes"]]
             for o in c["ordens"]:
                 if o.get("tipo") not in SO_FECHAM:
                     e = next((e for e in self.d["espera"] if e["id"] == o["id"]), {})
-                    out["ordens"].append({**o, "alav": o["alav"] or e.get("alav"), "stop": e.get("stop"), "alvo": e.get("alvo")})
+                    out["ordens"].append({**{k: v for k, v in o.items() if k != "pedido"}, "alav": o["alav"] or e.get("alav"), "stop": e.get("stop"), "alvo": e.get("alvo")})
             out["ordens"] += [{k: v for k, v in o.items() if k != "qtd_mercado" and v is not None} for o in self.fechos(i, c)]
         return web.json_response(out)
+
+    def ver_stops(self, i, posicoes):
+        """Um stop que lá estava e desapareceu, sem ter sido a app a tirá-lo, assinala-se na posição (perdeu: o preço dele)."""
+        vistos, agora, mudou = self.d["stops"], time.time(), False
+        for p in posicoes:
+            k = f"{i}|{p['moeda']}|{p['lado']}"
+            if p.get("stop"):
+                mudou |= vistos.get(k, {}).get("px") != p["stop"]
+                vistos[k] = {"px": p["stop"]}
+            elif k in vistos and agora - vistos[k].setdefault("sem", agora) >= self.SUMIU:
+                p["perdeu"] = vistos[k]["px"]
+        for k in [k for k in vistos if k.startswith(f"{i}|") and k not in {f"{i}|{p['moeda']}|{p['lado']}" for p in posicoes}]:
+            del vistos[k]
+            mudou = True
+        if mudou:
+            self.dados.gravar()
 
     # ---------- Ordens que só fecham: as limite e os stops parciais ----------
     def fechos(self, i, conta):
@@ -243,13 +315,19 @@ class Servidor:
                     if not p or p["lado"] != o["lado"]:
                         await c.cancelar(o["moeda"], o["id"])
                         log.info("ordem de fecho sem posição cancelada: %s %s", i, o["moeda"])
-        except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
+        except (Erro, *REDE) as e:
             log.warning("a cancelar uma ordem de fecho de %s na %s: %s", o["moeda"], i, e)
         except Exception:
             log.exception("a cancelar uma ordem de fecho de %s na %s", o["moeda"], i)
         finally:
             self.a_tirar.pop((i, o["id"]), None)
             self.orfas.pop((i, o["id"]), None)  # se não deu, a contagem recomeça e tenta-se outra vez daí a pouco
+
+    def dizer(self, i, texto):
+        """Uma corretora em baixo não enche o registo com a mesma linha"""
+        if self.avisos.get(i) != texto:
+            log.warning(texto)
+        self.avisos[i] = texto
 
     async def rondar(self):
         """Com a app fechada ninguém pede a conta. Enquanto houver ordens de fecho numa corretora, esta ronda vai vê-las de
@@ -263,10 +341,8 @@ class Servidor:
                 try:
                     self.fechos(i, await self.ligadas[i].conta())
                     self.avisos.pop(i, None)
-                except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                    if self.avisos.get(i) != str(e):  # uma corretora em baixo não enche o registo com a mesma linha
-                        log.warning("a ver as ordens de fecho na %s: %s", i, e)
-                    self.avisos[i] = str(e)
+                except (Erro, *REDE) as e:
+                    self.dizer(i, f"a ver as ordens de fecho na {i}: {e}")
                 except Exception:
                     log.exception("a ver as ordens de fecho na %s", i)
 
@@ -274,22 +350,55 @@ class Servidor:
         j = await self.corpo(req)
         c = self.qual(j.get("corretora"))
         o = {"moeda": str(j.get("moeda", "")), "lado": j.get("lado"), "tipo": j.get("tipo"), "valor": self.num(j, "valor"), "alav": int(self.num(j, "alav", 0.99, 100)),
-             "stop": self.num(j, "stop", opcional=True), "alvo": self.num(j, "alvo", opcional=True), "preco": self.num(j, "preco", opcional=True), "pedido": str(j.get("pedido"))}
+             "stop": self.num(j, "stop", opcional=True), "alvo": self.num(j, "alvo", opcional=True), "preco": self.num(j, "preco", opcional=True), "visto": self.num(j, "visto", opcional=True), "pedido": str(j.get("pedido"))}
         if o["lado"] not in ("long", "short") or o["tipo"] not in ("mercado", "limite") or (o["tipo"] == "limite" and not o["preco"]):
             raise Erro("A ordem não está completa.")
         if o["valor"] > self.d["limites"]["ordem"] * 1.0001:
             raise Erro(f"O servidor só aceita ordens até {self.d['limites']['ordem']:g} $. Podes mudar isso em Conta.")
 
+        guarda = None
+
+        def registar(antes, tinha):
+            # Fica escrito antes de a ordem seguir. Se a resposta se perder, ou o servidor for abaixo, ainda se sabe que há um stop por pôr
+            nonlocal guarda
+            self.d["limpar"] = [x for x in self.d["limpar"] if x != [c.id, o["moeda"]]]
+            if o["stop"] or o["alvo"] or tinha:
+                guarda = self.guardar(c.id, o["moeda"], o["lado"], o["stop"], o["alvo"], antes, o["tipo"], alav=o["alav"])
+            self.dados.gravar()
+
         async def fazer():
             async with self.trincos[c.id]:
                 log.info("abrir %s %s %s %.2f$ %sx %s", c.id, o["moeda"], o["lado"], o["valor"], o["alav"], o["tipo"])
-                r = await c.abrir(o)
-                if r.get("ordem") and (o["stop"] or o["alvo"]) and c.id != "hyperliquid":
-                    self.d["espera"].append({"id": r["ordem"], "corretora": c.id, "moeda": o["moeda"], "lado": o["lado"], "stop": o["stop"], "alvo": o["alvo"], "alav": o["alav"], "qtd": r["antes"], "sumiu": 0})
-                    self.dados.gravar()
-                    self.acorda.set()
-                return {k: v for k, v in r.items() if k not in ("posicao", "antes")}
+                try:
+                    r = await c.abrir(o, registar)
+                except SemResposta:
+                    raise  # pode ainda entrar: fica-se a ver
+                except Erro:
+                    self.largar(guarda)
+                    raise
+                if guarda and o["tipo"] == "limite":
+                    guarda["id"] = r["ordem"]
+                elif guarda and r.get("protegida"):
+                    self.largar(guarda)
+                elif guarda:
+                    guarda.update(falhas=1, erro=r.get("aviso", ""))
+                self.dados.gravar()
+                return {k: v for k, v in r.items() if k not in ("posicao", "antes", "protegida")}
         return web.json_response(await self.uma_vez(j.get("pedido"), fazer))
+
+    def guardar(self, i, moeda, lado, stop, alvo, antes, tipo, **mais):
+        """Um stop e um alvo que têm de ficar na corretora assim que a posição passar deste tamanho (antes). Só conta o último pedido para cada
+        posição, menos nas ordens limite, que podem ser várias."""
+        self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (i, moeda)]
+        e = {"id": "", "corretora": i, "moeda": moeda, "lado": lado, "stop": stop, "alvo": alvo, "qtd": antes, "base": antes, "tipo": tipo, "sumiu": 0, "t": time.time(), **mais}
+        self.d["espera"].append(e)
+        self.acorda.set()
+        return e
+
+    def largar(self, e):
+        if e in self.d["espera"]:
+            self.d["espera"].remove(e)
+            self.dados.gravar()
 
     async def fechar(self, req):
         j = await self.corpo(req)
@@ -298,7 +407,15 @@ class Servidor:
         async def fazer():
             async with self.trincos[c.id]:
                 log.info("fechar %s %s %.0f%%", c.id, moeda, fracao * 100)
-                return await c.fechar(moeda, fracao)
+                r = await c.fechar(moeda, fracao)
+                falta = r.pop("arrumar", None)
+                if falta:
+                    log.warning("a arrumar os stops de %s na %s: %s", moeda, c.id, falta)
+                    if not r["resta"]:
+                        self.d["limpar"].append([c.id, moeda])
+                        self.dados.gravar()
+                        self.acorda.set()
+                return r
         return web.json_response(await self.uma_vez(j.get("pedido"), fazer))
 
     async def fechar_limite(self, req):
@@ -330,7 +447,23 @@ class Servidor:
         stop, alvo = (self.num(j, k, opcional=True) if k in j else ... for k in ("stop", "alvo"))
         async with self.trincos[c.id]:
             log.info("ajustar %s %s stop=%s alvo=%s", c.id, moeda, stop, alvo)
-            await c.ajustar(moeda, stop, alvo)
+            p = await c.posicao(moeda)
+            if not p:
+                raise Erro("Essa posição já não está aberta.")
+            if stop is None:
+                self.d["stops"].pop(f"{c.id}|{moeda}|{p['lado']}", None)  # foi a app a tirá-lo
+            stop, alvo = p.get("stop") if stop is ... else stop, p.get("alvo") if alvo is ... else alvo
+            # O que se pede agora é que vale: o que estivesse por pôr de um pedido anterior já não interessa
+            self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (c.id, moeda)]
+            try:
+                await c.proteger(moeda, stop, alvo, p)
+            except (SemResposta, *REDE):
+                if not stop and not alvo:
+                    raise
+                self.guardar(c.id, moeda, p["lado"], stop, alvo, 0, "mercado", falhas=1, erro="não respondeu a tempo.")
+                self.dados.gravar()
+                raise Erro(f"A {c.nome} não respondeu. O servidor vai continuar a tentar pôr o stop e o alvo que pediste.")
+            self.dados.gravar()
         return web.json_response({"feito": True})
 
     async def cancelar(self, req):
@@ -339,49 +472,106 @@ class Servidor:
         async with self.trincos[c.id]:
             log.info("cancelar %s %s", c.id, j.get("id"))
             await c.cancelar(str(j.get("moeda", "")), str(j.get("id", "")))
+            for e in self.d["espera"]:
+                if e["corretora"] == c.id and e["id"] == str(j.get("id")):
+                    e["cancelada"] = True
         # O pedido à espera sai sozinho daí a pouco (ver tratar): se a ordem já tinha executado em parte, ainda faz falta
         return web.json_response({"feito": True})
 
-    # ---------- Stops das ordens limite ----------
+    # ---------- Stops por pôr ----------
     async def vigiar(self):
-        """Na Kraken e na Bitstamp não se pode mandar o stop agarrado a uma ordem limite. Ficam aqui à espera e vão para a
-        corretora assim que a ordem executa, mesmo que seja só em parte."""
+        """Na Kraken e na Bitstamp não se pode mandar o stop agarrado à ordem: põe-se depois de ela executar, mesmo que seja só em parte. Na
+        Hyperliquid vai agarrado à ordem limite, mas só se ativa quando ela executa toda: até lá, põe-se um na posição. O que ainda não ficou
+        está em 'espera', no ficheiro, e tenta-se de dois em dois segundos até ficar."""
         while True:
-            if self.d["espera"]:
+            if self.d["espera"] or self.d["limpar"]:
                 await asyncio.sleep(2)
             else:
                 self.acorda.clear()
                 await self.acorda.wait()
-            for i in {e["corretora"] for e in self.d["espera"]}:
+            for i in {e["corretora"] for e in self.d["espera"]} | {x[0] for x in self.d["limpar"]}:
                 if i in self.ligadas:
                     try:
                         async with self.trincos[i]:
                             await self.tratar(self.ligadas[i])
-                    except (Erro, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                        log.warning("à espera de ordens na %s: %s", i, e)
+                        self.avisos.pop(i, None)
+                    except (Erro, *REDE) as e:
+                        self.dizer(i, f"à espera de ordens na {i}: {e}")
                     except Exception:
                         log.exception("à espera de ordens na %s", i)
 
     async def tratar(self, c):
-        conta = await c.conta()
+        conta, agora = await c.conta(), time.time()
         abertas, mudou = {o["id"] for o in conta["ordens"]}, False
         for e in [e for e in self.d["espera"] if e["corretora"] == c.id]:
             p = next((p for p in conta["posicoes"] if p["moeda"] == e["moeda"] and p["lado"] == e["lado"]), None)
-            if p and p["qtd"] > e["qtd"] * 1.000001:  # a ordem executou mais um bocado
-                await c.proteger(e["moeda"], e["stop"] or p.get("stop"), e["alvo"] or p.get("alvo"), p)
+            mercado, tem = e.get("tipo") == "mercado", p["qtd"] if p else 0
+            # A posição cresceu: a ordem executou, ou executou mais um bocado. Mas também pode ter encolhido: numa queda, a que havia sai no stop
+            # dela e, logo a seguir, esta ordem executa. Aí, vê-se se a ordem já não está à espera e se à posição de agora falta o stop.
+            sem = p and ((e["stop"] and (not p.get("stop") or p.get("cobre", 1) < 0.999)) or (e["alvo"] and not p.get("alvo")))
+            outra = sem and not mercado and e["id"] not in abertas and not e.get("cancelada") and abs(tem - e.get("base", e["qtd"])) > tem * 1e-6
+            if p and (tem > e["qtd"] * 1.000001 or outra):
+                if agora < e.get("depois", 0):
+                    continue
+                mudou = True
+                # Se já se tentou, ou se o stop acompanha o tamanho da posição, só se põe o que falta: o que lá está não se troca por outro igual
+                ficou = lambda que: (e.get("falhas") or c.id == "hyperliquid") and p.get(que) and abs(p[que] / (e[que] or p[que]) - 1) < 0.002 and (que == "alvo" or p.get("cobre", 1) > 0.999)
+                so = [que for que in ("stop", "alvo") if not ficou(que)]
+                try:
+                    await c.proteger(e["moeda"], e["stop"] or p.get("stop"), e["alvo"] or p.get("alvo"), p, so)
+                except (Erro, *REDE) as x:
+                    e["falhas"], e["erro"] = e.get("falhas", 0) + 1, str(x) or "não respondeu a tempo."
+                    e["depois"] = agora + min(5, e["falhas"])  # uma posição sem stop não pode ficar muito tempo à espera
+                    self.dados.gravar()
+                    if await self.passou(c, e):
+                        self.d["espera"].remove(e)
+                    continue
                 log.info("stop e alvo postos em %s %s", c.id, e["moeda"])
-                e["qtd"], mudou = p["qtd"], True
+                if e.get("falhas", 0) > 1:
+                    self.avisar(f"O stop e o alvo de {e['moeda']} já estão na {c.nome}. Tinham falhado à primeira.")
+                for k in ("falhas", "erro", "depois", "passou"):
+                    e.pop(k, None)
+                e["qtd"] = e["base"] = tem
+                if mercado:
+                    self.d["espera"].remove(e)
+                    continue
+            elif tem < e["qtd"]:
+                e["qtd"], mudou = tem, True
+            if mercado:
+                if agora - e["t"] > self.DESISTE:  # a ordem não entrou
+                    self.d["espera"].remove(e)
+                    mudou = True
+                continue
             # A ordem pode desaparecer da lista uns segundos antes de a posição aparecer (e a Bitstamp demora até 10 segundos
             # a mostrar uma ordem nova): só se deixa de vigiar depois de 30 segundos seguidos sem a ver
             if e["id"] in abertas:
                 e["sumiu"] = 0
             elif not e["sumiu"]:
-                e["sumiu"] = time.time()
-            elif time.time() - e["sumiu"] > self.ESPERA:
+                e["sumiu"] = agora
+            elif agora - e["sumiu"] > self.ESPERA:
                 self.d["espera"].remove(e)
                 mudou = True
+        # Os stops que ficaram para trás de uma posição que já se fechou: só se tiram se entretanto não se abriu lá mais nada
+        for x in [x for x in self.d["limpar"] if x[0] == c.id]:
+            if not any(p["moeda"] == x[1] for p in conta["posicoes"]) and not any(o["moeda"] == x[1] and o.get("tipo") not in SO_FECHAM for o in conta["ordens"]):
+                await c.limpar(x[1])
+            self.d["limpar"].remove(x)
+            mudou = True
         if mudou:
             self.dados.gravar()
+
+    async def passou(self, c, e):
+        """Não se conseguiu pôr o stop (ou o alvo). Se foi por o preço já estar para lá dele, a posição já devia ter saído: fecha-se a mercado.
+        Confirma-se duas vezes, com uns segundos pelo meio, para não se fechar por um preço errado."""
+        s = 1 if e["lado"] == "long" else -1
+        px = await c.preco_agora(e["moeda"], "short" if e["lado"] == "long" else "long")
+        que = "stop" if e["stop"] and s * (px - e["stop"]) <= 0 else "alvo" if e["alvo"] and s * (px - e["alvo"]) >= 0 else ""
+        e["passou"] = e.get("passou", 0) + 1 if que and px else 0
+        if e["passou"] < 2:
+            return False
+        await c.fechar(e["moeda"], 1)
+        self.avisar(f"O preço de {e['moeda']} na {c.nome} já tinha passado o {que} quando o ia pôr. Fechei a posição a mercado.")
+        return True
 
     def app(self):
         a = web.Application(middlewares=[self.porteiro], client_max_size=20000)

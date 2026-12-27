@@ -4,7 +4,9 @@ import { estado, local } from './loja.js';
 import * as sim from './conta.js';
 import * as srv from './servidor.js';
 import { IDS, livroAgora } from './corretoras.js';
+import { precoDaLista } from './mercado.js';
 import { wallets, eWallet } from './wallets.js';
+import { agora } from './hora.js';
 
 export const real = () => local.modo === 'real' && srv.configurado();
 // Uma corretora ligada pode estar na conta de teste dela
@@ -23,9 +25,20 @@ export const posicoes = () => (real() ? S().posicoes : sim.posicoes());
 export const ordens = () => (real() ? S().ordens : sim.ordens());
 export const historico = () => (real() ? [] : sim.historico());
 
-// Preço mark mais recente de cada moeda em cada corretora
+// Preço mark mais recente de cada moeda em cada corretora, e quando chegou: 'kraken|BTC' -> { px, t }
 export const marcas = new Map();
-export const marca = (p) => marcas.get(`${p.corretora}|${p.moeda}`) ?? p.marca ?? null;
+// Na conta real, o servidor também o diz: usa-se o mais recente dos dois
+function lida(p) {
+  const m = marcas.get(`${p.corretora}|${p.moeda}`), t = S().velhas[p.corretora] || srv.servidor.lidas;
+  return p.marca > 0 && real() && !(m?.t > t - 15000) ? { px: p.marca, t } : m;
+}
+export const marca = (p) => lida(p)?.px ?? null;
+// Há quantos segundos não chega o preço desta posição, ou 0 se estiver a chegar. Um ganho feito com um preço parado engana.
+const PARADO = 30, abriu = agora();
+export function parado(p) {
+  const s = (agora() - (lida(p)?.t || Math.max(abriu, p.aberta || 0))) / 1000;
+  return s > PARADO ? Math.floor(s) : 0;
+}
 
 export const liquidacao = (p) => (p.liq !== undefined ? p.liq : sim.precoLiquidacao(p));
 export const semPerda = (p) => sim.precoSemPerda(p);
@@ -52,11 +65,17 @@ export const total = () => todas().reduce((s, id) => s + saldo(id) + (eWallet(id
 
 export async function abrir(o) {
   if (real()) return srv.abrir(o);
-  return o.tipo === 'limite' ? sim.abrirLimite(o) : sim.abrirMercado(o, await livroAgora(o.corretora, o.moeda));
+  return o.tipo === 'limite' ? sim.abrirLimite(o, await livroAgora(o.corretora, o.moeda).catch(() => null)) : sim.abrirMercado(o, await livroAgora(o.corretora, o.moeda));
 }
 export async function fechar(p, fracao) {
   if (real()) return srv.fechar(p, fracao);
-  return sim.fechar(p.id, fracao, await livroAgora(p.corretora, p.moeda));
+  try { return sim.fechar(p.id, fracao, await livroAgora(p.corretora, p.moeda)); } catch (e) {
+    // Fechar tem de ser sempre possível: sem o livro de ordens, fecha-se ao último preço que se conhece, um pouco pior, como sairia a mercado
+    const m = marcas.get(`${p.corretora}|${p.moeda}`), px = m && agora() - m.t < 60000 ? m.px : precoDaLista(p.moeda);
+    if (!sim.posicoes().some((x) => x.id === p.id)) throw e;
+    if (!(px > 0)) throw new Error(globalThis.navigator?.onLine === false ? 'Sem internet não se sabe o preço de agora. Fecha quando ela voltar.' : `Neste momento não consigo saber o preço de ${p.moeda}. Tenta outra vez daqui a pouco.`);
+    return sim.fechar(p.id, fracao, { compras: [[px * 0.9995, Infinity]], vendas: [[px * 1.0005, Infinity]] }, true);
+  }
 }
 // Ordem a limite para fechar uma parte da posição (fracao, de 0 a 1) quando o preço chegar a 'preco'
 export async function fecharLimite(p, { preco, fracao }) { return real() ? srv.fecharLimite(p, { preco, fracao }) : sim.fecharLimite(p.id, { preco, qtd: p.qtd * fracao }, marca(p)); }

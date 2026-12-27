@@ -17,7 +17,7 @@ serve cada ficheiro: lê-o antes de mexer.
 
 ## Publicar uma versão
 
-1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número). Sem isto, os dispositivos ficam com a versão antiga.
+1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número, senão a versão não se instala). Sem isto, os dispositivos ficam com a antiga.
 2. Um ficheiro novo entra na lista `CODIGO` do `sw.js`. Se for preciso logo no arranque, entra também num `<link rel="modulepreload">` do
    `index.html`; se só se usa às vezes, carrega-se com `import()` (como `ecra-saldos.js` e `oi-antigo.js`). `node testes/ficheiros.mjs` confere.
 3. No `README.md`: uma linha em "O que mudou na versão…" e, se for o caso, em "O que faz" e na tabela dos ficheiros.
@@ -26,7 +26,7 @@ serve cada ficheiro: lê-o antes de mexer.
 
 ## Testar
 
-- `testes/correr.sh` corre as contas (segundos). `testes/correr.sh ecra` corre também as provas no ecrã, no PC e no telemóvel.
+- `testes/correr.sh` corre as contas (uns minutos). `testes/correr.sh ecra` corre também as provas no ecrã, no PC e no telemóvel.
 - As provas no ecrã precisam de `pip install playwright` e `playwright install chromium`. As contas só precisam do Node, menos a dos indicadores
   (TA-Lib) e a do servidor (aiohttp): sem eles, passam à frente.
 - Cada prova corre sozinha: `python3 testes/ecra/saldos.py`, `… tel` só no telemóvel, `… https://…` contra o que está publicado. As
@@ -34,6 +34,10 @@ serve cada ficheiro: lê-o antes de mexer.
 - `testes/ecra/base.py` tem a janela (`Ecra`) e as ajudas. `estado=` e `local=` põem a app a abrir com posições, ordens ou preferências.
 - A Binance (futuros) e a Bybit recusam pedidos de alguns países, entre eles os de muitos servidores. `testes/ecra/bolsas.py` responde por
   elas com os preços verdadeiros. Um erro de rede dessas duas numa prova não é um erro da app.
+- `testes/ecra/praca.py` é uma praça a fingir, com todas as bolsas: a prova escolhe os preços e o que falha (`fora`, `lixo`, `calados`,
+  `congelada`, `picos`). É com ela que `abertura.py` e `vigia.py` provam o que acontece às posições quando alguma coisa corre mal.
+- `testes/vigia.test.mjs` compara centenas de sessões com avarias ao acaso com uma em que nunca se deixou de olhar: têm de acabar iguais.
+  `SEMENTE=5 VOLTAS=500 node testes/vigia.test.mjs` corre outras.
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
   `servidor/requirements.txt`; sem isso, passa à frente.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
@@ -52,11 +56,17 @@ serve cada ficheiro: lê-o antes de mexer.
 
 - A corretora de cada ordem é a mais barata que serve, no máximo três em uso (`js/rota.js`). As comissões vêm sempre de `taxasDe(corretora,
   moeda)`, porque há moedas que pagam mais.
-- A conta simulada (`js/conta.js`) usa os livros de ordens verdadeiros e conta as comissões e a derrapagem. Um resultado mostrado traz já as
-  comissões descontadas.
+- A conta simulada (`js/conta.js`) usa os livros de ordens verdadeiros e conta as comissões, a derrapagem e o funding. Um resultado mostrado traz
+  já tudo descontado.
 - `estado` é o que se sincroniza entre dispositivos, `local` é só deste (`js/loja.js`). Nada se apaga de `estado`: marca-se (`anulada`,
   `apagado`, `apagada`) com um `upd` novo, senão a sincronização trazia-o de volta. Cada tipo novo de registo entra em `vazio`, `completar`,
   `juntar` e `recomecarSimulacao`, e as versões antigas da app têm de continuar a ler o ficheiro.
+- Um preço só entra pela vigia (`chegou`, em `js/vigia.js`): é lá que se decide se se pode confiar nele. Um buraco sem preços vê-se pelas velas
+  antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
+- Cada coisa que acontece a uma posição é um acontecimento em `eventos`, com nome próprio (`o` ou `k`). Juntar dois dispositivos é juntar os
+  acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras.
+- As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
+- No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. O que está a meio fica escrito no ficheiro antes de a ordem seguir.
 - Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave
   de uma wallet. Mudar isto é uma decisão do dono, não um pormenor.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
@@ -64,7 +74,10 @@ serve cada ficheiro: lê-o antes de mexer.
 
 ## O que já se aprendeu sobre as bolsas
 
-- Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Bitstamp: precisa de um número diferente em cada pedido.
+- Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
+- Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a
+  antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`LIGACOES`, em `js/corretoras.js`). Depois dessa
+  data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
 - Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem
   cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
 - Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no
@@ -75,4 +88,3 @@ serve cada ficheiro: lê-o antes de mexer.
 
 - Servidor: a Aster, a Lighter e a OKX, que por agora só servem na conta simulada (`real: true` em `js/corretoras.js` diz quais já servem). E
   ainda não foi usado com uma conta verdadeira: o que falta confirmar está no fim do `servidor/LEIA-ME.md`.
-- A Kraken fecha a ligação em direto que a app usa a 1 de março de 2027: passar para a nova antes disso.

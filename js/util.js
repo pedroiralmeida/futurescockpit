@@ -98,14 +98,20 @@ export function quantidade(q) {
   return num(q, casas).replace(/(,\d*?)0+$/, '$1').replace(/,$/, '');
 }
 
-// Lê o que se escreve num campo: aceita 61,24 e 61.24 e 49 751,1
-export function lerNumero(texto) {
+// Lê o que se escreve num campo: 61,24 ou 61.24, 49 751,1 ou 49.751,1 ou 49,751.1. O que não se percebe dá NaN.
+// "50.000" tanto pode ser cinquenta como cinquenta mil. Com 'perto' (num preço, o de agora) fica a leitura mais chegada a ele: um stop mil vezes
+// abaixo do que se queria nunca disparava. Nos campos de dólares, 'perto' é DINHEIRO: três algarismos a seguir ao ponto são milhares.
+export const DINHEIRO = 1e12;
+export function lerNumero(texto, perto) {
   if (typeof texto === 'number') return texto;
-  let t = String(texto ?? '').replace(/[\s\u202f\u00a0$%]/g, '').replace('−', '-');
-  if (!t) return NaN;
-  if (t.includes(',')) t = t.replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.');
-  return Number(t);
+  const t = String(texto ?? '').replace(/[\s\u202f\u00a0$%]/g, '').replace('−', '-');
+  if (!/^-?(\d+[.,]?|[.,]\d)[\d.,]*$/.test(t)) return NaN;
+  if (t.includes(',') && t.includes('.')) return /^-?\d{1,3}(\.\d{3})+,\d*$|^-?\d{1,3}(,\d{3})+\.\d*$/.test(t) ? Number(t.replace(t.includes('.', t.lastIndexOf(',')) ? /,/g : /\./g, '').replace(',', '.')) : NaN;
+  const n = Number(t.replace(',', '.')), mil = /^-?[1-9]\d{0,2}(([.,])\d{3})+$/.test(t) ? Number(t.replace(/[.,]/g, '')) : NaN;
+  if (Number.isNaN(mil) || Number.isNaN(n)) return Number.isNaN(n) ? mil : n;
+  return perto > 0 && Math.abs(Math.log(Math.abs(mil) / perto)) < Math.abs(Math.log(Math.abs(n) / perto)) ? mil : n;
 }
+export const naoPercebo = (texto, onde) => `Não percebo "${texto.trim()}" ${onde}. Escreve só o número.`;
 // Escreve um número num campo de preço, sem separador de milhares
 export const paraCampo = (x, casas) => (Number.isFinite(x) ? x.toFixed(casas).replace('.', ',').replace(/(,\d*?)0+$/, '$1').replace(/,$/, '') : '');
 

@@ -1,0 +1,181 @@
+"""O que acontece ao dinheiro quando alguma coisa corre mal a meio de uma ordem: a corretora não responde, recusa o stop, executa só uma parte, ou o
+servidor vai abaixo. Contra corretoras a fingir.   python testes/teste_avarias.py"""
+import asyncio
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
+import corretoras as C
+import servidor as S
+from aiohttp.test_utils import TestClient, TestServer
+from eth_account import Account
+from falsas import BitstampFalsa, HyperliquidFalsa, KrakenFalsa
+
+feitos = falhas = 0
+
+
+def ver(nome, certo, extra=""):
+    global feitos, falhas
+    feitos += 1
+    if not certo:
+        falhas += 1
+    print("  ok     " if certo else "  FALHOU ", nome, "" if certo else f"-> {str(extra)[:900]}", flush=True)
+
+
+async def ate(f, segundos=12):
+    """Espera até f() dar verdadeiro, e devolve o que deu no fim"""
+    for _ in range(int(segundos * 10)):
+        x = await f() if asyncio.iscoroutinefunction(f) else f()
+        if x:
+            return x
+        await asyncio.sleep(0.1)
+    return x
+
+
+async def principal():
+    dono, agente = Account.create(), Account.create()
+    falsas = {"kraken": KrakenFalsa(), "bitstamp": BitstampFalsa(), "hyperliquid": HyperliquidFalsa(dono.address, agente.address)}
+    bases = {}
+    for i, f in falsas.items():
+        s = TestServer(f.app()); await s.start_server(); bases[i] = str(s.make_url("")).rstrip("/")
+    C.Kraken.BASE, C.Bitstamp.BASE, C.Bitstamp.BASE_TESTE, C.Hyperliquid.BASE, C.Hyperliquid.BASE_TESTE = bases["kraken"], bases["bitstamp"], bases["bitstamp"], bases["hyperliquid"], bases["hyperliquid"]
+    falsas["bitstamp"].cache, C.Bitstamp.ATRASO = 0, 0.3
+    S.Servidor.ESPERA, S.Servidor.ORFA, S.Servidor.RONDA, S.Servidor.DESISTE, S.Servidor.SUMIU = 1.5, 1.5, 0.3, 6, 1
+    pasta = tempfile.mkdtemp(); dados = S.Dados(pasta); dados.d["senha"] = S.resumo("senha-certa"); dados.gravar()
+    n, atual = 0, {}
+
+    async def ligar_servidor():
+        """Um servidor novo com o ficheiro que lá está, como depois de o computador se reiniciar"""
+        if atual:
+            await atual["cli"].close()
+        atual["srv"] = S.Servidor(S.Dados(pasta)); atual["cli"] = TestClient(TestServer(atual["srv"].app())); await atual["cli"].start_server()
+
+    async def p(metodo, rota, corpo=None):
+        nonlocal n
+        if metodo == "POST" and "pedido" not in corpo:
+            n += 1; corpo = {**corpo, "pedido": f"pedido-{n:06d}"}
+        r = await atual["cli"].request(metodo, "/api" + rota, json=corpo, headers={"Authorization": "Bearer senha-certa"})
+        return r.status, await r.json()
+
+    await ligar_servidor()
+    cred = {"kraken": {"chave": KrakenFalsa.CHAVE, "segredo": KrakenFalsa.SEGREDO, "ambiente": "real"}, "bitstamp": {"chave": BitstampFalsa.CHAVE, "segredo": BitstampFalsa.SEGREDO, "ambiente": "teste"},
+            "hyperliquid": {"endereco": dono.address, "segredo": agente.key.hex(), "ambiente": "teste"}}
+    for i, c in cred.items():
+        await p("PUT", f"/corretoras/{i}", c)
+    await p("PUT", "/limites", {"ordem": 1000})
+    conta = lambda: p("GET", "/conta")
+    # Tempos de espera mais curtos, para a prova não demorar
+    dormir = asyncio.sleep
+    C.asyncio = type("Rapido", (), {**{k: getattr(asyncio, k) for k in ("gather", "to_thread", "TimeoutError")}, "sleep": staticmethod(lambda s: dormir(s * 0.15))})
+
+    for i, f in falsas.items():
+        print(f"--- {i} ---", flush=True)
+        ordem = {"corretora": i, "moeda": "SOL", "lado": "long", "tipo": "mercado", "valor": 500, "alav": 5, "stop": 95, "alvo": 120, "visto": 100}
+        chave = {"kraken": "PF_SOLUSD", "bitstamp": "solusd-perp", "hyperliquid": "SOL"}[i]
+
+        async def pos():
+            return next((x for x in (await conta())[1]["posicoes"] if x["corretora"] == i), None)
+
+        def saidas(que):  # os preços dos stops ou dos alvos que estão na corretora
+            sel = {"kraken": lambda o: o["stopPrice"] if o["orderType"] == ("stop" if que == "stop" else "take_profit") else None,
+                   "bitstamp": lambda o: float(o["stop_price"]) if o["subtype"] == ("STOP_LOSS" if que == "stop" else "TAKE_PROFIT") else None,
+                   "hyperliquid": lambda o: float(o["triggerPx"]) if o["isTrigger"] and o["orderType"] == ("Stop Market" if que == "stop" else "Take Profit Market") else None}[i]
+            return sorted(x for x in map(sel, f.ordens.values()) if x)
+
+        async def limpo():
+            f.corta, f.falhar_stop, f.parcial, f.falhar_cancelar, f.em_baixo, f.PX[chave] = [], 0, 1.0, 0, False, 100.0
+            f.pos.clear(); f.ordens.clear()
+            atual["srv"].d.update(espera=[], limpar=[], avisos=[], stops={}); await dormir(0.35 if i == "bitstamp" else 0.05)
+        qtd = lambda: abs(f.pos[chave]["q"]) if chave in f.pos else 0
+
+        # ---------- Abrir ----------
+        f.corta = ["depois"]; e, j = await p("POST", "/ordens", ordem); x = await pos()
+        ver(f"{i}: a ordem entrou mas a resposta perdeu-se: vê que entrou e põe o stop e o alvo", e == 200 and "aviso" not in j and x and x["stop"] == 95 and x["alvo"] == 120 and abs(qtd() - 5) < 0.11 and not atual["srv"].d["espera"], (e, j, x))
+        await limpo(); f.corta = ["antes"]; e, j = await p("POST", "/ordens", ordem)
+        ver(f"{i}: a ordem não chegou a entrar: diz que não a vê, e não inventa uma posição", e == 400 and "não aparece" in j["detail"] and not f.pos, (e, j))
+        e, j = await p("POST", "/ordens", {**ordem, "stop": 97, "valor": 200}); await dormir(2.6); x = await pos()
+        ver(f"{i}:   abre-se outra vez, com outro stop, e é o novo que conta", e == 200 and abs(qtd() - 2) < 0.11 and saidas("stop") == [97] and saidas("alvo") == [120], (j, saidas("stop"), saidas("alvo")))
+        await limpo(); f.corta = ["antes"]; await p("POST", "/ordens", ordem); f.executar(chave, True, 5, 100, False)
+        ver(f"{i}: a ordem só entra uns segundos depois de se desistir de esperar: o stop vai na mesma", await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120]), (f.pos, f.ordens))
+        # O stop que não entra
+        await limpo(); f.falhar_stop = 7; e, j = await p("POST", "/ordens", ordem); c = (await conta())[1]
+        ver(f"{i}: a corretora recusa o stop: a app fica a saber que falta", e == 200 and "ainda não ficou" in j["aviso"] and [y["stop"] for y in c["falta"]] == [95] and c["falta"][0]["erro"], (j, c["falta"]))
+        bom = await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120], 40); await dormir(0.3); c = (await conta())[1]
+        ver(f"{i}:   o servidor insiste até ficar, sem repetidos, e conta-o", bom and saidas("stop") == [95] and saidas("alvo") == [120] and not c["falta"] and "já estão na" in c["avisos"][-1]["texto"], (saidas("stop"), saidas("alvo"), c["falta"], c["avisos"]))
+        await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", ordem); f.PX[chave] = 94.0
+        ver(f"{i}: o preço passa o stop antes de ele entrar: fecha a posição a mercado", await ate(lambda: not f.pos, 40) and await ate(lambda: any("já tinha passado o stop" in a["texto"] for a in atual["srv"].d["avisos"])), (f.pos, atual["srv"].d["avisos"]))
+        await limpo(); f.corta = [None, "depois"]; e, j = await p("POST", "/ordens", ordem); await dormir(2.6)
+        ver(f"{i}: a resposta do stop perdeu-se: não ficam dois", e == 200 and saidas("stop") == [95] and saidas("alvo") == [120], (j, saidas("stop"), saidas("alvo")))
+        # Enganos
+        await limpo(); e, j = await p("POST", "/ordens", {**ordem, "visto": 98}); ver(f"{i}: o preço já não é o que se via: não abre", e == 400 and "já não é o que estavas a ver" in j["detail"] and not f.pos, j)
+        e, j = await p("POST", "/ordens", {**ordem, "tipo": "limite", "preco": 1000, "stop": 95, "alvo": None}); ver(f"{i}: ordem limite com um zero a mais: não segue", e == 400 and "executava já" in j["detail"] and not f.ordens and not f.pos, j)
+        # Ordem limite de que não vem resposta
+        e, j = await p("POST", "/ordens", {**ordem, "tipo": "limite", "preco": 96, "stop": 90}) if not f.corta.append("depois") else None; os_ = [o for o in (await conta())[1]["ordens"] if o["corretora"] == i]
+        ver(f"{i}: a resposta de uma ordem limite perdeu-se: encontra-a pela identificação", e == 200 and len(os_) == 1 and os_[0]["id"] == j["ordem"] and "pedido" not in os_[0], (e, j, os_))
+        f.executar_limite(0.4); cobre = lambda: sum(float(o.get("unfilledSize") or o.get("amount") or 0) for o in f.ordens.values() if o.get("orderType") == "stop" or o.get("subtype") == "STOP_LOSS")
+        async def protegida(): return (x := await pos()) and x["stop"] == 90 and x.get("cobre", 1) > 0.99 and x
+        ver(f"{i}:   ela executa só uma parte: essa parte já fica com stop", await ate(protegida) and 1.5 < qtd() < 2.5, (await pos(), f.ordens))
+        f.executar_limite(); x = await ate(lambda: qtd() > 4.5) and await ate(protegida); ver(f"{i}:   e o resto também", x and (i == "hyperliquid" or abs(cobre() - qtd()) < 1e-6), (await pos(), f.ordens))
+        # Um reforço sem stop no bilhete: o que lá está tem de passar a chegar para tudo
+        await limpo(); await p("POST", "/ordens", {**ordem, "valor": 300}); e, j = await p("POST", "/ordens", {**ordem, "valor": 200, "stop": None, "alvo": None}); x = await pos()
+        ver(f"{i}: reforço sem stop no bilhete: o stop e o alvo que havia passam a chegar para tudo", e == 200 and x["stop"] == 95 and x["alvo"] == 120 and x.get("cobre", 1) > 0.99 and len(saidas("stop")) == 1 and abs(qtd() - 5) < 0.25, (j, x, f.ordens))
+        # Fechar tudo com uma ordem de entrada ainda à espera: o stop dela não se pode perder
+        e, j = await p("POST", "/ordens", {**ordem, "tipo": "limite", "preco": 96, "stop": 91, "alvo": None, "valor": 200}); await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1}); f.executar_limite()
+        async def leva(): return (x := await pos()) and x["stop"] == 91
+        ver(f"{i}: fecha-se a posição com outra ordem à espera, que executa logo a seguir: fica com o stop dela", await ate(leva), (await pos(), f.ordens))
+        # E o contrário: uma ordem que se cancelou não põe o stop dela numa posição que se quis sem stop
+        await limpo(); await p("POST", "/ordens", {**ordem, "stop": None, "alvo": None}); e, j = await p("POST", "/ordens", {**ordem, "tipo": "limite", "preco": 96, "stop": 91, "alvo": None, "valor": 200}); await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5})
+        await p("POST", "/ordens/cancelar", {"corretora": i, "moeda": "SOL", "id": j["ordem"]}); await dormir(3); x = await pos(); ver(f"{i}: uma ordem cancelada não deixa o stop dela na posição", x and x["stop"] is None and not saidas("stop"), (x, f.ordens))
+
+        # ---------- Fechar ----------
+        await limpo(); await p("POST", "/ordens", ordem); f.corta = ["depois"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
+        ver(f"{i}: fechar, e a resposta perde-se: vê que fechou e tira os stops", e == 200 and j["resta"] == 0 and not f.pos and not f.ordens, (e, j, f.pos, f.ordens))
+        await limpo(); await p("POST", "/ordens", ordem); f.corta = ["antes"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
+        ver(f"{i}: fechar, e a ordem não chega: insiste, e fecha", e == 200 and j["resta"] == 0 and not f.pos, (e, j, f.pos))
+        await limpo(); await p("POST", "/ordens", ordem); f.parcial = 0.6; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1}); sobra = qtd()
+        ver(f"{i}: só há quem compre uma parte: insiste, diz quanto ficou e mantém o stop", e == 200 and 0 < sobra < 0.4 and abs(j["resta"] - sobra) < 1e-6 and abs(j["fechou"] - (1 - sobra / 5)) < 0.03 and saidas("stop") == [95], (e, j, sobra, saidas("stop")))
+        await limpo(); await p("POST", "/ordens", ordem); f.corta = ["antes"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5})
+        ver(f"{i}: fechar metade, e a ordem não chega: diz que está na mesma, e não fecha a mais", e == 400 and "está na mesma" in j["detail"] and abs(qtd() - 5) < 0.11 and saidas("stop") == [95], (e, j, qtd()))
+        f.corta = ["depois"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5}); ver(f"{i}: fechar metade, e perde-se só a resposta: metade, e não mais", e == 200 and abs(qtd() - 2.5) < 0.11 and saidas("stop") == [95], (e, j, qtd()))
+        await limpo(); await p("POST", "/ordens", ordem); f.falhar_cancelar = 2; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
+        ver(f"{i}: fechou mas não conseguiu tirar os stops: diz que fechou, e tira-os a seguir", e == 200 and j["resta"] == 0 and await ate(lambda: not f.ordens, 20), (e, j, f.ordens))
+
+        # ---------- Mudar o stop ----------
+        await limpo(); await p("POST", "/ordens", ordem); f.falhar_stop = 1; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 98})
+        ver(f"{i}: o stop novo é recusado: diz, e o antigo fica", e == 400 and saidas("stop") == [95], (e, j, saidas("stop")))
+        f.corta = ["antes"]; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 98}); antes = saidas("stop")
+        ver(f"{i}: o stop novo não chega: o antigo fica, e o servidor insiste", e == 400 and "vai continuar a tentar" in j["detail"] and antes == [95] and await ate(lambda: saidas("stop") == [98] and saidas("alvo") == [120]), (e, j, antes, saidas("stop")))
+        # O que muda por fora da app
+        await limpo(); await p("POST", "/ordens", ordem); await conta(); cheio = (await pos()).get("cobre", 1); f.executar(chave, True, 5, 100, False); x = await pos()
+        ver(f"{i}: a posição cresce por fora: sabe-se que o stop já não chega para tudo", cheio == 1 and (abs(x["cobre"] - 0.5) < 0.02 if i != "hyperliquid" else "cobre" not in x), (cheio, x))
+        f.ordens.clear(); await dormir(0.4); await conta(); await dormir(1.2); x = await pos(); ver(f"{i}: o stop desaparece da corretora: a app fica a saber", x["stop"] is None and x.get("perdeu") == 95, x)
+
+        # ---------- O servidor vai abaixo ----------
+        await limpo(); f.executar(chave, True, 5, 100, False); srv = atual["srv"]; srv.guardar(i, "SOL", "long", 95, 120, 0, "mercado"); srv.dados.gravar(); await ligar_servidor()
+        ver(f"{i}: o servidor foi abaixo entre a ordem e o stop: ao voltar, põe-no", await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120]), f.ordens)
+        await limpo(); e, j = await p("POST", "/ordens", {**ordem, "pedido": f"repetido-{i}"}); await ligar_servidor(); e2, j2 = await p("POST", "/ordens", {**ordem, "pedido": f"repetido-{i}"})
+        ver(f"{i}: o mesmo pedido depois de o servidor recomeçar: responde o mesmo e não abre outra", (e, j) == (e2, j2) and abs(qtd() - 5) < 0.11, (e, j, e2, j2, qtd()))
+        atual["srv"].d["feitos"][f"a-meio-{i}"] = {"t": 1}; e, j = await p("POST", "/ordens", {**ordem, "pedido": f"a-meio-{i}"}); ver(f"{i}: um pedido que ficou a meio não se repete às cegas", e == 400 and "a meio" in j["detail"] and abs(qtd() - 5) < 0.11, j)
+        # Uma corretora em baixo não leva as outras
+        f.em_baixo = True; e, j = await conta(); ver(f"{i}: em baixo: diz que é ela, e as outras continuam", e == 200 and list(j["erros"]) == [i] and len(j["saldos"]) == 2, j["erros"]); await limpo()
+
+    # ---------- O ficheiro ----------
+    await atual["cli"].close(); f = Path(pasta) / "dados.json"; S.Dados(pasta).gravar(); f.write_text('{"senha": "abc", "corr'); d = S.Dados(pasta)
+    ver("ficheiro cortado a meio: usa a cópia, com as chaves e tudo", d.d["corretoras"].keys() == cred.keys() and d.d["senha"], d.d.keys())
+    ver("  e a cópia também só se lê com a conta do dono", oct(os.stat(d.antiga).st_mode)[-3:] == "600")
+    d.antiga.write_text("x")
+    try:
+        S.Dados(pasta); ver("os dois estragados: não arranca do zero", False)
+    except SystemExit as e:
+        ver("os dois estragados: não arranca do zero, e diz o que fazer", "Não consigo ler" in str(e) and f.read_text().startswith('{"senha": "abc"'), e)
+    print(f"{feitos - falhas} de {feitos} certos")
+    return falhas
+
+
+if __name__ == "__main__":
+    import logging
+    logging.getLogger("cockpit").setLevel(logging.CRITICAL)
+    sys.exit(1 if asyncio.run(principal()) else 0)

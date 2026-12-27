@@ -75,6 +75,43 @@ qualquer browser. Ficam num ficheiro (`futurescockpit.json`) de um repositório 
 O que muda num dispositivo chega aos outros em cerca de dez segundos. Antes de executar uma ordem, um stop ou um alvo, a app confirma se
 outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dispositivos só conta uma vez.
 
+## Quando alguma coisa corre mal
+
+Uma posição aberta não pode depender de tudo estar a funcionar. O que a app faz em cada caso, e a prova que o confirma:
+
+| O que falha | O que acontece | Prova |
+| --- | --- | --- |
+| Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir; acima de 30 %, só se outra bolsa disser o mesmo | `vigia` |
+| Os preços deixam de chegar | A posição diz de há quanto tempo é o preço. Ao fim de 45 segundos veem-se as velas de um minuto dessa corretora (ou as da Binance, se ela não as der), e os stops e os alvos contam na mesma. Na Kraken há duas ligações: se uma falhar, usa-se a outra | `vigia`, `kraken` |
+| A app esteve fechada, ou o telemóvel no bolso | Ao voltar, veem-se as velas desse tempo, a começar no segundo em que se deixou de olhar. Se a mesma vela tocou no stop e no alvo, conta o stop | `vigia` |
+| Dois dispositivos ou dois separadores mexem ao mesmo tempo | Juntam-se os acontecimentos dos dois, e cada um conta uma vez | `avarias` |
+| O browser não consegue guardar | Diz logo, numa linha no topo, e volta a tentar até conseguir. Há sempre uma segunda cópia, e uma por dia durante uma semana | `avarias`, `abertura` |
+| A app não abre, ou uma versão nova tem um erro | Volta sozinha à última versão que abriu. Se nem assim, mostra as posições que há e o que fazer | `abertura`, `atualizar` |
+| O relógio do dispositivo está errado | A hora certa pergunta-se às bolsas | `vigia` |
+| Um engano ao abrir (um zero a mais, um preço que já não é o de agora) | A ordem não segue, e diz-se porquê | `vigia`, `avarias` |
+| Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
+
+Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.9
+
+- **Provas com tudo a falhar.** Preços errados, corretoras em baixo, a app fechada, dados estragados, dois dispositivos ao mesmo tempo, ordens
+  cortadas a meio. O que falhava ficou corrigido, e está no quadro de cima.
+- **Uma linha de alarme no topo**, só quando há alguma coisa que pode custar dinheiro.
+- **O ganho com preço parado** aparece apagado, com o tempo que esse preço tem.
+- **Ordens limite do lado de lá do preço.** Até 1 %, executam logo, ao preço do mercado (antes, na conta simulada, contava o preço que se tinha
+  escrito). Mais do que isso é quase sempre engano: não segue.
+- **Stops mal escritos.** Um engano a escrever o stop contava como não querer stop, e numa posição já aberta tirava o que lá estava. Agora a app
+  diz que não percebe.
+- **Servidor 1.3.** Não se perde o stop de uma posição que abriu, mesmo que a corretora não responda ou o servidor vá abaixo a meio, e a mesma
+  ordem nunca vai duas vezes. Quem já o tiver instalado deve atualizá-lo.
+- **Funding na conta simulada.** O que cada posição paga ou recebe passa a contar no ganho e no saldo, e vê-se no cartão dela e em Resultados. É o
+  que a corretora cobrou mesmo; na Kraken e na Aster, que não o dizem a páginas web, nas horas em que a app esteve fechada usa-se o da
+  Binance, e o valor aparece com ≈.
+- **Ligação nova da Kraken.** A que a app usava fecha a 1 de março de 2027, e com ela iam-se os preços das posições. Passou para a nova, e a
+  antiga fica de reserva até lá.
+- **Bilhete na conta real, no PC:** ao abrir a app já nessa conta, os preços das corretoras não chegavam até se mudar de moeda.
+
 ## O que mudou na versão 1.8
 
 - **Aba Saldos**, nova, com transferências de USDC e USDT entre corretoras e wallets. Vão sempre pela rede Arbitrum One, que todas as
@@ -211,7 +248,7 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/divergencias.js` | Pivots e divergências do RSI, pelas regras do bot de 15 minutos |
 | `js/oi.js`, `js/oi-antigo.js` | Open interest de cada bolsa, e as velas que se fazem com ele; o que tem mais de 30 dias |
 | `js/liquidacoes.js`, `js/liq-gravadas.js` | Liquidações de cada bolsa, em direto e o que elas guardam, somadas por vela; as que ficam no dispositivo |
-| `js/funding.js` | Funding da Binance e da MEXC |
+| `js/funding.js`, `js/funding-pago.js` | Funding da Binance e da MEXC, para o topo do gráfico; o que as posições simuladas pagaram |
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e os pedidos às bolsas; o ecrã |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |
 | `js/desenhos.js`, `js/ecra-desenhos.js` | Desenhar no gráfico: o que se pinta e os toques; os botões e as janelas |
@@ -220,14 +257,18 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/corretoras.js` | Comissões, livros de ordens e preço mark de cada corretora |
 | `js/rota.js`, `js/usar.js` | Escolha da corretora em cada ordem; passar a usar outra por causa de uma moeda |
 | `js/envios.js`, `js/wallets.js`, `js/cadeia.js` | Transferências: o que cada corretora aceita e cobra; as wallets; ler saldos das redes e conferir endereços |
-| `js/conta.js` | Conta simulada |
+| `js/conta.js`, `js/registos.js` | Conta simulada; juntar o que dois dispositivos fizeram à mesma posição |
+| `js/vigia.js` | Vigiar as posições simuladas: preços em que não se pode confiar, e o que aconteceu enquanto não se esteve a olhar |
+| `js/relogio.js`, `js/hora.js` | A hora certa, mesmo com o relógio do dispositivo errado |
 | `js/contas.js`, `js/servidor.js` | Conta em uso (simulada ou real) e ligação ao servidor |
 | `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
 | `css/app.css`, `fonts/` | O visual: as cores do tema (no princípio do ficheiro), a disposição de cada ecrã e a letra |
 | `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone e as imagens da janela de instalação |
-| `js/loja.js`, `js/sincronizar.js`, `js/qr.js` | O que fica guardado (preferências, desenhos, simulação), a cópia entre dispositivos e o código para os ligar |
-| `js/atualizar.js`, `sw.js` | Procurar e instalar versões novas; guardar a app no dispositivo |
+| `js/loja.js`, `js/copia.js` | O que fica guardado (preferências, desenhos, simulação), e a segunda cópia |
+| `js/sincronizar.js`, `js/qr.js` | A cópia entre dispositivos e o código para os ligar |
+| `js/arranque.js` | Corre antes de tudo o resto: o que se vê se a app não abrir |
+| `js/atualizar.js`, `sw.js` | Procurar e instalar versões novas; guardar a app no dispositivo, e voltar à versão anterior se a nova não abrir |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
 | `servidor/` | O servidor das ordens verdadeiras (Python) |
 
@@ -236,7 +277,7 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 1. Muda os ficheiros. As regras da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code lê sozinho.
 2. Sobe `VERSAO` no `sw.js`, e em `js/main.js`. Sem isso, os dispositivos ficam com a versão antiga. Se mudares a letra, um ícone ou
    a biblioteca do gráfico, sobe também `FIXOS`, no `sw.js`.
-3. Corre os testes. Os das contas demoram um minuto (o dos indicadores precisa de TA-Lib e o do servidor de aiohttp; sem eles, passam à
+3. Corre os testes. Os das contas demoram uns minutos (o dos indicadores precisa de TA-Lib e os do servidor de aiohttp; sem eles, passam à
    frente):
 
    ```

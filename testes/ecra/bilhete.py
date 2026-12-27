@@ -13,6 +13,11 @@ async def prova(e, p, url):
     await e.toque('#ordem button:has-text("Limite")')
     # Um preço começado por zeros tem de se poder escrever: 0,09601
     await pg.fill(O, ''); await pg.locator(O).press_sequentially('0,09601', delay=20); ok(T + 'escrever um preço abaixo de 0,1', await pg.input_value(O) == '0,09601', await pg.input_value(O))
+    # Um engano a escrever não pode passar por outra coisa: nem o preço da ordem pelo de agora, nem o stop por não haver stop
+    V, cta, erro = '#ordem input[aria-label="Valor da posição"]', '#ordem .cta', '#ordem .o-fim .o-erro'; await pg.fill(V, '300'); await pg.fill(O, '50,,1'); await pg.locator(V).focus(); await e.esperar(2500)
+    ok(T + 'preço da ordem que não se percebe: diz, não o troca e não deixa seguir', await pg.input_value(O) == '50,,1' and 'Não percebo "50,,1"' in await pg.inner_text(erro) and await pg.is_disabled(cta), (await pg.input_value(O), await pg.inner_text(erro)))
+    await pg.fill(O, str(round(px * .998))); await e.ate(f"!document.querySelector('{cta}').disabled"); await pg.fill(S, '4x'); ok(T + '  num stop também', 'Não percebo "4x" no stop' in await pg.inner_text(erro) and await pg.is_disabled(cta), await pg.inner_text(erro))
+    mil = f'{round(px * .994):,}'.replace(',', '.'); await pg.fill(S, mil); await e.esperar(400); t = await pg.inner_text('#ordem dl.contas'); ok(T + '  e um stop escrito com o ponto dos milhares é mesmo esse', await pg.is_enabled(cta) and -5 < numero(t.split('Se bater no stop')[1].split('$')[0]) < 0, (mil, t, await pg.inner_text(erro)))
     await pg.fill(O, str(round(px * .998))); await pg.fill(S, str(round(px * .994))); await pg.fill(A, str(round(px * 1.004))); await e.esperar(500)
     if e.movel: await e.toque('.o-topo button', 600)
     ok(T + 'três etiquetas no gráfico', await pg.locator('.pega:not([hidden])').count() == 3, await pg.locator('.pega').all_inner_texts())

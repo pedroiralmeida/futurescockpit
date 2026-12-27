@@ -2,7 +2,7 @@
 //
 // Na conta simulada, a transferência faz-se logo, com a comissão que a corretora cobra. Na conta real, a app não manda dinheiro: as
 // chaves que ela conhece não podem levantar, de propósito. Mostra os passos, com o endereço e o valor prontos a copiar.
-import { el, dolar, dolarSinal, pct, num, lerNumero, paraCampo, aviso, diaHora, limitar, botaoIcone } from './util.js';
+import { el, dolar, dolarSinal, pct, num, lerNumero, naoPercebo, DINHEIRO, paraCampo, aviso, diaHora, limitar, botaoIcone } from './util.js';
 import { CORRETORAS, IDS, moedasEm } from './corretoras.js';
 import { estado, mudou, mudarPrefs, mudarSaldos } from './loja.js';
 import * as sim from './conta.js';
@@ -69,7 +69,7 @@ export function ecraSaldos(raiz, { caixa }) {
     const ls = IDS.map((id) => {
       const c = CORRETORAS[id], usa = ativas.includes(id), i = el('input', { type: 'checkbox', checked: usa, onchange: () => trocar(id, i) });
       const s = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': `Saldo na ${c.nome}`, value: paraCampo(sim.saldo(id), 2), onchange: () => {
-        const x = lerNumero(s.value);
+        const x = lerNumero(s.value, DINHEIRO);
         if (!(x >= 0)) { s.value = paraCampo(sim.saldo(id), 2); return; }
         mudarSaldos({ [id]: x - (sim.saldo(id) - Number(estado.sim.saldos[id] || 0)) });
       } });
@@ -97,8 +97,10 @@ export function ecraSaldos(raiz, { caixa }) {
       if (!n) { erro.textContent = 'Dá-lhe um nome.'; return false; }
       if (a && !certo) { erro.textContent = 'Esse endereço não está certo: tem de começar por 0x e ter 42 caracteres. Copia-o outra vez da wallet.'; return false; }
       if (real && !a) { erro.textContent = 'Falta o endereço.'; return false; }
+      const mal = ms.find(({ i }) => i.value.trim() && !(lerNumero(i.value, DINHEIRO) >= 0));
+      if (mal) { erro.textContent = naoPercebo(mal.i.value, `em ${mal.m}`); return false; }
       const novo = guardarWallet({ id, nome: n, endereco: certo });
-      if (ms.length) mudarSaldos(Object.fromEntries(ms.map(({ m, i }) => { const x = lerNumero(i.value), k = `${novo}|${m}`; return [k, (x > 0 ? x : 0) - (sim.saldoMoeda(novo, m) - Number(estado.sim.saldos[k] || 0))]; })));
+      if (ms.length) mudarSaldos(Object.fromEntries(ms.map(({ m, i }) => { const x = lerNumero(i.value, DINHEIRO), k = `${novo}|${m}`; return [k, (x > 0 ? x : 0) - (sim.saldoMoeda(novo, m) - Number(estado.sim.saldos[k] || 0))]; })));
       lerRede(true);
       return true;
     }]]);
@@ -121,7 +123,7 @@ export function ecraSaldos(raiz, { caixa }) {
     const de = sel('De', 'de'), para = sel('Para', 'para');
     const virar = el('button.icone.sa-virar', { type: 'button', title: 'Trocar o sentido', 'aria-label': 'Trocar o sentido', onclick: () => { [f.de, f.para] = [f.para, f.de]; desenha(); } });
     virar.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v15M4.500 15.500L8 19l3.500-3.500M16 20V5M12.500 8.500L16 5l3.500 3.500"/></svg>';
-    const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'Moeda' }), valor = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '–', 'aria-label': 'Quanto passar', oninput: () => { f.valor = lerNumero(valor.value); contasDoEnvio(); } });
+    const seg = el('div.seg', { role: 'radiogroup', 'aria-label': 'Moeda' }), valor = el('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '–', 'aria-label': 'Quanto passar', oninput: () => { f.valor = lerNumero(valor.value, DINHEIRO); contasDoEnvio(); } });
     const fim = el('span.fim'), livre = el('span.sa-livre'), partes = el('div.fichas', {}, ...[0.25, 0.5, 0.75, 1].map((x) => el('button', { type: 'button', onclick: () => { f.valor = Math.floor(contas.livreMoeda(f.de, f.moeda) * x * 100) / 100; valor.value = paraCampo(f.valor, 2); contasDoEnvio(); } }, pct(x, 0))));
     const dl = el('dl.contas'), erro = el('p.o-erro'), botao = el('button.cta', { type: 'button', onclick: () => enviar() });
     const caixaEl = el('div.sa-form', {}, el('h2', {}, 'Transferir'), el('div.sa-dois', {}, de.el, virar, para.el), seg,

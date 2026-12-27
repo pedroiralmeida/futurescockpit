@@ -1,5 +1,5 @@
 // Conta: simulada ou real, ligação às contas verdadeiras, sincronização e versão. Os saldos têm uma aba só deles (ecra-saldos.js).
-import { el, dolar, lerNumero, paraCampo, aviso, hora, adiar } from './util.js';
+import { el, dolar, lerNumero, DINHEIRO, paraCampo, aviso, hora, adiar } from './util.js';
 import { nomeCorretora, mercadosDe } from './corretoras.js';
 import { estado, local, mudou, gravarLocal, recomecarSimulacao } from './loja.js';
 import * as contas from './contas.js';
@@ -45,7 +45,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
     for (const [m, t] of [['simulado', 'Simulada'], ['real', 'Real']]) seg.append(el('button', { role: 'radio', 'aria-checked': String(local.modo === m), onclick: por(m) }, t));
     return el('section.c-bloco', {}, el('h3', {}, 'Conta'), seg,
       local.modo === 'real' ? el('p.s', {}, 'As ordens são enviadas pelo teu servidor para as corretoras ligadas.')
-        : el('p.s', {}, 'Dinheiro a fingir, com preços e livros de ordens verdadeiros. Conta as comissões e a derrapagem, mas não o funding, que é a taxa que longs e shorts pagam uns aos outros de tempos a tempos. Os stops só são vigiados com a app aberta: ao voltares, ela vê nas velas o que teria acontecido.'));
+        : el('p.s', {}, 'Dinheiro a fingir, com preços e livros de ordens verdadeiros. Conta as comissões, a derrapagem e o funding, que é a taxa que longs e shorts pagam uns aos outros de tempos a tempos. Os stops só são vigiados com a app aberta: ao voltares, ela vê nas velas o que teria acontecido.'));
   }
 
   // ---------- Servidor e chaves ----------
@@ -91,7 +91,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
         c?.ligada ? el('button.mini', { onclick: async () => { if (await caixa.perguntar(`Desligar a ${nomeCorretora(id)}`, 'A chave é apagada do servidor. As posições abertas ficam como estão na corretora, com os stops que lá estiverem.', 'Desligar', 'perigo')) { try { await srv.desligarCorretora(id); } catch (e) { aviso(e.message, 'erro'); } } } }, 'Desligar')
           : el('button.mini', { onclick: () => ligarCorretora(id), disabled: !s.info }, 'Ligar'));
     });
-    const teto = lim && el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Valor máximo de cada ordem', value: paraCampo(lim.ordem, 2), onchange: async () => { const x = lerNumero(teto.value); if (!(x > 0)) return; try { await srv.mudarLimites({ ordem: x }); aviso(`O servidor recusa ordens acima de ${dolar(x)}.`); } catch (e) { aviso(e.message, 'erro'); } } });
+    const teto = lim && el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Valor máximo de cada ordem', value: paraCampo(lim.ordem, 2), onchange: async () => { const x = lerNumero(teto.value, DINHEIRO); if (!(x > 0)) return; try { await srv.mudarLimites({ ordem: x }); aviso(`O servidor recusa ordens acima de ${dolar(x)}.`); } catch (e) { aviso(e.message, 'erro'); } } });
     return el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Ligar às corretoras'), el('button.mini', { onclick: async () => { if (await caixa.perguntar('Desligar do servidor', 'Este dispositivo deixa de falar com o servidor. As chaves continuam guardadas lá.', 'Desligar', 'perigo')) { srv.desligar(); mudouModo(); } } }, 'Desligar do servidor')),
       el(`p.${s.erro ? 'alerta' : 's'}`, {}, s.erro || `Ligado a ${local.servidor.url.replace(/^https?:\/\//, '')}.`), ...linhas,
       teto && el('div.c-linha', {}, el('span', {}, 'Valor máximo por ordem', el('br'), el('small', {}, 'o servidor recusa tudo o que passe disto')), el('div.entrada', {}, teto, el('span.fim', {}, '$'))));

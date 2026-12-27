@@ -1,0 +1,100 @@
+// Os registos das posições e das ordens simuladas: ver se estão inteiros, e juntar duas versões do mesmo registo quando dois dispositivos
+// mexeram nele sem saberem um do outro. A regra é não se perder nada do que aconteceu, porque é daí que sai o saldo.
+const num = Number.isFinite;
+export const objeto = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+// Um registo estragado não se mostra nem entra nas contas, mas também não se apaga
+const base = (x) => objeto(x) && !!x.id && !!x.moeda && !!x.corretora && (x.lado === 'long' || x.lado === 'short');
+export const posicaoBoa = (p) => base(p) && (p.estado === 'aberta' || p.estado === 'fechada') && [p.qtd, p.entrada, p.margem, p.comissoes, p.realizado].every(num) && p.entrada > 0 && p.qtd >= 0 && Array.isArray(p.eventos);
+// Só as que fecham têm posição e quantidade; nas de entrada há registos antigos com tipo 'limite', e outros sem nenhum
+export const ordemBoa = (o) => base(o) && o.preco > 0 && (o.tipo === 'fecho' || o.tipo === 'stop' ? !!o.pid && o.qtd > 0 : o.valor > 0 && o.alav > 0);
+
+// O que uma posição já pagou (negativo) ou recebeu de funding
+export const fundingDe = (p) => (Array.isArray(p.funding) ? p.funding.reduce((s, x) => s + (num(x?.[1]) ? x[1] : 0), 0) : 0);
+// O de dois dispositivos: cada pagamento uma vez. Vale mais o que a corretora disse do que uma estimativa, e a soma final do que as partes.
+function juntarFunding(a, b) {
+  if (!a.funding || !b.funding || !!a.fundingFeito !== !!b.fundingFeito || a.fundingFeito) { const x = a.fundingFeito === b.fundingFeito ? (a.funding ? (b.funding ? maisNovo(a, b) : a) : b) : a.fundingFeito ? a : b; return { funding: x.funding, fundingFeito: x.fundingFeito }; }
+  const t = new Map();
+  for (const x of [...a.funding, ...b.funding]) { const y = t.get(x[0]); if (!y || x[2] < y[2] || (x[2] === y[2] && x[1] < y[1])) t.set(x[0], x); }
+  return { funding: [...t.values()].sort((x, y) => x[0] - y[0]) };
+}
+
+const sinal = (lado) => (lado === 'long' ? 1 : -1);
+const entra = (e) => e.tipo === 'abrir' || e.tipo === 'reforço';
+// O que identifica um acontecimento. Uma ordem ou uma parte que os dois dispositivos executaram é um só; os outros têm um nome próprio (k), dado
+// quando acontecem. Os que vêm de versões antigas da app reconhecem-se pela hora e pelo preço.
+const chave = (e) => (e.o ? `o${e.o}` : e.k || `${e.t}|${e.preco}`);
+
+// Com a mesma hora e conteúdo diferente, escolhe-se sempre o mesmo dos dois, para todos os dispositivos ficarem com o mesmo
+export const maisNovo = (x, y) => { const d = (y?.upd || 0) - (x?.upd || 0); return d ? (d > 0 ? y : x) : JSON.stringify(y) > JSON.stringify(x) ? y : x; };
+// A hora do que resulta de juntar dois: a seguir às duas, e igual em todos os dispositivos que façam a mesma conta
+const depois = (a, b) => Math.max(a.upd || 0, b.upd || 0) + 1;
+
+// Refaz uma posição a partir do que lhe aconteceu, por ordem. O que se tentou fechar a mais do que havia não conta, mas fica anotado (em quer,
+// quanto se queria fechar; em sobras, o que não chegou a contar): pode vir a contar quando se souber de um reforço feito noutro dispositivo.
+export function refazer(p0, eventos) {
+  const s = sinal(p0.lado), p = { ...p0, qtd: 0, entrada: 0, margem: 0, comissoes: 0, realizado: 0, eventos: [], sobras: [], estado: 'aberta' };
+  for (const k of ['fechada', 'saida', 'motivo']) delete p[k];
+  // Um dispositivo que estava a ver o preço sabe mais do que um que fez as contas depois, pelas velas
+  const deTodo = (e) => !entra(e) && (e.tipo === 'fecho' || e.todo), haVivo = eventos.some((e) => deTodo(e) && !e.estimado);
+  for (const e0 of eventos) {
+    const { quer, resto: _, ...e } = e0;
+    if (entra(e)) {
+      const valor = e.preco * e.qtd;
+      if (!(p.qtd > 0)) p.margem = 0; // a que lá está é a da parte que já fechou
+      p.margem += e.margem ?? valor / p0.alav; p.entrada = (p.entrada * p.qtd + valor) / (p.qtd + e.qtd); p.qtd += e.qtd; p.comissoes += e.comissao;
+      p.eventos.push({ ...e, tipo: p.eventos.length ? 'reforço' : 'abrir' });
+      continue;
+    }
+    if (!(p.qtd > 0) || (haVivo && deTodo(e) && e.estimado)) { p.sobras.push(e0); continue; }
+    const pedida = quer ?? e.qtd, qtd = Math.min(pedida, p.qtd), tudo = p.qtd - qtd <= p.qtd * 1e-9, pnl = s * (e.preco - p.entrada) * qtd, comissao = (e.comissao * qtd) / e.qtd;
+    // Numa liquidação perde-se a margem toda: o que sobrava dela fica com a corretora
+    const resto = e.motivo === 'liquidada' && tudo ? Math.max(0, p.margem + pnl) : 0;
+    p.realizado += pnl; p.comissoes += comissao + resto;
+    p.eventos.push({ ...e, tipo: tudo ? 'fecho' : 'parcial', qtd, comissao, pnl, ...(deTodo(e) ? { todo: true } : {}), ...(pedida > qtd * (1 + 1e-9) ? { quer: pedida } : {}), ...(resto ? { resto } : {}) });
+    p.margem *= tudo ? 1 : 1 - qtd / p.qtd; p.qtd = tudo ? 0 : p.qtd - qtd;
+    if (!tudo) continue;
+    const saidas = p.eventos.filter((x) => !entra(x));
+    Object.assign(p, { estado: 'fechada', fechada: e.t, motivo: e.motivo, saida: saidas.reduce((t, x) => t + x.preco * x.qtd, 0) / saidas.reduce((t, x) => t + x.qtd, 0) });
+  }
+  if (p.qtd > 0) { p.alav = (p.entrada * p.qtd) / p.margem; for (const k of ['fechada', 'saida', 'motivo']) delete p[k]; p.estado = 'aberta'; } // um reforço feito depois de o outro a fechar
+  if (!p.sobras.length) delete p.sobras;
+  return p;
+}
+
+export function juntarPosicao(a, b) {
+  const x = juntarAcontecimentos(a, b);
+  if (x.anulada || !(a.funding || b.funding)) return x;
+  const f = juntarFunding(a, b);
+  if (x.estado === 'aberta') f.fundingFeito = undefined;
+  if (JSON.stringify([x.funding, x.fundingFeito]) === JSON.stringify([f.funding, f.fundingFeito])) return x;
+  const y = { ...x, ...f, upd: Math.max(x.upd || 0, depois(a, b)) };
+  if (!y.fundingFeito) delete y.fundingFeito;
+  return y;
+}
+function juntarAcontecimentos(a, b) {
+  // Uma simulação recomeçada não volta por haver um dispositivo que ainda não sabia
+  if (a.anulada || b.anulada) { const x = a.anulada && b.anulada ? maisNovo(a, b) : a.anulada ? a : b, y = x === a ? b : a; return (x.upd || 0) > (y.upd || 0) || y.anulada ? x : { ...x, upd: depois(a, b) }; }
+  const novo = maisNovo(a, b);
+  if (!posicaoBoa(a) || !posicaoBoa(b)) return posicaoBoa(a) === posicaoBoa(b) ? novo : posicaoBoa(a) ? a : b;
+  const de = (p) => [...p.eventos, ...(p.sobras || [])], ea = de(a), eb = de(b), ka = new Set(ea.map(chave)), kb = new Set(eb.map(chave)), aTem = [...kb].every((k) => ka.has(k)), bTem = [...ka].every((k) => kb.has(k));
+  if (aTem && bTem) return novo; // aconteceu o mesmo nas duas: só mudou o stop ou o alvo, e vale o último
+  let x = aTem ? a : b;
+  if (!aTem && !bTem) {
+    // Do mesmo acontecimento nas duas, fica o que foi visto em direto, o primeiro e o que queria fechar mais
+    const todos = new Map(), melhor = (e, f) => (!!e.estimado !== !!f.estimado ? !e.estimado : e.t !== f.t ? e.t < f.t : (e.quer ?? e.qtd) !== (f.quer ?? f.qtd) ? (e.quer ?? e.qtd) > (f.quer ?? f.qtd) : JSON.stringify(e) < JSON.stringify(f));
+    for (const e of [...ea, ...eb]) { const k = chave(e), t = todos.get(k); if (!t || melhor(e, t)) todos.set(k, e); }
+    const abre = (e) => (e.tipo === 'abrir' ? 0 : 1);
+    x = refazer(novo, [...todos.values()].sort((e, f) => abre(e) - abre(f) || e.t - f.t || (chave(e) < chave(f) ? -1 : 1)));
+  }
+  return x === novo ? novo : { ...x, ...(x.estado === 'aberta' ? { stop: novo.stop, alvo: novo.alvo } : {}), upd: depois(a, b) };
+}
+
+// Uma ordem que já executou ou que se cancelou não volta a ficar à espera
+export function juntarOrdem(a, b) {
+  if (a.anulada || b.anulada) return juntarPosicao(a, b);
+  const espera = (o) => ['pendente', 'fecho', 'stop'].includes(o.estado), novo = maisNovo(a, b);
+  if (espera(a) === espera(b)) return novo;
+  const x = espera(a) ? b : a;
+  return x === novo ? novo : { ...x, upd: depois(a, b) };
+}

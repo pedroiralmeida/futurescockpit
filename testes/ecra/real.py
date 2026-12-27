@@ -18,7 +18,7 @@ async def prova(e, p, url):
     sk, sh = TestServer(k.app()), TestServer(h.app()); await sk.start_server(); await sh.start_server()
     C.Kraken.BASE = str(sk.make_url('')).rstrip('/'); C.Hyperliquid.BASE = C.Hyperliquid.BASE_TESTE = str(sh.make_url('')).rstrip('/')
     S.ORIGENS.append(url.rstrip('/')); d = S.Dados(tempfile.mkdtemp()); d.d['senha'] = S.resumo(SENHA); srv = TestServer(S.Servidor(d).app()); await srv.start_server(); casa = str(srv.make_url('')).rstrip('/')
-    await e.abrir(p, url, moeda='SOL'); pg = e.pg; px = await e.px(); KrakenFalsa.PX['PF_SOLUSD'] = HyperliquidFalsa.PX['SOL'] = px # as corretoras a fingir com o preço que a app vê
+    await e.abrir(p, url, moeda='SOL'); pg = e.pg; px = await e.px(); k.PX['PF_SOLUSD'] = h.PX['SOL'] = px # as corretoras a fingir com o preço que a app vê
     L, J, B = '#conta', '#caixa', '#ordem'; r = lambda m: f'{px * m:.2f}'.replace('.', ','); perto = lambda a, m: abs(a - px * m) < .02
     cta = lambda ms=900: e.toque(J + ' .d-fim .cta', ms); erro = lambda: e.txt(J + ' .o-erro')
     conta = lambda: e.toque('.ver-conta:visible' if e.movel else '#abrir-conta', 500)

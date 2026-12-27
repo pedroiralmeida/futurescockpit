@@ -55,9 +55,11 @@ function juntar(moeda, fonte, dados, px, var24, vol) {
   const m = moedas.get(moeda) || { moeda };
   m[fonte] = dados;
   const ordem = ['futuros', 'vista', 'hyperliquid'];
-  if (!m.de || ordem.indexOf(fonte) <= ordem.indexOf(m.de)) Object.assign(m, { px, var24, vol, de: fonte });
+  if (!m.de || ordem.indexOf(fonte) <= ordem.indexOf(m.de)) Object.assign(m, { px, var24, vol, de: fonte, t: Date.now() });
   moedas.set(moeda, m);
 }
+// O preço de uma moeda na lista, se ainda for de agora. Com uma bolsa em baixo, o dela fica parado.
+export const precoDaLista = (moeda, idade = 120000) => { const m = moedas.get(moeda); return m?.px > 0 && Date.now() - m.t < idade ? m.px : undefined; };
 
 async function listaFuturos() {
   const [simb, precos] = await Promise.all([simbolosFuturos(), pedir(`${FAPI}/fapi/v1/ticker/24hr`)]);
@@ -104,7 +106,7 @@ export async function garantirMoeda(moeda) {
   try {
     const t = await pedir(`${SPOT}/api/v3/ticker/24hr?symbol=${encodeURIComponent(moeda)}USDT`);
     juntar(moeda, 'vista', { s: t.symbol, e: 1 }, Number(t.lastPrice), Number(t.priceChangePercent) / 100, Number(t.quoteVolume));
-  } catch { moedas.set(moeda, { moeda, semGrafico: true }); }
+  } catch (e) { if (e.status) moedas.set(moeda, { moeda, semGrafico: true }); } // sem resposta nenhuma, volta-se a perguntar da próxima vez
   return moedas.get(moeda);
 }
 
@@ -113,6 +115,15 @@ export function fonteDe(moeda) {
   if (!m) return null;
   for (const f of ['futuros', 'vista', 'hyperliquid']) if (m[f]) return { fonte: f, ...m[f] };
   return null;
+}
+
+// O funding que já se pagou na Binance ou, se ela não tiver a moeda ou não responder, na Gate: [{ t, taxa }], do mais antigo para o mais recente
+export async function fundingDeFora(moeda, de, ate) {
+  await garantirMoeda(moeda);
+  const f = moedas.get(moeda)?.futuros;
+  if (f && !futurosBloqueados) try { return (await pedir(`${FAPI}/fapi/v1/fundingRate?symbol=${f.s}&startTime=${Math.floor(de)}&endTime=${Math.ceil(ate)}&limit=1000`)).map((x) => ({ t: x.fundingTime, taxa: Number(x.fundingRate) })); } catch { /* vai-se à Gate */ }
+  const j = await pedir(`https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=${encodeURIComponent(moeda)}_USDT&from=${Math.floor(de / 1000)}&to=${Math.ceil(ate / 1000)}&limit=1000`);
+  return j.map((x) => ({ t: x.t * 1000, taxa: Number(x.r) })).sort((a, b) => a.t - b.t);
 }
 
 // ---------- Velas ----------

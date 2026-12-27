@@ -105,6 +105,16 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 .moeda-atual { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 20px; letter-spacing: -.01em; } .moeda-atual svg { width: 9px; fill: var(--texto-2); }
 body.real #topo { box-shadow: inset 0 2px 0 var(--azul); }
 
+/* Uma linha no topo, só quando há alguma coisa que pode custar dinheiro */
+.alarme { flex: none; padding: 9px 16px; background: var(--short-fundo); color: #ffb3bd; font-size: 13.5px; line-height: 1.4; }
+.alarme a { color: #fff; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+@media (max-width: 1079px) { .alarme { order: -1; padding-top: calc(9px + env(safe-area-inset-top, 0px)); } body:has(.alarme:not([hidden])) :is(#topo, #g-topo, #g-ferramentas) { padding-top: 5px; } }
+
+/* A app não abriu: ver arranque.js */
+#avaria { position: fixed; inset: 0; z-index: 30; overflow: auto; display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px 20px; background: var(--fundo); }
+#avaria > div { width: min(440px, 100%); display: grid; gap: 14px; background: var(--painel); border-radius: 14px; padding: 22px 20px; }
+#avaria ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; border-radius: 10px; overflow: hidden; } #avaria li { background: var(--cartao); padding: 11px 14px; } #avaria li small { display: block; color: var(--texto-2); font-size: 13px; }
+
 /* Convite para instalar a app: só no telemóvel e só enquanto ela estiver aberta no browser */
 #instalar { display: none; }
 @media (max-width: 1079px) and (min-height: 481px) {
@@ -364,8 +374,8 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .pos { background: var(--cartao); border-radius: 12px; padding: 14px 16px 16px; display: grid; gap: 12px; } .pos .regua .baixo::before { background: var(--cartao); }
 .p-cab { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; } .p-cab button { text-align: left; line-height: 1.6; } .p-cab b { font-size: 16px; } .p-cab .s, .p-cab button > :is(.long, .short) { white-space: nowrap; }
 .p-cab button > :is(.long, .short), .t-titulo > :is(span.long, span.short) { font-size: 12px; font-weight: 600; padding: 3px 7px; border-radius: 6px; vertical-align: 1px; margin: 0 2px; } .p-cab button > .long, .t-titulo > span.long { background: var(--long-fundo); } .p-cab button > .short, .t-titulo > span.short { background: var(--short-fundo); }
-.p-ganho { text-align: right; line-height: 1.35; white-space: nowrap; } .p-ganho b { font-size: 17px; } .p-ganho span { font-size: 12px; color: var(--texto-2); display: block; }
-.p-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; } .p-nums div { display: grid; line-height: 1.45; } .p-nums dt { font-size: 12px; color: var(--texto-2); } .p-nums dd { white-space: nowrap; font-weight: 500; font-size: 13px; }
+.p-ganho { text-align: right; line-height: 1.35; white-space: nowrap; } .p-ganho b { font-size: 17px; } .p-ganho span { font-size: 12px; color: var(--texto-2); display: block; } .p-ganho.parado b { opacity: .5; }
+.p-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 10px; } .p-nums:has(> :nth-child(5)) { display: flex; flex-wrap: wrap; justify-content: space-between; } /* com o funding são cinco */ .p-nums div { display: grid; line-height: 1.45; } .p-nums dt { font-size: 12px; color: var(--texto-2); } .p-nums dd { white-space: nowrap; font-weight: 500; font-size: 13px; }
 /* O stop e o alvo à vista (um toque abre a janela para os mudar), as ordens de fecho à espera e o botão de fechar */
 .p-acoes { display: grid; gap: 8px; } .p-saidas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .p-saida { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px 0 12px; border-radius: 8px; background: var(--campo); font-size: 13px; color: var(--texto-2); text-align: left; white-space: nowrap; transition: background .15s; }

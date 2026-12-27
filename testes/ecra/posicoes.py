@@ -17,6 +17,9 @@ async def prova(e, p, url):
     ok(T + 'um cartão por posição', await pg.locator('.pos').count() == 2, await pg.locator('.pos').count())
     t = await e.txt(B + ' .p-saidas'); ok(T + 'o stop e o alvo estão à vista', junto(t).count(' ') and numero(t.split('Alvo')[0]) == round(px * 0.97) and numero(t.split('Alvo')[1]) == round(px * 1.04), t)
     t = await e.txt(S + ' .p-saidas'); ok(T + 'sem stop e sem alvo, diz-se', 'sem stop' in t and 'sem alvo' in t, t)
+    # Um stop que não se percebe não tira o que lá está
+    antes = (await e.estado())['sim']['posicoes']['a1']['stop']; await e.toque(B + ' .p-saidas button >> nth=0'); await pg.fill('#caixa input[aria-label="Preço do stop"]', '4,,9'); await e.toque(cta, 400)
+    ok(T + 'um stop que não se percebe: diz, e o que lá estava fica', 'Não percebo "4,,9"' in await e.txt('#caixa .o-erro') and (await e.estado())['sim']['posicoes']['a1']['stop'] == antes, await e.txt('#caixa .o-erro')); await e.toque('#caixa .d-fim button >> nth=0', 400)
     # Fechar a limite
     await e.toque(B + ' .p-fechar'); ok(T + 'janela de fechar', await e.txt('#caixa h2') == 'Fechar BTC long' and await e.txt(cta) == 'Fechar tudo a mercado', await e.txt('#caixa'))
     await e.toque('#caixa button:has-text("A limite")'); await e.toque('#caixa .seg >> nth=1 >> button:has-text("50 %")')

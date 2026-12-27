@@ -12,7 +12,7 @@ const abrir = () => (bd ||= new Promise((ok, mal) => {
   r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
 }).catch((e) => { bd = null; throw e; }));
 const espera = (r) => new Promise((ok, mal) => { r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
-export const podeGravar = () => !!globalThis.indexedDB;
+export const podeGravar = () => { try { return !!globalThis.indexedDB; } catch { return false; } }; // há browsers que nem deixam olhar para ela
 
 // Junta os bocados de tempo [de, ate] que se tocam
 export function unir(bocados) {

@@ -25,6 +25,7 @@
 <link rel="modulepreload" href="js/calculos.js">
 <link rel="modulepreload" href="js/conta.js">
 <link rel="modulepreload" href="js/contas.js">
+<link rel="modulepreload" href="js/copia.js">
 <link rel="modulepreload" href="js/corretoras.js">
 <link rel="modulepreload" href="js/desenhos.js">
 <link rel="modulepreload" href="js/ecra-conta.js">
@@ -34,7 +35,9 @@
 <link rel="modulepreload" href="js/ecra-posicoes.js">
 <link rel="modulepreload" href="js/ecra-resultados.js">
 <link rel="modulepreload" href="js/funding.js">
+<link rel="modulepreload" href="js/funding-pago.js">
 <link rel="modulepreload" href="js/grafico.js">
+<link rel="modulepreload" href="js/hora.js">
 <link rel="modulepreload" href="js/indicadores.js">
 <link rel="modulepreload" href="js/divergencias.js">
 <link rel="modulepreload" href="js/envios.js">
@@ -45,13 +48,16 @@
 <link rel="modulepreload" href="js/mercado.js">
 <link rel="modulepreload" href="js/oi.js">
 <link rel="modulepreload" href="js/pegas.js">
+<link rel="modulepreload" href="js/registos.js">
 <link rel="modulepreload" href="js/regua.js">
+<link rel="modulepreload" href="js/relogio.js">
 <link rel="modulepreload" href="js/rota.js">
 <link rel="modulepreload" href="js/saidas.js">
 <link rel="modulepreload" href="js/servidor.js">
 <link rel="modulepreload" href="js/sincronizar.js">
 <link rel="modulepreload" href="js/usar.js">
 <link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/vigia.js">
 <link rel="modulepreload" href="js/wallets.js">
 <link rel="modulepreload" href="js/vendor/lightweight-charts.mjs">
 </head>
@@ -67,6 +73,7 @@
   <button class="ver-conta icone so-movel" title="Conta e ligações" aria-label="Conta e ligações"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M12 5v14M19 5v14M3 9h4M10 15h4M17 8h4"/></svg></button>
 </header>
 <div id="instalar" hidden></div>
+<div id="alarme" class="alarme" role="alert" hidden></div>
 
 <main>
   <section id="moedas" aria-label="Moedas"></section>
@@ -117,6 +124,7 @@
 <dialog id="caixa"></dialog>
 <dialog id="troca" aria-label="Escolher moeda"><div class="t-cab"><h2>Escolher moeda</h2><button class="simples">Fechar</button></div><div id="troca-lista"></div></dialog>
 <noscript>Esta app precisa de JavaScript ligado.</noscript>
+<script src="js/arranque.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -2,11 +2,14 @@
 
 Todas fazem o mesmo, com os mesmos nomes:
   conta()                     saldos, posições e ordens
-  abrir(ordem)                a mercado ou limite, com margem isolada
+  abrir(ordem, registar)      a mercado ou limite, com margem isolada
   proteger(moeda, stop, alvo) põe ou troca o stop e o alvo, que ficam guardados na corretora
   fechar(moeda, fracao)       fecha uma parte ou tudo, a mercado
   fechar_limite(moeda, fracao, preco, pedido)   põe uma ordem limite que só fecha (reduce-only)
   cancelar(moeda, id)
+
+Uma resposta que se perde não quer dizer que a ordem não entrou. Quando isso acontece vai-se ver à corretora o que ficou, e só se diz que não se
+sabe (SemResposta) se nem assim se conseguir saber.
 
 Não há aqui nenhuma função para levantar ou transferir dinheiro, e não deve haver.
 """
@@ -23,11 +26,20 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+import aiohttp
+
 MERCADOS = json.loads((Path(__file__).resolve().parent.parent / "dados" / "mercados.json").read_text("utf-8"))["corretoras"]
 
 
 class Erro(Exception):
     """Erro que se pode mostrar tal e qual a quem usa a app."""
+
+
+class SemResposta(Erro):
+    """Não se sabe se a ordem chegou a entrar: a ligação falhou depois de ela ter seguido."""
+
+
+REDE = (aiohttp.ClientError, asyncio.TimeoutError)
 
 
 def acertar(x, passo, arredondar=ROUND_HALF_UP):
@@ -78,6 +90,7 @@ MARCA, MARCA_HL = "fcp-", "0xfc57097a"  # a Hyperliquid só aceita 16 bytes em h
 class Corretora:
     id = nome = ""
     teste = False  # há contas de teste?
+    DESVIO = 0.01  # até quanto é que o preço pode ter fugido do que se estava a ver, e o pior que se aceita numa ordem a mercado
 
     def __init__(self, http, cred):
         self.http, self.cred = http, cred
@@ -103,15 +116,23 @@ class Corretora:
     async def posicao(self, moeda):
         return next((p for p in (await self.conta())["posicoes"] if p["moeda"] == moeda), None)
 
-    async def esperar_posicao(self, moeda, qtd_antes, voltas=8):
-        """Depois de uma ordem a mercado, espera que a corretora mostre a posição já mudada."""
-        p = None
+    async def mudou_posicao(self, moeda, antes, voltas=8):
+        """Depois de uma ordem, espera que a corretora mostre a posição já mudada. Devolve se mudou, e a posição de agora. A ordem já seguiu:
+        uma leitura que falhe não pode deitar tudo abaixo, volta-se a ler."""
+        p, leu, ate = None, False, time.time() + 25
         for i in range(voltas):
-            p = await self.posicao(moeda)
-            if abs((p["qtd"] if p else 0) - qtd_antes) > 1e-12:
-                return p
+            if time.time() > ate:
+                break
+            try:
+                p, leu = await self.posicao(moeda), True
+                if abs((p["qtd"] if p else 0) - antes) > 1e-12:
+                    return True, p
+            except (Erro, *REDE):
+                pass
             await asyncio.sleep(0.25 + i * 0.1)
-        return p
+        if not leu:
+            raise SemResposta(f"A {self.nome} deixou de responder depois de a ordem seguir. Vê em Posições como ela ficou antes de a repetires.")
+        return False, p
 
     async def quantidade(self, ordem, ref):
         """Quantas unidades do mercado correspondem ao valor pedido, sempre arredondado para baixo."""
@@ -123,54 +144,126 @@ class Corretora:
             raise Erro(f"O mínimo de {ordem['moeda']} na {self.nome} é cerca de {pede:.2f} $.")
         return q
 
-    async def abrir(self, o):
+    async def preco_agora(self, moeda, lado):
+        """O preço a que uma ordem deste lado executava agora, por 1 moeda."""
+        m = self.mercado(moeda)
+        return await self._preco(m["s"], lado) / m.get("e", 1)
+
+    async def conferir_preco(self, o):
+        """O preço ainda é o que se estava a ver na app? E uma ordem limite não foi escrita com um zero a mais?"""
+        px, s = await self.preco_agora(o["moeda"], o["lado"]), 1 if o["lado"] == "long" else -1
+        if not px:
+            raise Erro(f"A {self.nome} não deu o preço atual de {o['moeda']}. Tenta outra vez.")
+        agora = texto(float(f"{px:.6g}"))
+        if o["tipo"] == "mercado" and o.get("visto") and abs(px / o["visto"] - 1) > self.DESVIO:
+            raise Erro(f"O preço já não é o que estavas a ver: agora está em {agora}. Se ainda quiseres abrir, carrega outra vez.")
+        if o["tipo"] == "limite" and s * (o["preco"] / px - 1) > self.DESVIO:
+            raise Erro(f"Com esse preço a ordem executava já, a mercado: o preço está em {agora}. Muda o preço da ordem, ou abre a mercado.")
+
+    async def abrir(self, o, registar=lambda antes, tinha: None):
+        """registar chama-se mesmo antes de a ordem seguir, com o tamanho da posição que já havia e se ela já tinha stop ou alvo: é com isso que o
+        servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr."""
         ja = await self.posicao(o["moeda"])
         if ja and ja["lado"] != o["lado"]:
             raise Erro(f"Já tens um {ja['lado']} em {o['moeda']} na {self.nome}. Fecha-o antes de abrir um {o['lado']}.")
+        await self.conferir_preco(o)
         if not ja:
             await self.alavancagem(o["moeda"], o["alav"])
         elif o["alav"] != round(ja["alav"]):
             o = {**o, "alav": ja["alav"]}  # reforço: fica com a alavancagem que a posição já tem
+        # Num reforço, o stop e o alvo que lá estavam têm o tamanho da posição antiga: também se trocam
+        antes, tinha, perdida = ja["qtd"] if ja else 0, bool(ja and (ja.get("stop") or ja.get("alvo"))), False
         if o["tipo"] == "limite":
-            return {"ordem": await self.limite(o), "antes": ja["qtd"] if ja else 0}
-        await self.mercado_agora(o)
-        p = await self.esperar_posicao(o["moeda"], ja["qtd"] if ja else 0)
-        if not p:
-            raise Erro("A corretora aceitou a ordem mas não mostrou a posição. Confirma no site dela antes de repetires.")
-        saida = {"entrada": p["entrada"], "posicao": p}
-        if o.get("stop") or o.get("alvo"):
+            registar(antes, tinha)
+            try:
+                return {"ordem": await self.limite(o), "antes": antes}
+            except (SemResposta, *REDE):
+                return {"ordem": await self.procurar(o, antes), "antes": antes}
+        registar(antes, tinha)
+        try:
+            await self.mercado_agora(o)
+        except (SemResposta, *REDE):
+            perdida = True  # pode ter entrado: vê-se pela posição
+        mudou, p = await self.mudou_posicao(o["moeda"], antes, 12 if perdida else 8)
+        if not mudou or not p:
+            raise SemResposta(f"A {self.nome} {'não respondeu' if perdida else 'aceitou a ordem'}, mas a posição não aparece. Vê em Posições antes de repetires." + (" Se ela ainda entrar, ponho-lhe o stop e o alvo." if o.get("stop") or o.get("alvo") else ""))
+        saida = {"entrada": p["entrada"], "posicao": p, "antes": antes}
+        if o.get("stop") or o.get("alvo") or tinha:
             for tentativa in range(2):
                 try:
                     await self.proteger(o["moeda"], o.get("stop") or p.get("stop"), o.get("alvo") or p.get("alvo"), p)
+                    saida["protegida"] = True
                     break
-                except Erro as e:
+                except (Erro, *REDE) as e:
                     if tentativa:
-                        saida["aviso"] = f"A posição abriu, mas o stop ou o alvo não ficou na {self.nome}: {e} Põe-o já na posição."
+                        saida["aviso"] = f"A posição abriu, mas o stop ou o alvo ainda não ficou na {self.nome}: {str(e) or 'não respondeu a tempo.'} O servidor vai continuar a tentar."
                     await asyncio.sleep(0.8)
+                    try:  # o que já tiver ficado não se põe outra vez
+                        p = await self.posicao(o["moeda"]) or p
+                    except (Erro, *REDE):
+                        pass
         return saida
 
-    async def ajustar(self, moeda, stop, alvo):
-        p = await self.posicao(moeda)
-        if not p:
-            raise Erro("Essa posição já não está aberta.")
-        await self.proteger(moeda, p.get("stop") if stop is ... else stop, p.get("alvo") if alvo is ... else alvo, p)
+    async def procurar(self, o, antes):
+        """Uma ordem limite de que não veio resposta: vê se ela ficou lá, pela identificação que se lhe deu."""
+        for i in range(6):
+            await asyncio.sleep(1 + i * 0.5)
+            try:
+                conta = await self.conta()
+            except (Erro, *REDE):
+                continue
+            x = next((x for x in conta["ordens"] if x.get("pedido") == self.identificar(o["pedido"])), None)
+            if x:
+                return x["id"]
+            p = next((p for p in conta["posicoes"] if p["moeda"] == o["moeda"] and p["lado"] == o["lado"]), None)
+            if p and p["qtd"] > antes * 1.000001:  # executou logo
+                return ""
+        raise SemResposta(f"A {self.nome} não respondeu, e a ordem não aparece na lista dela. Vê em Posições antes de a repetires.")
+
+    @staticmethod
+    def identificar(pedido):
+        """Como a corretora mostra a identificação que se deu a uma ordem"""
+        return pedido
 
     async def fechar(self, moeda, fracao):
+        """Fecha uma parte ou tudo. As ordens só reduzem, por isso repetir a de fechar tudo nunca abre uma posição ao contrário: insiste-se até
+        não sobrar nada."""
         p = await self.posicao(moeda)
         if not p:
             raise Erro("Essa posição já não está aberta.")
-        r = await self.regras(self.mercado(moeda)["s"])
+        r, tinha = await self.regras(self.mercado(moeda)["s"]), p["qtd"]
         tudo = fracao >= 0.999
         q = Decimal(str(p["qtd_mercado"])) if tudo else acertar(p["qtd_mercado"] * fracao, r["lote"], ROUND_DOWN)
         if q <= 0:
             raise Erro("Essa parte é mais pequena do que o mínimo da corretora. Fecha uma parte maior.")
-        await self.reduzir(moeda, p, q)
-        depois = await self.esperar_posicao(moeda, p["qtd"])
-        if not depois or depois["lado"] != p["lado"]:
-            await self.limpar(moeda)  # sem posição, um stop esquecido podia mais tarde mexer numa posição nova
-        elif p.get("stop") or p.get("alvo"):
-            await self.proteger(moeda, p.get("stop"), p.get("alvo"), depois)
-        return {"resta": depois["qtd"] if depois else 0}
+        depois = p
+        for tentativa in range(4 if tudo else 1):
+            voltas, erro = 8, None
+            try:
+                await self.reduzir(moeda, depois, q)
+            except (SemResposta, *REDE) as e:
+                voltas, erro = 12, e  # pode ter entrado
+            except Erro:
+                if not tentativa:
+                    raise
+                voltas = 2
+            mudou, x = await self.mudou_posicao(moeda, depois["qtd"], voltas)
+            if not x or x["lado"] != p["lado"]:
+                depois = None
+                break
+            if not tudo and not mudou:
+                raise SemResposta(f"A {self.nome} {'não respondeu' if erro else 'aceitou a ordem'}, mas a posição está na mesma. Vê em Posições antes de repetires.")
+            depois, q = x, Decimal(str(x["qtd_mercado"]))
+        saida = {"resta": depois["qtd"] if depois else 0, "fechou": 1 - (depois["qtd"] if depois else 0) / tinha}
+        # Daqui para a frente a ordem de fechar já está feita: o que falhar arruma-se depois, e não pode parecer que não fechou
+        try:
+            if not depois:
+                await self.limpar(moeda)  # sem posição, um stop esquecido podia mais tarde mexer numa posição nova
+            elif p.get("stop") or p.get("alvo"):
+                await self.proteger(moeda, p.get("stop"), p.get("alvo"), depois)
+        except (Erro, *REDE) as e:
+            saida["arrumar"] = str(e) or "não respondeu a tempo"
+        return saida
 
     async def _parte(self, moeda, fracao, preco, tipo):
         """O que é preciso para pôr uma ordem que só fecha (reduce-only) uma parte da posição de agora: a posição, a quantidade e o preço, já nas
@@ -196,28 +289,47 @@ class Corretora:
         ref = await self._preco_fecho(m["s"], p["lado"])
         if not ref:
             raise Erro(f"A {self.nome} não deu o preço atual de {moeda}. Tenta outra vez.")
-        return p, q, px, ref, texto(float(f"{ref / e:.6g}"))
+        return p, q, px, ref, texto(float(f"{ref / e:.6g}")), {o["id"] for o in conta["ordens"]}
+
+    async def _pos_parte(self, moeda, p, q, px, tipo, antes, por):
+        """Põe uma ordem que só fecha uma parte e devolve o número dela. Se a resposta se perder, vai ver se ela ficou lá: um "não sei" a quem
+        acabou de pôr um stop não serve de nada."""
+        try:
+            return str(await por)
+        except (SemResposta, *REDE):
+            pass
+        for i in range(6):
+            await asyncio.sleep(1 + i * 0.5)
+            try:
+                ordens = (await self.conta())["ordens"]
+            except (Erro, *REDE):
+                continue
+            x = next((o for o in ordens if o.get("tipo") == tipo and o["moeda"] == moeda and o["lado"] == p["lado"] and o["id"] not in antes and abs(o["qtd_mercado"] - float(q)) <= float(q) * 1e-6
+                      and abs(o["preco"] * self.mercado(moeda).get("e", 1) / float(px) - 1) < 1e-6), None)
+            if x:
+                return x["id"]
+        raise SemResposta(f"A {self.nome} não respondeu, e a ordem não aparece na lista dela. Vê em Posições antes de a repetires.")
 
     async def fechar_limite(self, moeda, fracao, preco, pedido):
         """Põe uma ordem limite que só fecha, do lado contrário ao da posição. O preço tem de ficar para lá do preço atual (acima num
         long, abaixo num short): do lado de cá executava-se logo, como uma ordem a mercado."""
-        p, q, px, ref, agora = await self._parte(moeda, fracao, preco, "fecho")
+        p, q, px, ref, agora, antes = await self._parte(moeda, fracao, preco, "fecho")
         longo = p["lado"] == "long"
         if float(px) <= ref if longo else float(px) >= ref:
             raise Erro(f"Para fechar um {p['lado']} a limite, o preço tem de ficar {'acima' if longo else 'abaixo'} do atual ({agora}). "
                        f"{'Abaixo' if longo else 'Acima'} disso a ordem fechava logo: usa “A mercado”.")
-        oid = await self.limite_fecho(moeda, p, q, px, pedido)
+        oid = await self._pos_parte(moeda, p, q, px, "fecho", antes, self.limite_fecho(moeda, p, q, px, pedido))
         self.por_ver = {k: t for k, t in self.por_ver.items() if time.time() - t < 600}
         self.por_ver[str(oid)] = time.time()
         return {"ordem": oid}
 
     async def stop_parcial(self, moeda, fracao, preco, pedido):
         """Põe um stop que só fecha uma parte da posição, a mercado, quando o preço mark lá chegar."""
-        p, q, px, ref, agora = await self._parte(moeda, fracao, preco, "stop")
+        p, q, px, ref, agora, antes = await self._parte(moeda, fracao, preco, "stop")
         longo = p["lado"] == "long"
         if float(px) >= ref if longo else float(px) <= ref:
             raise Erro(f"O stop de um {p['lado']} tem de ficar {'abaixo' if longo else 'acima'} do preço atual ({agora}). {'Acima' if longo else 'Abaixo'} disso disparava logo.")
-        return {"ordem": await self.por_stop(moeda, p, q, px, pedido)}
+        return {"ordem": await self._pos_parte(moeda, p, q, px, "stop", antes, self.por_stop(moeda, p, q, px, pedido))}
 
     def fecho_lido(self, oid, reduz, *resto, tipo="fecho"):
         """Uma ordem de fecho (limite ou stop parcial) lida da corretora. reduz é o que a corretora diz dela. Se foi posta por aqui para só
@@ -234,6 +346,24 @@ class Corretora:
     def preco_certo(px, regras):
         """O preço, já nas unidades do mercado, acertado ao passo dele."""
         return acertar(px, regras["passo"])
+
+    async def proteger(self, moeda, stop, alvo, p, so=("stop", "alvo")):
+        """Põe ou troca o stop e o alvo. Primeiro entra o novo e só depois sai o antigo, para a posição nunca ficar sem ele. Se um não entrar, o
+        antigo fica onde estava, e o outro põe-se na mesma. so: mexer só num deles."""
+        erro = None
+        for que, px in (("stop", stop), ("alvo", alvo)):
+            if que not in so:
+                continue
+            try:
+                if px:
+                    await self.por_saida(moeda, que, px, p)
+                for s in p["saidas"]:
+                    if s["que"] == que:
+                        await self.cancelar(moeda, s["id"])
+            except (Erro, *REDE) as e:
+                erro = erro or e
+        if erro:
+            raise erro
 
     async def _preco_fecho(self, simbolo, lado):
         """O melhor preço do lado onde a ordem de fecho ia executar já: as compras para fechar um long, as vendas para um short."""
@@ -297,13 +427,13 @@ class Kraken(Corretora):
             if o.get("stopPrice") and str(o.get("cliOrdId") or o.get("cli_ord_id") or "").startswith(MARCA):  # a documentação diz cliOrdId, mas há respostas com o outro nome
                 ordens.append(self.fecho_lido(o["order_id"], o.get("reduceOnly"), moeda, "long" if o["side"] == "sell" else "short", o["stopPrice"], numero(o.get("unfilledSize")), e, instante(o.get("receivedTime")), tipo="stop"))
             elif o.get("reduceOnly") and o.get("stopPrice"):
-                saidas.setdefault(moeda, []).append({"id": o["order_id"], "que": "alvo" if o["orderType"] == "take_profit" else "stop", "preco": o["stopPrice"] / e})
+                saidas.setdefault(moeda, []).append({"id": o["order_id"], "que": "alvo" if o["orderType"] == "take_profit" else "stop", "preco": o["stopPrice"] / e, "qtd": numero(o.get("unfilledSize"))})
             elif o.get("limitPrice") and (o.get("reduceOnly") or o["order_id"] in self.por_ver):  # limite que só fecha: uma venda fecha um long
                 ordens.append(self.fecho_lido(o["order_id"], o.get("reduceOnly"), moeda, "long" if o["side"] == "sell" else "short", o["limitPrice"], numero(o.get("unfilledSize")), e, instante(o.get("receivedTime"))))
             elif o.get("limitPrice"):
                 falta = numero(o.get("unfilledSize"))
                 ordens.append({"id": o["order_id"], "corretora": self.id, "moeda": moeda, "lado": "long" if o["side"] == "buy" else "short",
-                               "preco": o["limitPrice"] / e, "valor": falta * o["limitPrice"], "alav": None})
+                               "preco": o["limitPrice"] / e, "valor": falta * o["limitPrice"], "alav": None, "pedido": o.get("cliOrdId") or o.get("cli_ord_id")})
         posicoes = []
         for p in pos["openPositions"]:
             moeda, q = self.moedas.get(p["symbol"].upper()), numero(p["size"])
@@ -316,6 +446,10 @@ class Kraken(Corretora):
     def _pos(self, moeda, lado, q, px, e, alav, margem, saidas, **extra):
         def ultimo(que):
             return next((s["preco"] for s in reversed(saidas) if s["que"] == que), None)
+        # Que parte da posição é que o stop fecha: se ela cresceu por fora da app, o stop que lá estava não chega para tudo
+        stops = [s.get("qtd") for s in saidas if s["que"] == "stop"]
+        if stops and None not in stops:
+            extra["cobre"] = min(1.0, sum(stops) / q)
         return {"id": f"{self.id}:{moeda}", "corretora": self.id, "moeda": moeda, "lado": lado, "qtd": q * e, "qtd_mercado": q, "entrada": px / e,
                 "alav": alav, "margem": margem, "stop": ultimo("stop"), "alvo": ultimo("alvo"), "saidas": saidas, **extra}
 
@@ -357,16 +491,11 @@ class Kraken(Corretora):
         j = await self._ordem(orderType="stp", symbol=self.mercado(moeda)["s"], side="sell" if p["lado"] == "long" else "buy", size=texto(q), stopPrice=texto(px), triggerSignal="mark", reduceOnly="true", cliOrdId=MARCA + pedido)
         return j["order_id"]
 
-    async def proteger(self, moeda, stop, alvo, p):
+    async def por_saida(self, moeda, que, px, p):
         m = self.mercado(moeda)
         r, e = await self.regras(m["s"]), m.get("e", 1)
-        # Primeiro põe as novas e só depois tira as antigas, para a posição nunca ficar sem stop
-        for que, px in (("stp", stop), ("take_profit", alvo)):
-            if px:
-                await self._ordem(orderType=que, symbol=m["s"], side="sell" if p["lado"] == "long" else "buy", size=texto(p["qtd_mercado"]),
-                                  stopPrice=texto(acertar(px * e, r["passo"])), triggerSignal="mark", reduceOnly="true", cliOrdId=str(uuid.uuid4()))
-        for s in p["saidas"]:
-            await self.cancelar(moeda, s["id"])
+        await self._ordem(orderType="stp" if que == "stop" else "take_profit", symbol=m["s"], side="sell" if p["lado"] == "long" else "buy", size=texto(p["qtd_mercado"]),
+                          stopPrice=texto(acertar(px * e, r["passo"])), triggerSignal="mark", reduceOnly="true", cliOrdId=str(uuid.uuid4()))
 
     async def limpar(self, moeda):
         """Sem posição, tira tudo o que só servia para a fechar: o stop, o alvo e as ordens limite de fecho."""
@@ -422,7 +551,7 @@ class Bitstamp(Corretora):
     def _motivo(j, estado):
         j = j if isinstance(j, dict) else {}
         if str(j.get("code", "")).startswith("API00"):
-            return "A Bitstamp não aceitou a chave. Confirma a chave, o segredo e se a chave está ativa."
+            return "A Bitstamp não aceitou a chave. Confirma a chave, o segredo, se a chave está ativa e se a hora do computador do servidor está certa."
         m = j.get("reason") or j.get("message") or j.get("detail") or f"erro {estado}"
         while isinstance(m, (dict, list)):
             m = next(iter(m.values() if isinstance(m, dict) else m), "")
@@ -457,12 +586,12 @@ class Bitstamp(Corretora):
                 ordens.append(self.fecho_lido(o["id"], o.get("reduce_only"), moeda, "long" if str(o["type"]) == "1" else "short", numero(o["stop_price"]), numero(o["amount"]), 1, instante(o.get("datetime")), tipo="stop"))
             elif o.get("reduce_only") and o.get("stop_price"):
                 que = "alvo" if "TAKE_PROFIT" in o.get("subtype", "") else "stop"
-                saidas.setdefault(moeda, []).append({"id": str(o["id"]), "que": que, "preco": numero(o["stop_price"])})
+                saidas.setdefault(moeda, []).append({"id": str(o["id"]), "que": que, "preco": numero(o["stop_price"]), "qtd": numero(o.get("amount"))})
             elif o.get("reduce_only") or str(o["id"]) in self.por_ver:  # limite que só fecha: uma venda (tipo 1) fecha um long
                 ordens.append(self.fecho_lido(o["id"], o.get("reduce_only"), moeda, "long" if str(o["type"]) == "1" else "short", numero(o["price"]), numero(o["amount"]), 1, instante(o.get("datetime"))))
             else:
                 ordens.append({"id": str(o["id"]), "corretora": self.id, "moeda": moeda, "lado": "long" if str(o["type"]) == "0" else "short",
-                               "preco": numero(o["price"]), "valor": numero(o["amount"]) * numero(o["price"]), "alav": numero(o.get("leverage")) or None})
+                               "preco": numero(o["price"]), "valor": numero(o["amount"]) * numero(o["price"]), "alav": numero(o.get("leverage")) or None, "pedido": o.get("client_order_id")})
         vistas = {str(o["id"]) for o in ords}
         for oid, n in self.novas.items():
             if oid in vistas or oid in self.mortas:
@@ -470,7 +599,7 @@ class Bitstamp(Corretora):
             if n["que"] in ("fecho", "parcial"):
                 ordens.append({**fecho(self.id, oid, n["moeda"], n["lado"], n["preco"], n["qtd"], 1, int(n["t"] * 1000)), "tipo": "fecho" if n["que"] == "fecho" else "stop"})
             else:
-                saidas.setdefault(n["moeda"], []).append({"id": oid, "que": n["que"], "preco": n["preco"]})
+                saidas.setdefault(n["moeda"], []).append({"id": oid, "que": n["que"], "preco": n["preco"], "qtd": n["qtd"]})
         posicoes = []
         for p in pos:
             moeda, q = self.moedas.get(self._simbolo(p["market"])), abs(numero(p["size"]))
@@ -524,17 +653,12 @@ class Bitstamp(Corretora):
         self.novas[oid] = {"moeda": moeda, "que": "parcial", "lado": p["lado"], "preco": float(px), "qtd": float(q), "t": time.time()}
         return oid
 
-    async def proteger(self, moeda, stop, alvo, p):
+    async def por_saida(self, moeda, que, px, p):
         s = self.mercado(moeda)["s"]
-        r = await self.regras(s)
-        for que, px in (("STOP_LOSS", stop), ("TAKE_PROFIT", alvo)):
-            if px:
-                px = acertar(px, r["passo"])
-                oid = await self._ordem("short" if p["lado"] == "long" else "long", s, "mercado", subtype=que, amount=texto(p["qtd_mercado"]), leverage=texto(p["alav"]),
-                                        stop_price=texto(px), trigger="MARK_PRICE", reduce_only="true", client_order_id=str(uuid.uuid4()))
-                self.novas[oid] = {"moeda": moeda, "que": "stop" if que == "STOP_LOSS" else "alvo", "preco": float(px), "t": time.time()}
-        for x in p["saidas"]:
-            await self.cancelar(moeda, x["id"])
+        px = acertar(px, (await self.regras(s))["passo"])
+        oid = await self._ordem("short" if p["lado"] == "long" else "long", s, "mercado", subtype="STOP_LOSS" if que == "stop" else "TAKE_PROFIT", amount=texto(p["qtd_mercado"]), leverage=texto(p["alav"]),
+                                stop_price=texto(px), trigger="MARK_PRICE", reduce_only="true", client_order_id=str(uuid.uuid4()))
+        self.novas[oid] = {"moeda": moeda, "que": que, "preco": float(px), "qtd": float(p["qtd_mercado"]), "t": time.time()}
 
     async def limpar(self, moeda):
         """Sem posição, tira tudo o que só servia para a fechar: o stop, o alvo e as ordens limite de fecho."""
@@ -556,7 +680,6 @@ class Hyperliquid(Corretora):
     """Usa a biblioteca oficial da Hyperliquid para assinar. A chave é a de uma API wallet: negoceia, mas não levanta dinheiro."""
     id, nome, teste = "hyperliquid", "Hyperliquid", True
     BASE, BASE_TESTE = "https://api.hyperliquid.xyz", "https://api.hyperliquid-testnet.xyz"
-    DESVIO = 0.01  # numa ordem a mercado, aceita no máximo um preço 1% pior
 
     def __init__(self, http, cred):
         super().__init__(http, cred)
@@ -643,12 +766,12 @@ class Hyperliquid(Corretora):
             if o.get("isTrigger") and str(o.get("cloid") or "").startswith(MARCA_HL):
                 ordens.append(self.fecho_lido(o["oid"], o.get("reduceOnly"), moeda, "long" if o["side"] == "A" else "short", numero(o["triggerPx"]), numero(o["sz"]), e, int(numero(o.get("timestamp"))) or None, tipo="stop"))
             elif o.get("isTrigger"):
-                saidas.setdefault(moeda, []).append({"id": str(o["oid"]), "que": "alvo" if "Take Profit" in o.get("orderType", "") else "stop", "preco": numero(o["triggerPx"]) / e})
+                saidas.setdefault(moeda, []).append({"id": str(o["oid"]), "que": "alvo" if "Take Profit" in o.get("orderType", "") else "stop", "preco": numero(o["triggerPx"]) / e, "qtd": None if o.get("isPositionTpsl") or not numero(o.get("sz")) else numero(o["sz"])})
             elif o.get("reduceOnly") or str(o["oid"]) in self.por_ver:  # limite que só fecha: uma venda (lado A) fecha um long
                 ordens.append(self.fecho_lido(o["oid"], o.get("reduceOnly"), moeda, "long" if o["side"] == "A" else "short", numero(o["limitPx"]), numero(o["sz"]), e, int(numero(o.get("timestamp"))) or None))
             else:
                 ordens.append({"id": str(o["oid"]), "corretora": self.id, "moeda": moeda, "lado": "long" if o["side"] == "B" else "short",
-                               "preco": numero(o["limitPx"]) / e, "valor": numero(o["sz"]) * numero(o["limitPx"]), "alav": None})
+                               "preco": numero(o["limitPx"]) / e, "valor": numero(o["sz"]) * numero(o["limitPx"]), "alav": None, "pedido": o.get("cloid")})
         posicoes = []
         for x in est["assetPositions"]:
             p = x["position"]
@@ -667,13 +790,19 @@ class Hyperliquid(Corretora):
         except Erro:
             raise
         except Exception as e:
-            raise Erro(f"A ligação à Hyperliquid falhou: {type(e).__name__}. Vê no site dela se a ordem entrou antes de repetires.") from e
+            if 400 <= getattr(e, "status_code", 0) < 500:  # respondeu, e a dizer que não
+                raise Erro(f"A Hyperliquid recusou o pedido: erro {e.status_code}.") from e
+            raise SemResposta(f"A ligação à Hyperliquid falhou: {type(e).__name__}. Vê em Posições se a ordem entrou antes de repetires.") from e
 
     async def alavancagem(self, moeda, alav):
         await self._fazer("update_leverage", int(alav), self.mercado(moeda)["s"], False)
 
-    async def _preco(self, simbolo):
+    async def _preco(self, simbolo, lado=""):
         return numero((await self.info(type="allMids"))[simbolo])
+
+    @staticmethod
+    def identificar(pedido):
+        return "0x" + hashlib.sha256(pedido.encode()).hexdigest()[:32]
 
     async def _preco_fecho(self, simbolo, lado):
         return await self._preco(simbolo)  # aqui só há o preço do meio, que serve para os dois lados
@@ -699,8 +828,9 @@ class Hyperliquid(Corretora):
         s, e = m["s"], m.get("e", 1)
         r = await self.regras(s)
         px = self.preco_valido(o["preco"] * e, r["casas"])
+        from hyperliquid.utils.types import Cloid
         q = float(await self.quantidade(o, px))
-        ordens = [{"coin": s, "is_buy": o["lado"] == "long", "sz": q, "limit_px": px, "reduce_only": False, "order_type": {"limit": {"tif": "Gtc"}}}]
+        ordens = [{"coin": s, "is_buy": o["lado"] == "long", "sz": q, "limit_px": px, "reduce_only": False, "order_type": {"limit": {"tif": "Gtc"}}, "cloid": Cloid.from_str(self.identificar(o["pedido"]))}]
         # Aqui o stop e o alvo vão agarrados à ordem: a própria Hyperliquid ativa-os quando ela executar
         ordens += [self._saida(s, o["lado"], q, que, o[k] * e, r["casas"]) for que, k in (("tp", "alvo"), ("sl", "stop")) if o.get(k)]
         est = await self._fazer("bulk_orders", ordens, None, "normalTpsl" if len(ordens) > 1 else "na")
@@ -737,15 +867,11 @@ class Hyperliquid(Corretora):
             raise Erro("A Hyperliquid aceitou o stop mas não o mostra. Vê no site dela se ele entrou antes de repetires.")
         return str(oid)
 
-    async def proteger(self, moeda, stop, alvo, p):
+    async def por_saida(self, moeda, que, px, p):
         m = self.mercado(moeda)
-        s, e = m["s"], m.get("e", 1)
-        r = await self.regras(s)
-        novas = [self._saida(s, p["lado"], p["qtd_mercado"], que, px * e, r["casas"]) for que, px in (("tp", alvo), ("sl", stop)) if px]
-        if novas:
-            await self._fazer("bulk_orders", novas, None, "positionTpsl")  # agarradas à posição: acompanham o tamanho dela
-        for x in p["saidas"]:
-            await self.cancelar(moeda, x["id"])
+        r = await self.regras(m["s"])
+        # Agarrada à posição: acompanha o tamanho dela
+        await self._fazer("bulk_orders", [self._saida(m["s"], p["lado"], p["qtd_mercado"], "sl" if que == "stop" else "tp", px * m.get("e", 1), r["casas"])], None, "positionTpsl")
 
     async def limpar(self, moeda):
         s = self.mercado(moeda)["s"]

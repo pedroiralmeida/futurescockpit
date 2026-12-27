@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { certo, perto, fim } from './base.mjs';
 import { NIVEIS, precoNoNivel, arrumarNomes, corLegivel, acertar, pontaPerto, somar, vwap, perfil } from '../js/calculos.js';
-import { eixoCurto } from '../js/util.js';
+import { eixoCurto, lerNumero, DINHEIRO } from '../js/util.js';
 
 // ---------- Fibonacci: os preços que o TradingView mostra numa retração da SOL de 70,88 a 51,96 ----------
 const TV = { 1.618: 82.57, 1.25: 75.61, 1: 70.88, 0.914: 69.25, 0.886: 68.72, 0.786: 66.83, 0.75: 66.15, 0.66: 64.45, 0.618: 63.65, 0.58: 62.93, 0.5: 61.42, 0.382: 59.19, 0.236: 56.43, 0.114: 54.12, 0: 51.96 };
@@ -99,6 +99,12 @@ certo('perfil: velas sem amplitude contam na linha delas', perto(perfil([k(1, 1,
 certo('perfil: sem dados devolve null', perfil([]) === null && perfil([k(1, 1, 5)]) === null);
 q = perfil(velas, { linhas: 24 });
 certo('perfil: não perde volume', perto(q.soma, velas.reduce((s, v) => s + v.v, 0), 1e-12));
+// ---------- Ler o que se escreve num campo ----------
+const lidos = [['61,24', 61.24], ['61.24', 61.24], ['0,09601', 0.09601], ['0.0', 0], ['.5', 0.5], ['61,', 61], ['49 751,1', 49751.1], ['49.751,1', 49751.1], ['49,751.1', 49751.1], ['1.234.567', 1234567], [' 1 000 $', 1000]];
+certo('ler um número, com vírgula, ponto ou milhares', lidos.every(([t, v]) => lerNumero(t) === v), lidos.map(([t]) => [t, lerNumero(t)]));
+const maus = ['61,,24', '61..24', '1,2,3', '49.75,1', '61x', '.', ',', '-', '', 'Infinity', '1e5', '0x10']; certo('  o que não se percebe não passa por outro número', maus.every((t) => Number.isNaN(lerNumero(t))), maus.map((t) => [t, lerNumero(t)]));
+certo('  "50.000" num preço é o que estiver mais perto do de agora', [['50.000', 50113, 50000], ['50,000', 50113, 50000], ['3.450', 2990, 3450], ['1.234', 1.2, 1.234], ['61.240', 61, 61.24], ['0.096', 0.1, 0.096], ['50.000', NaN, 50]].every(([t, p, v]) => lerNumero(t, p) === v));
+certo('  e num valor em dólares são cinquenta mil', [['50.000', 50000], ['1.500,50', 1500.5], ['1500', 1500], ['0.500', 0.5], ['99,90', 99.9]].every(([t, v]) => lerNumero(t, DINHEIRO) === v));
 // ---------- Eixos de números grandes ----------
 const x1 = eixoCurto(), semFino = (l) => l.map((t) => t.replace(/[\u202f\u00a0]/g, ' ')).join(' | ');
 certo('eixo: antes de haver marcas, o valor vai em poucas letras', x1.formatter(4193456).replace(/\s/g, ' ') === '4,2 M', x1.formatter(4193456));

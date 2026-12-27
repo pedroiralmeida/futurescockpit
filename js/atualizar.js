@@ -40,6 +40,9 @@ export async function procurar() {
   return w.state === 'activated' ? 'nova' : 'erro';
 }
 
+// Esta versão abriu e já está a vigiar as posições: se a próxima não abrir, é a esta que se volta (ver sw.js)
+export const abriu = () => { sw?.ready.then((r) => r.active?.postMessage(`abriu ${minha}`)); };
+
 export function iniciarAtualizacoes(versao, ocupado) {
   aMeio = ocupado; minha = `futurescockpit-v${versao}`;
   if (!sw) return;

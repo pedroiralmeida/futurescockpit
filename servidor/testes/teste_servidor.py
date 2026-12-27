@@ -127,7 +127,7 @@ async def principal():
         await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
         f.falhar_stop = 9
         e, j, _ = await p("POST", "/ordens", {**ordem, "corretora": i})
-        ver(f"{i}: avisa se o stop não ficar", e == 200 and "stop ou o alvo não ficou" in j.get("aviso", ""), j)
+        ver(f"{i}: avisa se o stop não ficar", e == 200 and "stop ou o alvo ainda não ficou" in j.get("aviso", ""), j)
         f.falhar_stop = 0
         await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
         ver(f"{i}: fechar o que não existe", "já não está aberta" in (await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1}))[1]["detail"])
@@ -168,7 +168,7 @@ async def principal():
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
     # ---------- Ordens limite que só fecham ----------
-    ver("versão com os stops parciais", (await p("GET", "/estado"))[1]["versao"] == "1.2")
+    ver("versão com os stops parciais", (await p("GET", "/estado"))[1]["versao"] == "1.3")
     certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
     datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
              "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}

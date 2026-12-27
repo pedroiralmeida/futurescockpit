@@ -134,7 +134,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
     const i = ts.findIndex((x) => x.id === t.id);
     antes.disabled = i <= 0; depois.disabled = i >= ts.length - 1;
     tTitulo.replaceChildren(el('b', {}, t.moeda), ' ', el(`span.${t.lado}`, {}, `${t.lado === 'long' ? 'Long' : 'Short'} ${num(t.alav, t.alav % 1 > 0.05 ? 1 : 0)}x`), ' ', el(`b.${cor(t.pnl)}`, {}, dolarSinal(t.pnl)), el('span.s', {}, ` ${pctSinal(t.daMargem, 1)} da margem`));
-    tDados.textContent = `${dolar(t.valor)} na ${nomeCorretora(t.corretora)}. Entrada a ${preco(t.entrada)}, em ${diaHora(t.aberta)}. ${maiuscula(MOTIVOS[t.motivo] || t.motivo)} a ${preco(t.saida)}, ${duracao(t.fechada - t.aberta)} depois${t.estimado ? ', com a app fechada' : ''}. Comissões: ${dolar(t.comissoes)}.`;
+    tDados.textContent = `${dolar(t.valor)} na ${nomeCorretora(t.corretora)}. Entrada a ${preco(t.entrada)}, em ${diaHora(t.aberta)}. ${maiuscula(MOTIVOS[t.motivo] || t.motivo)} a ${preco(t.saida)}, ${duracao(t.fechada - t.aberta)} depois${t.estimado ? ', com a app fechada' : ''}. Comissões: ${dolar(t.comissoes)}.${Math.abs(t.funding) >= 0.005 ? ` Funding: ${t.fundingEstimado ? '≈\u202f' : ''}${dolarSinal(t.funding)}.` : ''}`;
     // Por baixo das velas, o RSI, o open interest e as liquidações dessa altura, se houver altura para eles
     if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const h = tTela.clientHeight, cabe = h > 340; return { preco: true, rsi: cabe, oi: cabe, liq: cabe, peso: h < 520 ? 0.4 : 0.46, maximiza: true }; },
       aoMaximizar: () => { grafico.montar(); mudouAberto(); },

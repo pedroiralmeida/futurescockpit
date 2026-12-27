@@ -71,7 +71,7 @@ async function listaFuturos() {
 async function listaVista() {
   const precos = await pedir(`${SPOT}/api/v3/ticker/24hr?type=MINI`, { espera: 20000 });
   for (const t of precos) {
-    if (!t.symbol.endsWith('USDT') || !(Number(t.quoteVolume) > 0)) continue;
+    if (!t.symbol.endsWith('USDT') || !(Number(t.quoteVolume) > 0) || t.closeTime < Date.now() - 864e5) continue; // os que já saíram de lá continuam na lista, com o preço parado
     const { moeda, e } = limparBase(t.symbol.slice(0, -4));
     juntar(moeda, 'vista', { s: t.symbol, e }, Number(t.lastPrice) / e, Number(t.lastPrice) / Number(t.openPrice) - 1, Number(t.quoteVolume));
   }

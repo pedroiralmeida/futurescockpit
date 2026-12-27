@@ -21,6 +21,7 @@ export function limpar(nome) {
   s = s.toUpperCase();
   return { moeda: NOMES[s] || s, e };
 }
+const ESTAVEIS = new Set(['USDC', 'USD1', 'FDUSD', 'TUSD', 'DAI', 'USDE', 'XUSD', 'BFUSD', 'RLUSD']); // valem sempre 1 $: não há nada para negociar
 const n = (x) => Number(x);
 const curto = (x) => Number(Number(x).toPrecision(8));
 
@@ -110,7 +111,28 @@ async function okx() {
   return out;
 }
 
-const partes = { kraken, bitstamp, hyperliquid, lighter, okx };
+// A Aster também mistura cripto com ações e matérias-primas, mas diz quais são. As moedas do grupo B pagam mais comissão:
+// https://docs.asterdex.com/trading/perpetuals/fees-and-specs/fees (lista de 26/12/2026)
+const GRUPO_B = new Set('AEON ASTEROID AVL BAY BASECAT CARDS CATE DELTA FONE MEME MARSCOIN NES O OKB PREDICT PUNDIAI RTX'.split(' '));
+async function aster() {
+  const FORA = new Set(['STOCK', 'ETF', 'Semiconductor', 'Commodities', 'Forex', 'pre-launch', 'USD1-RWA']);
+  const [{ symbols }, marcas, { data }] = await Promise.all([
+    json('https://fapi.asterdex.com/fapi/v1/exchangeInfo'), json('https://fapi.asterdex.com/fapi/v1/premiumIndex'),
+    json('https://www.asterdex.com/bapi/futures/v1/friendly/future/common/brackets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+  ]);
+  const px = Object.fromEntries(marcas.map((x) => [x.symbol, n(x.markPrice)])), niveis = Object.fromEntries(data.brackets.map((x) => [x.symbol, x.riskBrackets]));
+  const out = {};
+  for (const s of symbols) {
+    if (s.status !== 'TRADING' || s.contractType !== 'PERPETUAL' || s.quoteAsset !== 'USDT' || (s.underlyingSubType || []).some((x) => FORA.has(x))) continue;
+    const f = Object.fromEntries(s.filters.map((x) => [x.filterType, x])), nivel = niveis[s.symbol]?.find((b) => b.bracketNotionalCap >= 1e4); // o escalão de uma posição de 10 000 $
+    if (!nivel) continue;
+    const { moeda, e } = limpar(s.baseAsset);
+    out[moeda] = { s: s.symbol, e, lev: Math.min(50, nivel.maxOpenPosLeverage), mm: nivel.bracketMaintenanceMarginRate, tick: n(f.PRICE_FILTER.tickSize), min: n(f.LOT_SIZE.minQty), px: px[s.symbol], ...(GRUPO_B.has(s.baseAsset) ? { tk: 0.001 } : {}) };
+  }
+  return out;
+}
+
+const partes = { kraken, bitstamp, hyperliquid, lighter, okx, aster };
 const corretoras = {};
 for (const [id, f] of Object.entries(partes)) {
   corretoras[id] = await f();
@@ -118,21 +140,31 @@ for (const [id, f] of Object.entries(partes)) {
 }
 
 const cripto = await criptoDaMexc().catch(() => new Set());
-for (const id of ['kraken', 'bitstamp', 'hyperliquid', 'okx']) for (const m of Object.keys(corretoras[id])) cripto.add(m);
+for (const id of ['kraken', 'bitstamp', 'hyperliquid', 'okx', 'aster']) for (const m of Object.keys(corretoras[id])) cripto.add(m);
 for (const m of Object.keys(corretoras.lighter)) if (!cripto.has(m)) delete corretoras.lighter[m];
 console.log('lighter     ', Object.keys(corretoras.lighter).length, 'depois de tirar o que não é cripto');
 
-// O mesmo nome pode ser moedas diferentes em corretoras diferentes. Compara-se o preço por 1 moeda com a mediana das
-// corretoras e deita-se fora o que não bater certo.
+// O mesmo nome pode ser moedas diferentes em corretoras diferentes. O gráfico da app é o da Binance: compara-se o preço por 1 moeda com
+// o dela (ou com o da MEXC, se ela não a tiver; ou com a mediana das corretoras) e deita-se fora o que não bater certo. A margem é larga:
+// uma moeda a disparar pode ter preços diferentes de um sítio para outro, e duas moedas com o mesmo nome diferem muito mais do que isso.
+async function referencias() {
+  const r = {};
+  for (const x of (await json('https://contract.mexc.com/api/v1/contract/ticker')).data) { const { moeda, e } = limpar(x.symbol.split('_')[0]); if (x.symbol.endsWith('_USDT') && x.lastPrice > 0) r[moeda] = x.lastPrice / e; }
+  for (const x of await json('https://data-api.binance.vision/api/v3/ticker/24hr?type=MINI')) if (x.symbol.endsWith('USDT') && x.closeTime > Date.now() - 864e5) { // os pares que já saíram de lá ficam com o preço parado
+    const { moeda, e } = limpar(x.symbol.slice(0, -4)); r[moeda] = n(x.lastPrice) / e; }
+  return r;
+}
+const refs = await referencias().catch((e) => { console.log('sem preços de referência:', e.message); return {}; });
+for (const c of Object.values(corretoras)) for (const m of ESTAVEIS) delete c[m];
 const med = (v) => { const s = [...v].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 const moedas = new Set(Object.values(corretoras).flatMap((c) => Object.keys(c)));
 for (const m of moedas) {
   const onde = Object.entries(corretoras).filter(([, c]) => c[m]?.px > 0).map(([id, c]) => [id, c[m].px / c[m].e]);
-  if (onde.length < 2) continue;
-  const ref = med(onde.map((x) => x[1]));
+  if (onde.length < 2 && !refs[m]) continue;
+  const ref = refs[m] ?? med(onde.map((x) => x[1]));
   for (const [id, p] of onde) {
-    if (Math.abs(p / ref - 1) <= 0.05) continue;
-    if (onde.length === 2) { console.log('  dúvida:', m, onde.map(([i, x]) => `${i} ${x}`).join(' / ')); for (const [i] of onde) corretoras[i][m].duvida = true; break; }
+    if (Math.max(p / ref, ref / p) < (refs[m] ? 1.6 : 1.05)) continue;
+    if (onde.length === 2 && !refs[m]) { console.log('  dúvida:', m, onde.map(([i, x]) => `${i} ${x}`).join(' / ')); for (const [i] of onde) corretoras[i][m].duvida = true; break; }
     console.log('  retirada:', m, 'em', id, `(${p} contra ${ref})`); delete corretoras[id][m];
   }
 }

@@ -24,7 +24,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
     mais finas que couberem desde a âncora.
 - **Abrir posições** a mercado ou com ordem limite, com tamanho por valor, por margem ou pelo risco até ao stop.
 - **Corretora mais barata, escolhida em cada ordem.** Compara o custo real de abrir e fechar aquele valor em cada corretora: comissões
-  mais derrapagem no livro de ordens. As exceções estão em `js/rota.js`.
+  mais derrapagem no livro de ordens. Se a mais barata não tiver saldo, vai para a seguinte que tenha; se nenhuma chegar à alavancagem
+  pedida, usa o máximo da que escolher e diz-o. Se a moeda só existir numa corretora que não estás a usar, o bilhete propõe a troca. As
+  regras estão em `js/rota.js`.
 - **Gerir posições**, como nas corretoras. No cartão de cada posição o stop e o alvo estão sempre à vista, e um toque abre a
   janela para os mudar. Podem ser vários, cada um a fechar uma parte da posição. O botão Fechar fecha a mercado ou põe uma ordem a
   limite, para 25, 50, 75 ou 100 % da posição. No gráfico, os stops e os alvos têm uma etiqueta que se arrasta. Uma régua mostra a
@@ -50,7 +52,11 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
   estiver aberto) e só sai da app quando já não houver nada para trás.
-- **Aba Resultados**: evolução do PnL por dia ou por trade, e o gráfico de cada trade passado com a entrada e a saída marcadas.
+- **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
+  corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
+  logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
+- **Aba Resultados**: evolução do PnL por dia ou por trade, e o gráfico de cada trade passado com a entrada e a saída marcadas, e por
+  baixo o RSI, o open interest e as liquidações dessa altura.
 - **Conta simulada**, que é a de origem: preços e livros de ordens verdadeiros, dinheiro a fingir.
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
@@ -68,6 +74,20 @@ qualquer browser. Ficam num ficheiro (`futurescockpit.json`) de um repositório 
 
 O que muda num dispositivo chega aos outros em cerca de dez segundos. Antes de executar uma ordem, um stop ou um alvo, a app confirma se
 outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dispositivos só conta uma vez.
+
+## O que mudou na versão 1.8
+
+- **Aba Saldos**, nova, com transferências de USDC e USDT entre corretoras e wallets. Vão sempre pela rede Arbitrum One, que todas as
+  corretoras da app têm. Um endereço com uma letra trocada é recusado. As corretoras em uso e os saldos simulados passaram de Conta para aqui;
+  no telemóvel, Conta passou para o ícone no canto de cima.
+- **Aster**, sexta corretora, com 423 moedas (a SKYAI é uma delas). Não é regulada na UE e, por agora, só serve na conta simulada, tal como
+  a Lighter e a OKX.
+- **Escolha da corretora.** Uma que não chegue à alavancagem pedida já não é posta de lado: serve com o máximo dela, se as outras não
+  tiverem saldo. Quando nenhuma serve, o motivo de cada uma aparece por cima do botão, e se só faltar dinheiro há um botão que abre a
+  transferência já preenchida.
+- **Resultados:** o gráfico de um trade passado mostra o RSI, o open interest e as liquidações, em vez do CVD. O open interest vai até onde
+  vai na aba Indicadores. Das liquidações passadas só há as da Gate (180 dias) e as da OKX (cerca de um dia): a Binance e a Bybit só as dão
+  em direto.
 
 ## O que mudou na versão 1.7
 
@@ -189,7 +209,8 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 | `js/pegas.js` | As etiquetas de arrastar os stops e os alvos no gráfico |
 | `js/saidas.js` | As linhas "preço + parte da posição" dos stops e dos alvos, no bilhete e na janela da posição |
 | `js/corretoras.js` | Comissões, livros de ordens e preço mark de cada corretora |
-| `js/rota.js` | Escolha da corretora |
+| `js/rota.js`, `js/usar.js` | Escolha da corretora em cada ordem; passar a usar outra por causa de uma moeda |
+| `js/envios.js`, `js/wallets.js`, `js/cadeia.js` | Transferências: o que cada corretora aceita e cobra; as wallets; ler saldos das redes e conferir endereços |
 | `js/conta.js` | Conta simulada |
 | `js/contas.js`, `js/servidor.js` | Conta em uso (simulada ou real) e ligação ao servidor |
 | `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
@@ -211,6 +232,7 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
    ```
    node testes/ficheiros.mjs
    node testes/conta.test.mjs
+   node testes/envios.test.mjs
    node testes/analise.test.mjs
    node testes/calculos.test.mjs
    node testes/oi.test.mjs
@@ -222,8 +244,8 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
    ```
 
    E as provas no ecrã, que abrem a app num Chrome a sério com os preços verdadeiros e mexem nela no PC e no telemóvel (precisam de
-   `pip install playwright`): `python3 testes/ecra/posicoes.py`, e o mesmo com `bilhete.py`, `parciais.py` e `etiquetas.py`. Com um
-   endereço à frente, correm contra a app publicada.
+   `pip install playwright`): `python3 testes/ecra/posicoes.py`, e o mesmo com `bilhete.py`, `escolha.py`, `parciais.py`, `etiquetas.py`,
+   `oi.py`, `saldos.py` e `trade.py`. Com um endereço à frente, correm contra a app publicada.
 
 4. Publica nos dois ramos, que são iguais. O site sai do `gh-pages`:
 

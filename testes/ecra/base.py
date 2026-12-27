@@ -17,7 +17,7 @@ URL = next((a for a in _args if a.startswith('http')), None)
 QUAIS = [a for a in _args if a in ('pc', 'tel')] or ['pc', 'tel']
 ESTADO, LOCAL = 'futurescockpit.estado.v1', 'futurescockpit.local.v1'
 # O que as bolsas respondem quando um pedido não passa (sítio onde se corre a prova, limite de pedidos): não é culpa da app
-REDE = ('fapi', 'bybit', 'bitstamp', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker')
+REDE = ('fapi', 'bybit', 'bitstamp', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker', 'blocked by CORS')
 
 falhas = []
 def ok(nome, bem, extra=''):

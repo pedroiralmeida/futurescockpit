@@ -90,23 +90,25 @@ const FONTES = {
 
 // O open interest de um gráfico aberto. As bolsas que contam ficam decididas ao abrir: se uma falhar a meio, as velas não dão um salto.
 export class OpenInterest {
-  constructor(moeda, tf, soBinance) {
+  // passado: é para um trade que já fechou, que pode ser de há mais de 30 dias
+  constructor(moeda, tf, soBinance, passado = false) {
     // pontos: Map por bolsa; primeiro e ultimo: o instante do ponto mais antigo e do mais novo de cada uma; de e ate: o que já se pediu
-    Object.assign(this, { moeda, p: PERIODO[tf] || 3600, pedir: soBinance ? ['binance'] : ['binance', 'bybit', 'gate'], fontes: null, pontos: {}, primeiro: {}, ultimo: {}, de: 0, ate: 0, amostras: [], falhas: [], tras: {}, pesos: {} });
+    Object.assign(this, { moeda, p: PERIODO[tf] || 3600, pedir: soBinance ? ['binance'] : ['binance', 'bybit', 'gate'], passado, fontes: null, pontos: {}, primeiro: {}, ultimo: {}, de: 0, ate: 0, amostras: [], falhas: [], tras: {}, pesos: {} });
   }
 
-  // Vai buscar os pontos entre dois instantes (em segundos), dentro dos últimos 30 dias. Se já houver uma parte, pede só o que falta.
-  async carregar(de, ate) {
+  // Vai buscar os pontos entre dois instantes (em segundos). Se já houver uma parte, pede só o que falta. No gráfico de agora fica-se
+  // pelos últimos 30 dias, que se leem depressa: o que está para trás só vem quando se recua até lá.
+  async carregar(de, ate, aberturas) {
     const { p } = this, agora = Date.now() / 1000;
-    de = Math.max(Math.floor(de / p) * p, Math.ceil((agora - HISTORICO) / p) * p); ate = Math.floor(Math.min(ate, agora) / p) * p;
+    de = Math.max(Math.floor(de / p) * p, this.passado ? OI_COMECA : Math.ceil((agora - HISTORICO) / p) * p); ate = Math.floor(Math.min(ate, agora) / p) * p;
     if (ate < de) return;
     if (this.fontes?.length) { // já com as bolsas decididas
       const { de: tinha } = this;
-      if (ate > this.ate) await this.juntar(this.ate, ate);
-      if (de < tinha) await this.juntar(de, tinha - p);
+      if (ate > this.ate) await this.juntar(this.ate, ate, aberturas);
+      if (de < tinha) await this.juntar(de, tinha - p, aberturas);
       return;
     }
-    await this.juntar(de, ate);
+    await this.juntar(de, ate, aberturas);
   }
   // Para trás do que já se tem, um troço de cada vez, até ao instante que se quer
   async recuar(alvo, aberturas) {

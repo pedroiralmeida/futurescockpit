@@ -10,6 +10,7 @@
 //   Bitget   em direto. Só a maior de longs e a maior de shorts de cada par em cada segundo. Não entra em "todas" enquanto não se
 //            vir a funcionar (ver TODAS).
 // A Hyperliquid e a MEXC não publicam liquidações, e a BitMEX e a Kraken ficaram de fora (não se conseguiu vê-las a mandar dados).
+// Num trade já fechado só se pode contar com a Gate e, no próprio dia, com a OKX (ver bolsasPassadas).
 // Por isso "todas" quer dizer "as bolsas que as publicam", nunca o mercado inteiro. E para trás do momento em que a app abriu, uma
 // vela só tem o que a Gate e a OKX guardam: essas velas saem marcadas como parciais.
 import { pedir } from './util.js';
@@ -136,6 +137,9 @@ export function escada(s) {
   const p0 = DEGRAUS.find((p) => p <= s && s % p === 0);
   return p0 ? [...new Set([p0, Math.min(p0, 3600), 300])] : []; // velas de 1 minuto: nenhum período cabe
 }
+
+// As bolsas que ainda podem dizer as liquidações de um período que começou em 'de' (segundos)
+export const bolsasPassadas = (de) => (de > Date.now() / 1000 - 20 * 3600 ? ['okx', 'gate'] : ['gate']);
 
 // As liquidações de uma moeda. Uso:
 //   const liq = new Liquidacoes('BTC', { so: 'todas', mudou: () => pintar(liq.porVela(velas, s)) });
@@ -319,28 +323,31 @@ export class Liquidacoes {
   // Vai buscar o que as bolsas guardam, para o painel não começar vazio. de: instante da primeira vela (segundos); s: segundos de cada
   // vela. Pode chamar-se outra vez: com um 'de' mais antigo vai buscar só o que falta para trás; de tempos a tempos (uns minutos),
   // troca as liquidações soltas da Gate pelas somas certas. Se o tempo das velas mudar, recomeça.
-  async historia(de, s) {
-    const r = await Promise.allSettled([this.bolsas.includes('gate') ? this.historiaGate(de, s) : null, this.bolsas.includes('okx') ? this.historiaOkx(de * 1000) : null]);
+  // Para um período que já passou (o gráfico de um trade fechado), dá-se também o fim, 'ate', e não é preciso seguir nada em direto.
+  async historia(de, s, ate) {
+    const r = await Promise.allSettled([this.bolsas.includes('gate') ? this.historiaGate(de, s, ate) : null, this.bolsas.includes('okx') ? this.historiaOkx(de * 1000) : null]);
     for (const x of r) if (x.status === 'rejected') console.warn(x.reason);
+    this.lida = true; this.falhou = r.some((x) => x.status === 'rejected');
     this.avisar();
   }
-  async historiaGate(de, s) {
+  async historiaGate(de, s, ate = Infinity) {
     const c = await this.contratoGate(), g = this.gate;
-    if (!c) return;
+    if (!c) { if (!this.aSeguir) this.naoTem('gate'); return; }
     await this.esperar('gate', 4000); // com a ligação em direto já aberta, não se perde nada entre o pedido e ela
     const agora = Math.floor(Date.now() / 1000);
-    const fim = Math.floor(agora / 300) * 300 - 300; // o período de 5 minutos que acabou de fechar ainda pode não estar somado
+    const fim = Math.min(Math.floor(agora / 300) * 300 - 300, Math.floor(ate / 300) * 300); // o período de 5 minutos que acabou de fechar ainda pode não estar somado
     de = Math.max(de, Math.ceil((agora - LIMITE_GATE) / 86400) * 86400);
+    if (de >= ate) return;
     const degraus = escada(s), p0 = degraus[0];
     if (g.s !== s || (g.de !== null && p0 && de < g.de && g.de % p0)) { this.blocos.clear(); Object.assign(g, { s, de: null, corte: null }); }
     if (g.corte === null) { // primeira vez
-      let a = degraus.length ? de : Math.max(de, agora - 6 * 3600), primeiro = null; // sem somas (velas de 1 minuto), ficam as últimas 6 horas, uma a uma
+      let a = degraus.length ? de : Math.max(de, Math.min(agora, ate) - 6 * 3600), primeiro = null; // sem somas (velas de 1 minuto), ficam as últimas 6 horas, uma a uma
       for (const p of degraus) {
         a = Math.ceil(a / p) * p;
         const b = Math.floor(fim / p) * p;
         if (b > a) { await this.blocosGate(c, p, a, b); primeiro ??= a; a = b; }
       }
-      await this.eventosGate(c, a - DESVIO_GATE, agora + 1); // as somas acabam um minuto antes do corte
+      await this.eventosGate(c, a - DESVIO_GATE, Math.min(agora + 1, ate)); // as somas acabam um minuto antes do corte
       g.de = primeiro ?? a; g.corte = a;
       return;
     }
@@ -365,7 +372,7 @@ export class Liquidacoes {
   // As mais recentes da OKX, de 100 em 100, até chegar a 'de' (milissegundos) ou não haver mais
   async historiaOkx(de) {
     const c = await this.contratoOkx();
-    if (!c) return;
+    if (!c) { if (!this.aSeguir) this.naoTem('okx'); return; }
     let antiga = Infinity;
     for (let pagina = 0; pagina < 5; pagina++) {
       const r = await pedir(`${OKX}/liquidation-orders?instType=SWAP&instFamily=${this.moeda}-USDT&state=filled&limit=100${antiga < Infinity ? `&after=${antiga}` : ''}`);

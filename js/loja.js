@@ -1,5 +1,5 @@
-// O que fica guardado. `estado` é o que faz sentido ter igual no telemóvel e no PC (posições simuladas, favoritas,
-// preferências, o que se desenhou nos gráficos) e pode sincronizar-se. `local` é só deste dispositivo: moeda aberta, ligação ao
+// O que fica guardado. `estado` é o que faz sentido ter igual no telemóvel e no PC (posições e transferências simuladas, favoritas,
+// preferências, o que se desenhou nos gráficos, os endereços das wallets) e pode sincronizar-se. `local` é só deste dispositivo: moeda aberta, ligação ao
 // servidor e afins.
 import { emissor, adiar } from './util.js';
 import { NIVEIS } from './calculos.js';
@@ -21,7 +21,7 @@ export const PREFS = {
   alav: 3, risco: 1, // alavancagem e risco por negócio (% do saldo) com que o bilhete abre
   favoritas: ['BTC', 'ETH', 'SOL'],
 };
-const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desenhos: {}, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {}, visto: 0 } });
+const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desenhos: {}, wallets: {}, sim: { saldos: { kraken: 1000, bitstamp: 1000, hyperliquid: 1000, upd: 0 }, posicoes: {}, ordens: {}, transf: {}, visto: 0 } });
 
 export let estado = vazio();
 export let local = {
@@ -38,8 +38,8 @@ export function completar(e) {
   return {
     v: 1,
     prefs: { ...b.prefs, ...(e.prefs || {}), ...Object.fromEntries(['oi', 'liq', 'div', 'aba', 'fib', 'vwap', 'perfil'].map((k) => [k, { ...b.prefs[k], ...(e.prefs?.[k] || {}) }])) },
-    desenhos: { ...(e.desenhos || {}) },
-    sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) },
+    desenhos: { ...(e.desenhos || {}) }, wallets: { ...(e.wallets || {}) },
+    sim: { saldos: { ...(e.sim?.saldos || b.sim.saldos) }, posicoes: { ...(e.sim?.posicoes || {}) }, ordens: { ...(e.sim?.ordens || {}) }, transf: { ...(e.sim?.transf || {}) },
       visto: Number(e.sim?.visto) || 0 }, // até quando algum dos dispositivos esteve a vigiar as posições
   };
 }
@@ -75,7 +75,7 @@ export function apagarDesenho(id) { estado.desenhos[id] = { id, apagado: true, u
 
 export function recomecarSimulacao(saldos) {
   // Não se apagam registos: marcam-se como anulados, para a sincronização não os trazer de volta de outro dispositivo
-  for (const g of ['posicoes', 'ordens']) for (const x of Object.values(estado.sim[g])) estado.sim[g][x.id] = { id: x.id, anulada: true, upd: carimbo(x) };
+  for (const g of ['posicoes', 'ordens', 'transf']) for (const x of Object.values(estado.sim[g])) estado.sim[g][x.id] = { id: x.id, anulada: true, upd: carimbo(x) };
   estado.sim.saldos = { ...saldos, upd: carimbo(estado.sim.saldos) };
   gravar();
 }
@@ -93,8 +93,8 @@ export function juntar(a, b) {
     return out;
   };
   return {
-    v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos),
-    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes), ordens: mapa(a.sim.ordens, b.sim.ordens),
+    v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos), wallets: mapa(a.wallets, b.wallets),
+    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes), ordens: mapa(a.sim.ordens, b.sim.ordens), transf: mapa(a.sim.transf, b.sim.transf),
       visto: Math.max(a.sim.visto, b.sim.visto) },
   };
 }

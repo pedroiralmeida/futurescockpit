@@ -255,7 +255,19 @@ certo('já tem posição: reforça lá', e.id === 'kraken' && /reforça/.test(e.
 e = R.escolher({ ...base, livros: { ...livros, bitstamp: livro(119, 0.01) }, ordem: { moeda: 'SOL', lado: 'long', valor: 1000, alav: 5 } });
 certo('preço desviado fica de fora', e.id !== 'bitstamp' && /desviado/.test(e.lista.find((x) => x.id === 'bitstamp').nao));
 e = R.escolher({ ...base, ordem: { moeda: 'SOL', lado: 'long', valor: 1000, alav: 15 } });
-certo('alavancagem acima do teto', e.id === 'hyperliquid');
+certo('alavancagem acima do teto de algumas: fica na que lá chega', e.id === 'hyperliquid' && e.lista.find((x) => x.id === 'hyperliquid').alav === 15);
+certo('  e diz que há uma mais barata com menos alavancagem', /Bitstamp seria .* mas só vai até 10x/.test(e.razao), e.razao);
+// Já aconteceu: só uma corretora chegava à alavancagem pedida, e não havia lá dinheiro
+e = R.escolher({ ...base, livre: (i) => (i === 'hyperliquid' ? 30 : 1000), ordem: { moeda: 'SOL', lado: 'long', valor: 2000, alav: 15, tipo: 'limite' } });
+let vai = e.lista.find((x) => x.id === e.id);
+certo('a única que lá chega não tem saldo: vai para a mais barata com saldo, no máximo dela', e.id === 'bitstamp' && vai.alav === 10 && vai.valor === 2000 && vai.menos, JSON.stringify([e.id, vai]));
+certo('  e diz que margem reserva', /10x, o máximo dela: reserva 200,00.\$ de margem em vez de 133,33.\$/.test(e.razao), e.razao);
+e = R.escolher({ ...base, livre: (i) => (i === 'hyperliquid' ? 30 : 1000), ordem: { moeda: 'SOL', lado: 'long', valor: 3000, margem: 200, alav: 15 } });
+vai = e.lista.find((x) => x.id === e.id); certo('pela margem, é a posição que fica mais pequena', vai.valor === 2000 && vai.alav === 10 && /a posição fica em 2.000,00.\$/.test(e.razao), e.razao);
+e = R.escolher({ ...base, livre: () => 150, ordem: { moeda: 'SOL', lado: 'long', valor: 2000, alav: 15 } });
+certo('com menos alavancagem é precisa mais margem: sem ela, também não serve', e.id === 'hyperliquid' && e.lista.filter((x) => x.falta > 0).length === 2, JSON.stringify(e.lista.map((x) => [x.id, x.nao])));
+e = R.escolher({ ...base, livre: () => 100, ordem: { moeda: 'SOL', lado: 'long', valor: 2000, alav: 15 } });
+certo('sem saldo em lado nenhum, diz quanto falta em cada uma', !e.id && e.lista.every((x) => x.falta > 0 && x.precisa > 100));
 
 console.log('Sincronização');
 {

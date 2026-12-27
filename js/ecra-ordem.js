@@ -1,6 +1,6 @@
 // Bilhete de ordem: lado, tamanho, alavancagem, stop, alvo e em que corretora fica mais barato.
 import { el, mira, num, preco, dolar, dolarSinal, pct, pctSinal, lerNumero, paraCampo, casasDoPreco, limitar, aviso } from './util.js';
-import { CORRETORAS, corretorasDe, mercadoEm, nomeCorretora, seguirLivro } from './corretoras.js';
+import { CORRETORAS, corretorasDe, mercadoEm, nomeCorretora, seguirLivro, taxasDe } from './corretoras.js';
 import { escolher as escolherCorretora, custoOrdem, meio } from './rota.js';
 import { estado } from './loja.js';
 import { precoLiquidacao, validarSaidas } from './conta.js';
@@ -8,7 +8,9 @@ import * as contas from './contas.js';
 import { regua } from './regua.js';
 import { grupoSaidas, repartir, NOMES } from './saidas.js';
 
-export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconder }) {
+const eLista = (v) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} e ${v.at(-1)}` : v[0]);
+
+export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconder, usar, transferir }) {
   const f = { moeda: '', lado: 'long', tipo: 'mercado', tam: 'valor', quanto: NaN, alav: estado.prefs.alav, preco: NaN, corretora: 'auto' };
   let livros = {}, parar = [], visivel = false, escolha = null, aEnviar = false, mexido = 0; // mexido: quando se escreveu no bilhete pela última vez
 
@@ -41,7 +43,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   const alcance = el('input', { type: 'range', min: 1, max: 10, step: 1, 'aria-label': 'Alavancagem', oninput: () => { f.alav = Number(alcance.value); atualizar(); } });
   const vAlav = el('output', {}, '');
   const lCorretoras = el('div.corretoras', { role: 'radiogroup', 'aria-label': 'Corretora' });
-  const razao = el('p.o-razao'), erro = el('p.o-erro', { role: 'status' }), dl = el('dl.contas'), r = regua();
+  const razao = el('p.o-razao'), erro = el('p.o-erro', { role: 'status' }), resolver = el('button.simples', { type: 'button', hidden: true }), dl = el('dl.contas'), r = regua();
   const botao = el('button.cta', { onclick: enviar });
   const titulo = el('h2');
 
@@ -53,7 +55,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       el('div.linha-2', {}, sai.stop.el, sai.alvo.el),
       r.el,
       el('div.campo', {}, el('span.rotulo', {}, 'Corretora, com o custo de abrir e fechar'), lCorretoras, razao), dl),
-    el('div.o-fim', {}, erro, botao));
+    el('div.o-fim', {}, erro, resolver, botao));
 
   // ---------- Contas ----------
   const sinal = () => (f.lado === 'long' ? 1 : -1);
@@ -89,50 +91,67 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
 
   function atualizar() {
     for (const s of [sLado, sTipo, sTam]) s.marcar();
-    const ids = disponiveis(), v = valor(), p = ref();
+    const ids = disponiveis(), pedido = valor(), p = ref(); // pedido: o valor da posição com a alavancagem que se escolheu
     cPreco.hidden = f.tipo !== 'limite';
     // Sem preço na ordem limite, sugere-se o atual. Nunca enquanto se escreve: o "0" e o "0,0" de um 0,09601 ainda valem zero.
     if (f.tipo === 'limite' && !(f.preco > 0) && document.activeElement !== ePreco.i && precoLivre()) ePreco.por(precoLivre());
     const manual = f.corretora !== 'auto' && ids.includes(f.corretora) ? f.corretora : null;
     const teto = Math.max(0, ...(manual ? [manual] : ids).map((id) => mercadoEm(id, f.moeda).lev)) || 10;
     alcance.max = teto; if (f.alav > teto) f.alav = teto;
-    alcance.value = f.alav; vAlav.textContent = `${f.alav}x`; alcance.style.setProperty('--p', `${teto > 1 ? ((f.alav - 1) / (teto - 1)) * 100 : 100}%`);
+    alcance.value = f.alav; alcance.style.setProperty('--p', `${teto > 1 ? ((f.alav - 1) / (teto - 1)) * 100 : 100}%`);
     titulo.textContent = `Abrir ${f.lado} em ${f.moeda}`;
 
-    escolha = escolherCorretora({ livros, ativas: ids, livre: contas.livre, posicoes: contas.posicoes(), folga: estado.prefs.folga, ordem: { moeda: f.moeda, lado: f.lado, valor: v, alav: f.alav, tipo: f.tipo } });
-    if (manual) { const x = escolha.lista.find((y) => y.id === manual); Object.assign(escolha, { id: x && !x.nao ? manual : null, razao: x?.nao ? `${nomeCorretora(manual)}: ${x.nao}.` : 'Escolhida por ti.' }); }
-    desenharCorretoras(ids, v, manual);
+    escolha = escolherCorretora({ livros, ativas: ids, livre: contas.livre, grafico: precoAtual(), posicoes: contas.posicoes(), folga: estado.prefs.folga, ordem: { moeda: f.moeda, lado: f.lado, valor: pedido, margem: f.tam === 'margem' ? f.quanto : 0, alav: f.alav, tipo: f.tipo } });
+    if (manual) { const x = escolha.lista.find((y) => y.id === manual); Object.assign(escolha, { id: x && !x.nao ? manual : null, razao: x?.nao ? `${nomeCorretora(manual)}: ${x.nao}.` : `Escolhida por ti.${x?.menos ? ` Vai a ${x.alav}x, o máximo dela.` : ''}` }); }
+    desenharCorretoras(ids, pedido, manual);
 
-    const id = escolha.id || manual || ids[0], m = id && mercadoEm(id, f.moeda);
-    const entradaPx = f.tipo === 'limite' ? p : escolha.lista.find((x) => x.id === id)?.custo?.preco || p;
-    const liq = m && p ? precoLiquidacao({ lado: f.lado, entrada: entradaPx, alav: f.alav, corretora: id, moeda: f.moeda }) : 0;
+    // A corretora que vai receber a ordem, com o valor e a alavancagem com que a ordem lá entra: a dela pode não chegar à que se pediu
+    const id = escolha.id || manual || ids[0], m = id && mercadoEm(id, f.moeda), x = escolha.lista.find((y) => y.id === id), v = x?.valor ?? pedido, alav = x?.alav ?? f.alav;
+    vAlav.textContent = escolha.id && x?.menos ? `${f.alav}x, mas ${alav}x na ${nomeCorretora(id)}` : `${f.alav}x`;
+    const entradaPx = f.tipo === 'limite' ? p : x?.custo?.preco || p;
+    const liq = m && p ? precoLiquidacao({ lado: f.lado, entrada: entradaPx, alav, corretora: id, moeda: f.moeda }) : 0;
     const S = sai.stop.ler(), A = sai.alvo.ler(), rS = repartir(S), rA = repartir(A), ultimo = (rs, s) => (rs.length ? rs.map((x) => x[0]).sort((a, b) => s * sinal() * (a - b))[0] : null);
     r.atualizar({ lado: f.lado, entrada: entradaPx, atual: p, stop: ultimo(rS, 1), alvo: ultimo(rA, -1), liq, casas: casas() });
 
-    const taxas = id ? CORRETORAS[id].taxas : { maker: 0, taker: 0 }, tAbrir = f.tipo === 'limite' ? taxas.maker : taxas.taker;
+    const taxas = id ? taxasDe(id, f.moeda) : { maker: 0, taker: 0 }, tAbrir = f.tipo === 'limite' ? taxas.maker : taxas.taker;
     // O que dá fechar uma parte da posição a esse preço, já com a comissão de a abrir e a de a fechar
     const em = (px, parte = 1) => (px > 0 && v ? ((sinal() * (px - entradaPx)) / entradaPx - tAbrir - (px / entradaPx) * taxas.taker) * v * parte : null);
     const somar = (rs) => (rs.length && v ? rs.reduce((s, [px, parte]) => s + em(px, parte), 0) : null), perde = somar(rS), ganha = somar(rA);
     const quantos = (rs, um, varios) => `${rs.length > 1 ? varios : um}${cobre(rs) < 0.9995 ? ` (${pct(cobre(rs), 0)} da posição)` : ''}`;
     resultado = v > 0 ? em : () => null;
-    const custo = escolha.lista.find((x) => x.id === id)?.custo;
+    const { custo } = x || {};
     const linha = (a, b, cls = '') => el('div', {}, el('dt', {}, a), el(`dd${cls}`, {}, b));
     dl.replaceChildren(...[
-      v > 0 && linha('Posição', `${dolar(v)} com ${dolar(v / f.alav)} de margem`),
+      v > 0 && linha('Posição', `${dolar(v)} com ${dolar(v / alav)} de margem`),
       custo && linha('Custo de abrir e fechar', `${dolar(custo.total)} (${pct(custo.total / v, 3)})`),
-      perde !== null ? linha(quantos(rS, 'Se bater no stop', 'Se bater nos stops todos'), dolarSinal(perde), '.short') : v > 0 && linha('Sem stop, podes perder até', dolar(v / f.alav), '.short'),
+      perde !== null ? linha(quantos(rS, 'Se bater no stop', 'Se bater nos stops todos'), dolarSinal(perde), '.short') : v > 0 && linha('Sem stop, podes perder até', dolar(v / alav), '.short'),
       ganha !== null && linha(quantos(rA, 'Se chegar ao alvo', 'Se chegar aos alvos todos'), dolarSinal(ganha), '.long'),
       perde < 0 && ganha > 0 && linha('Ganho por dólar arriscado', num(ganha / -perde, 2) + ' $'),
       liq > 0 && linha('Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`),
     ].filter(Boolean));
 
-    let e = '';
-    const onde = corretorasDe(f.moeda);
+    // Porque é que nenhuma corretora serve: o motivo de cada uma
+    const porque = () => {
+      const ls = escolha.lista.filter((y) => y.nao);
+      if (!Object.keys(livros).length || !ls.length) return '';
+      if (ls.every((y) => y.falta)) return `São precisos ${dolar(Math.min(...ls.map((y) => y.precisa)))} livres numa corretora. Tens ${eLista(ls.map((y) => `${dolar(contas.livre(y.id))} na ${nomeCorretora(y.id)}`))}.`;
+      return ls.length === 1 ? `${nomeCorretora(ls[0].id)}: ${ls[0].nao}.` : ['Nenhuma corretora aceita esta ordem.', ...ls.map((y) => `${nomeCorretora(y.id)}: ${y.nao}.`)].join('\n');
+    };
+    let e = '', faz = null; // faz: [texto, função] do botão que resolve o que falta
+    const onde = corretorasDe(f.moeda), curta = !escolha.id && escolha.lista.find((y) => y.falta > 0 && (!manual || y.id === manual)); // só falta dinheiro lá
+    const haFora = curta && contas.todas().some((c) => c !== curta.id && contas.livre(c) > curta.falta + 1); // e há noutra conta
     if (!f.moeda) e = '';
-    else if (!ids.length) e = onde.length ? `${f.moeda} não existe nas corretoras que estás a usar. Existe na ${onde.map(nomeCorretora).join(', ')}: muda isso em Conta.` : `Nenhuma corretora da app negoceia ${f.moeda}. Podes vê-la no gráfico, mas não abrir posição.`;
-    else if (v > 0 && p) e = S.erro || A.erro || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!escolha.id && (manual ? escolha.razao : Object.keys(livros).length ? 'Nenhuma corretora serve para esta ordem: vê o motivo em cada uma.' : ''));
+    else if (!ids.length) {
+      e = onde.length ? `${f.moeda} não existe nas corretoras que estás a usar. Existe na ${onde.map(nomeCorretora).join(' e na ')}.` : `Nenhuma corretora da app negoceia ${f.moeda}. Podes vê-la no gráfico, mas não abrir posição.`;
+      const serve = onde.find((id) => !contas.real() || CORRETORAS[id].real);
+      if (serve) faz = [`Usar a ${nomeCorretora(serve)}`, () => usar(serve, f.moeda)];
+      else if (onde.length) e += ' Por agora, a app só negoceia lá na conta simulada.';
+    }
+    else if (v > 0 && p) e = S.erro || A.erro || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!escolha.id && (manual ? escolha.razao : porque()));
     else if (f.tam === 'risco' && f.quanto > 0 && cobre(rS) < 0.9995) e = rS.length ? 'Para calcular o tamanho pelo risco, os stops têm de fechar a posição toda.' : 'Para calcular o tamanho pelo risco, define o stop.';
-    erro.textContent = e; erro.hidden = !e;
+    if (!faz && haFora && !S.erro && !A.erro) faz = [`Passar dinheiro para a ${nomeCorretora(curta.id)}`, () => transferir({ para: curta.id, valor: Math.ceil(curta.falta + 1) })];
+    erro.textContent = e || ''; erro.hidden = !e;
+    resolver.hidden = !faz; if (faz) { resolver.textContent = faz[0]; resolver.onclick = faz[1]; }
     botao.className = `cta ${f.lado}`;
     botao.textContent = aEnviar ? 'A enviar…' : f.tipo === 'limite' ? `Pôr ordem ${f.lado} em ${f.moeda}` : `Abrir ${f.lado} em ${f.moeda}`;
     botao.disabled = aEnviar || !!e || !(v > 0) || !escolha.id;
@@ -166,7 +185,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       const l = linhaDe(id), x = escolha.lista.find((y) => y.id === id), mao = manual === id, auto = !manual && (id === 'auto' || id === escolha.id);
       l.e.className = `corretora${auto ? ' escolhida' : ''}${mao ? ' a-mao' : ''}${x?.nao ? ' nao' : ''}`;
       l.e.setAttribute('aria-checked', String(mao || (id === 'auto' && !manual)));
-      l.nota.textContent = x?.nao || ''; l.nota.hidden = !x?.nao;
+      l.nota.textContent = x?.nao || (x?.menos ? `a ${x.alav}x, o máximo dela` : ''); l.nota.hidden = !l.nota.textContent;
       l.custo.textContent = x?.custo ? dolar(x.custo.total) : x && livros[id] === undefined ? '…' : '';
     }
     const es = ordem.map((id) => linhas.get(id).e);
@@ -191,7 +210,8 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
 
   async function enviar() {
     const S = sai.stop.ler(), A = sai.alvo.ler();
-    const o = { moeda: f.moeda, lado: f.lado, tipo: f.tipo, corretora: escolha.id, valor: valor(), alav: f.alav, stop: S.cheio, alvo: A.cheio, partes: [...S.partes, ...A.partes].map(({ que, preco, parte }) => ({ que, preco, parte })), preco: f.tipo === 'limite' ? f.preco : null, razao: escolha.razao };
+    const { valor: v, alav } = escolha.lista.find((x) => x.id === escolha.id); // os da corretora escolhida
+    const o = { moeda: f.moeda, lado: f.lado, tipo: f.tipo, corretora: escolha.id, valor: v, alav, stop: S.cheio, alvo: A.cheio, partes: [...S.partes, ...A.partes].map(({ que, preco, parte }) => ({ que, preco, parte })), preco: f.tipo === 'limite' ? f.preco : null, razao: escolha.razao };
     if (contas.real() && !(await confirmar(o, precoLivre()))) return;
     aEnviar = true; atualizar();
     try {

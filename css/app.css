@@ -120,7 +120,7 @@ body.real #topo { box-shadow: inset 0 2px 0 var(--azul); }
 /* ---------- Disposição ---------- */
 main { flex: 1; min-height: 0; display: grid; gap: 4px; }
 main > * { min-width: 0; min-height: 0; background: var(--painel); }
-#moedas, #posicoes, #resultados, #quentes, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
+#moedas, #posicoes, #resultados, #quentes, #saldos, #saldos > div, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
 #barra, #t-titulo { display: none; }
 
 @media (min-width: 1080px) {
@@ -129,11 +129,12 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   #conta { position: fixed; inset: 0 0 0 auto; width: 480px; background: var(--cartao); box-shadow: -24px 0 60px #000a; padding: 18px 24px; z-index: 5; display: none; }
   body.conta-aberta #conta { display: block; }
   /* As outras duas abas ocupam o ecrã todo */
-  #resultados, #quentes { display: none; }
+  #resultados, #quentes, #saldos { display: none; }
   body:not([data-ecra=grafico]) main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta) { display: none; }
-  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes { grid-area: 1 / 1; }
+  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta), body[data-ecra=saldos] main > :not(#saldos):not(#conta) { display: none; }
+  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes, body[data-ecra=saldos] #saldos { grid-area: 1 / 1; }
   body[data-ecra=quentes] #quentes { display: block; }
+  body[data-ecra=saldos] #saldos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 4px; background: var(--fundo); overflow: hidden; }
   body[data-ecra=resultados] #resultados { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; background: var(--fundo); }
   .so-movel { display: none !important; }
 }
@@ -148,8 +149,8 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   body:is([data-ecra=grafico], [data-ecra=indicadores]) #topo { display: none; } /* aqui a moeda e a conta estão em cima do gráfico */
   body:not([data-ecra=grafico], [data-ecra=indicadores]) #grafico { display: none; }
   #t-titulo { display: block; }
-  #posicoes, #resultados, #conta { padding: 0 16px 20px; }
-  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes { display: block; }
+  #posicoes, #resultados, #saldos, #conta { padding: 0 16px 20px; }
+  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=saldos] #saldos { display: block; }
   #barra { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); padding: 2px 4px var(--fundo-seguro); background: var(--painel); border-top: 1px solid var(--linha); }
   #barra button { position: relative; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 10.5px; line-height: 1.2; font-weight: 500; color: var(--texto-2); }
   #barra svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
@@ -197,17 +198,17 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
 #t-vol { font-size: 13px; line-height: 1.45; white-space: nowrap; font-weight: 500; }
 #g-funding { display: flex; gap: 30px; } #g-funding > div { display: grid; grid-template-columns: auto 1fr; gap: 0 5px; min-width: 124px; } #g-funding small { grid-column: 1 / 3; font-size: 12px; font-weight: 400; color: var(--texto-2); } #g-funding b { font-weight: 500; } #g-funding span:not(:empty)::before { content: '/ '; color: var(--texto-3); } #g-funding span { color: var(--texto-2); font-weight: 400; }
 @media (max-width: 1079px) {
-  #g-topo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 6px 16px 8px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); border-bottom: 0; }
+  #g-topo { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 14px; padding: 6px 16px 8px; padding-top: calc(6px + env(safe-area-inset-top, 0px)); border-bottom: 0; }
   #g-topo .moeda-atual { font-size: 19px; }
   .leitura { display: grid; justify-items: start; gap: 0; } #t-preco { font-size: 28px; } #t-var::before, #t-vol { display: none; }
-  #g-funding { justify-self: end; gap: 16px; } #g-funding > div { min-width: 0; justify-items: end; grid-template-columns: 1fr; line-height: 1.35; } #g-funding small { grid-column: 1; font-size: 11.5px; } #g-funding span::before { display: none; } #g-funding span { font-size: 12px; min-height: 16px; }
+  #g-topo > .ver-conta { margin-left: -10px; } #g-funding { grid-column: 2 / 4; justify-self: end; gap: 16px; } #g-funding > div { min-width: 0; justify-items: end; grid-template-columns: 1fr; line-height: 1.35; } #g-funding small { grid-column: 1; font-size: 11.5px; } #g-funding span::before { display: none; } #g-funding span { font-size: 12px; min-height: 16px; }
 }
 @media (min-width: 1080px) { @container grafico (max-width: 700px) {
   #g-topo { gap: 10px 18px; } .leitura { display: grid; gap: 0; justify-items: start; } #t-var::before, #t-vol { display: none; } #t-preco { font-size: 21px; }
   #g-funding { gap: 16px; margin-left: auto; } #g-funding > div { min-width: 0; }
 } }
 @media (max-width: 379px) { #g-topo { padding-left: 12px; padding-right: 12px; } #t-preco { font-size: 24px; } #g-funding { gap: 12px; } #g-funding small { font-size: 11px; } }
-@media (max-width: 1079px) and (max-height: 480px) { #g-topo { grid-template-columns: auto auto 1fr auto; align-items: center; padding-bottom: 0; } #g-topo .modo { order: 1; } .leitura { display: flex; gap: 10px; } #t-preco { font-size: 19px; } }
+@media (max-width: 1079px) and (max-height: 480px) { #g-topo { grid-template-columns: auto auto 1fr auto; align-items: center; padding-bottom: 0; } #g-topo .modo { order: 1; } #g-topo > .ver-conta { display: none; } #g-topo > #g-funding { grid-column: auto; } .leitura { display: flex; gap: 10px; } #t-preco { font-size: 19px; } }
 
 /* Barra do gráfico: os tempos e, conforme a aba, os indicadores à vista e as ferramentas de desenho */
 #g-ferramentas { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 4px; padding: 5px 10px 5px 6px; border-bottom: 1px solid var(--linha); }
@@ -331,7 +332,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .corretora > span { min-width: 0; } .corretora small { display: block; font-size: 12px; font-weight: 400; color: var(--texto-2); line-height: 1.35; } .corretora.nao { opacity: .6; }
 .o-razao { font-size: 13px; color: var(--texto-2); min-height: 1.45em; }
 .contas { display: grid; gap: 7px; font-size: 13px; } .contas div { display: flex; justify-content: space-between; gap: 12px; } .contas dt { color: var(--texto-2); } .contas dd { text-align: right; font-weight: 500; }
-.o-erro { font-size: 13px; color: var(--texto); background: var(--campo); border-radius: 10px; padding: 10px 14px; } .o-erro:empty { display: none; }
+.o-erro { font-size: 13px; color: var(--texto); background: var(--campo); border-radius: 10px; padding: 10px 14px; white-space: pre-line; } .o-erro:empty { display: none; }
 .o-fim { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--painel) 28px); padding: 28px 0 16px; display: grid; gap: 10px; }
 @media (max-width: 1079px) {
   .corretora { min-height: 42px; }
@@ -386,6 +387,33 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 }
 @media (max-width: 1079px) { .p-topo { margin: 0 -16px; } .p-topo ~ div { padding: 14px 0; } .p-topo ~ .p-nota { margin: 14px 0 0; padding: 6px 6px 6px 14px; } .p-acoes .mini, .p-saida { min-height: 40px; } }
 
+/* ---------- Saldos ---------- */
+.ver-conta svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; } .ver-conta { margin: 0 -8px 0 -4px; } body[data-ecra=conta] .ver-conta { color: var(--texto); background: var(--campo); }
+.sa-topo { display: grid; gap: 4px; } .sa-grande { font-size: 32px; line-height: 1.2; letter-spacing: -.025em; }
+.sa-nums { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-top: 10px; } .sa-nums div { display: grid; line-height: 1.5; } .sa-nums dt { font-size: 12.5px; color: var(--texto-2); } .sa-nums dd { font-size: 16px; font-weight: 600; }
+/* Como o dinheiro está repartido, na ordem da lista: cada conta tem o seu tom de cinzento */
+.sa-fita { display: flex; gap: 2px; height: 8px; margin-top: 14px; border-radius: 4px; overflow: hidden; background: var(--campo); } .sa-fita i { flex: 1 1 0; min-width: 2px; transition: flex-grow .3s; }
+.sa-titulo { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 6px; }
+.sa-linha { display: grid; grid-template-columns: minmax(190px, 1.7fr) repeat(5, minmax(84px, 1fr)); gap: 0 14px; align-items: center; min-height: 60px; border-bottom: 1px solid var(--linha); }
+.sa-cab { min-height: 34px; font-size: 12.5px; color: var(--texto-2); } .sa-cab span:not(:first-child) { text-align: right; }
+.sa-nome { display: flex; gap: 12px; align-items: center; min-width: 0; } .sa-nome i { flex: none; width: 10px; height: 10px; border-radius: 3px; } .sa-nome span { min-width: 0; line-height: 1.4; } .sa-nome b { font-size: 15px; } .sa-nome small { display: block; font-size: 12.5px; color: var(--texto-2); }
+.sa-n { text-align: right; white-space: nowrap; line-height: 1.4; } .sa-n small { display: block; font-size: 12.5px; color: var(--texto-2); } .sa-saldo b { font-size: 15px; } .sa-movel { display: none !important; }
+.sa-linha .icone svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sa-lista:has(.c-linha) { display: grid; gap: 8px; justify-items: stretch; } .sa-lista:has(.c-linha) .sa-juntar { justify-self: start; } .sa-lista > .s { padding: 4px 0 6px; } .sa-juntar { min-height: 44px; margin-top: 6px; } .a-ligar { color: var(--azul-letra); font-weight: 500; }
+.sa-esq > .nota { margin-top: 16px; }
+.sa-form { display: grid; gap: 14px; } .sa-dois { display: grid; grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); gap: 6px; align-items: end; } .sa-dois .entrada { min-height: 44px; }
+.sa-virar { height: 44px; } .sa-virar svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); }
+.sa-rotulo { display: flex; justify-content: space-between; } .sa-livre { font-size: 13px; color: var(--texto-2); } .sa-form .contas:empty { display: none; }
+.sa-hist { margin-top: 28px; } .sa-hist h3 { margin-bottom: 4px; } .sa-hist .fechada > b { font-weight: 600; } .sa-hist .simples { margin-top: 14px; }
+.corretora.sai { cursor: pointer; padding: 10px; } .corretora.sai input { appearance: none; width: 16px; height: 16px; margin: 0; border-radius: 50%; border: 1.5px solid var(--texto-3); } .corretora.sai input:checked { border: 5px solid var(--azul); background: #fff; }
+.corretora.sai:has(:disabled) { opacity: .55; cursor: default; } .corretora.sai:has(:checked) { color: var(--texto); }
+@media (min-width: 1080px) { .sa-esq { padding: 20px 28px 28px; } .sa-dir { padding: 20px 24px 28px; } #saldos > div { background: var(--painel); } .sa-lista .c-linha { background: var(--cartao); } .sa-lista .c-linha .entrada { background: var(--campo); } .sa-lista .c-linha { max-width: 640px; } }
+@media (max-width: 1079px) {
+  .sa-pc { display: none !important; } .sa-movel { display: block !important; }
+  .sa-linha { grid-template-columns: minmax(0, 1fr) auto; min-height: 62px; }
+  .sa-topo { padding-top: 6px; } .sa-nums { gap: 8px 26px; } .sa-dir { margin-top: 30px; } .sa-nome small { white-space: normal; }
+}
+
 /* ---------- Resultados ---------- */
 .r-filtros { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; background: var(--painel); padding: 10px 16px; } .r-filtros .seg { flex: 0 1 400px; }
 .r-moeda { min-height: 38px; } .r-moeda, .com-lista { padding: 0 8px 0 12px; } :is(.r-moeda, .com-lista) select { appearance: none; border: 0; outline: 0; font-weight: 500; min-height: 36px; width: 100%; padding-right: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%238f98a7'/%3E%3C/svg%3E") no-repeat right 6px center / 9px; } :is(.r-moeda, .com-lista) option { background: var(--cartao); color: var(--texto); }
@@ -393,9 +421,9 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .r-cheio { display: grid; gap: 4px; min-height: 0; } .r-cheio > * { background: var(--painel); min-width: 0; min-height: 0; }
 .r-nums { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px 12px; padding: 14px 16px; } .r-nums div { display: grid; line-height: 1.5; } .r-nums dt { color: var(--texto-2); font-size: 12.5px; white-space: nowrap; } .r-nums dd { font-size: 18px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
 .r-pnl, .r-trade { overflow: hidden; display: flex; flex-direction: column; }
-.r-cab { display: flex; padding: 10px 16px 0; } .r-cab .seg button { min-height: 28px; min-width: 92px; font-size: 13px; }
+.r-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding: 10px 16px 0; } .r-cab .seg button { min-height: 28px; min-width: 92px; font-size: 13px; }
 .r-tela, .t-tela { position: relative; flex: 1; min-height: 0; }
-.r-tela .legenda { font-size: 13px; left: 16px; top: 10px; } .r-tela .legenda > b { font-size: 24px; letter-spacing: -.02em; }
+.r-leitura { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 13px; color: var(--texto-2); } .r-leitura > b { font-size: 24px; letter-spacing: -.02em; line-height: 1.4; }
 .t-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .t-botoes { display: flex; gap: 6px; } .t-botoes .mini { width: 34px; font-size: 18px; padding: 0 0 2px; }
 .r-trade { padding: 12px 16px 0; gap: 6px; } .r-trade .t-cab, .r-trade > .s, .t-tela { display: none; } .r-trade.com-trade .t-cab { display: flex; } .r-trade.com-trade > .s, .r-trade.com-trade .t-tela { display: block; } .r-trade.com-trade > .vazio { display: none; }
@@ -405,12 +433,12 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
 @media (hover: hover) { button.fechada:hover { background: var(--cartao); } } button.fechada[aria-current=true] { background: var(--campo); }
 @media (min-width: 1080px) {
   .r-cheio { grid-template: auto minmax(0, 1.1fr) minmax(0, 1fr) / minmax(0, 1fr) 400px; grid-template-areas: 'nums nums' 'pnl lista' 'trade lista'; }
-  .r-cheio:has(.com-trade) { grid-template-rows: auto minmax(0, .8fr) minmax(0, 1.2fr); }
+  .r-cheio:has(.com-trade) { grid-template-rows: auto minmax(150px, .5fr) minmax(0, 1.5fr); } /* o trade tem quatro painéis: precisa de altura */
   .r-nums { grid-area: nums; } .r-pnl { grid-area: pnl; } .r-trade { grid-area: trade; } .r-lista { grid-area: lista; }
 }
 @media (max-width: 1079px) {
   .r-filtros, #resultados > .vazio { padding: 6px 0 14px; } .r-filtros .seg { flex: 1 1 100%; } .r-moeda { flex: 1; }
-  .r-cheio { gap: 0; } .r-pnl { margin: 0 -16px; } .r-cab { padding: 0 16px; } .r-cab .seg { flex: 1; } .r-tela { flex: none; height: min(340px, 48dvh); }
+  .r-cheio { gap: 0; } .r-pnl { margin: 0 -16px; } .r-cab { padding: 0 16px; } .r-cab .seg { flex: 1 1 100%; } .r-leitura { min-height: 58px; align-content: start; } .r-tela { flex: none; height: min(340px, 48dvh); }
   .r-nums { grid-template-columns: repeat(4, 1fr); order: 1; padding: 16px 0; border-bottom: 1px solid var(--linha); } .r-lista { overflow: visible; order: 2; } button.fechada { padding: 12px 0; } @media (hover: hover) { button.fechada:hover { background: none; } } /* o gráfico primeiro */
   /* No telemóvel, o trade abre-se por cima de tudo */
   .r-trade { display: none; } body.trade-aberto .r-trade { display: flex; position: fixed; inset: 0; z-index: 7; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px var(--fundo-seguro); gap: 10px; }

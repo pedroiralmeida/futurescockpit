@@ -28,12 +28,12 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   const sDias = segmento('Período', [[7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [0, 'Tudo']], 'dias');
   const sPor = segmento('Um ponto por', [['dia', 'Por dia'], ['trade', 'Por trade']], 'por');
   const moeda = el('select', { 'aria-label': 'Moeda', onchange: () => { f.moeda = moeda.value; desenhar(); } });
-  const nums = el('dl.r-nums'), leitura = el('div.legenda'), tela = el('div.r-tela', {}, leitura);
+  const nums = el('dl.r-nums'), leitura = el('div.r-leitura'), tela = el('div.r-tela');
   const lista = el('div.r-lista'), vazio = el('p.vazio');
   const tTitulo = el('div.t-titulo'), tDados = el('p.s'), tTela = el('div.t-tela'), tDica = el('p.vazio', {}, 'Escolhe um trade na lista, ou uma barra no gráfico, para veres o que o preço fez nessa altura.');
   const antes = el('button.mini', { 'aria-label': 'Trade anterior', title: 'Trade anterior', onclick: () => saltar(-1) }, '‹'), depois = el('button.mini', { 'aria-label': 'Trade seguinte', title: 'Trade seguinte', onclick: () => saltar(1) }, '›');
   const painelTrade = el('div.r-trade', {}, el('div.t-cab', {}, tTitulo, el('div.t-botoes', {}, antes, depois, el('button.simples.so-movel', { onclick: () => fecharTrade() }, 'Fechar'))), tDados, tTela, tDica);
-  const cheio = el('div.r-cheio', {}, nums, el('div.r-pnl', {}, el('div.r-cab', {}, sPor), tela), painelTrade, lista);
+  const cheio = el('div.r-cheio', {}, nums, el('div.r-pnl', {}, el('div.r-cab', {}, sPor, leitura), tela), painelTrade, lista);
   raiz.append(el('div.r-filtros', {}, sDias, el('div.entrada.r-moeda', {}, moeda)), vazio, cheio);
 
   // ---------- Gráfico do PnL: em cima o acumulado, em baixo o resultado de cada dia ou de cada trade ----------
@@ -135,13 +135,16 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
     antes.disabled = i <= 0; depois.disabled = i >= ts.length - 1;
     tTitulo.replaceChildren(el('b', {}, t.moeda), ' ', el(`span.${t.lado}`, {}, `${t.lado === 'long' ? 'Long' : 'Short'} ${num(t.alav, t.alav % 1 > 0.05 ? 1 : 0)}x`), ' ', el(`b.${cor(t.pnl)}`, {}, dolarSinal(t.pnl)), el('span.s', {}, ` ${pctSinal(t.daMargem, 1)} da margem`));
     tDados.textContent = `${dolar(t.valor)} na ${nomeCorretora(t.corretora)}. Entrada a ${preco(t.entrada)}, em ${diaHora(t.aberta)}. ${maiuscula(MOTIVOS[t.motivo] || t.motivo)} a ${preco(t.saida)}, ${duracao(t.fechada - t.aberta)} depois${t.estimado ? ', com a app fechada' : ''}. Comissões: ${dolar(t.comissoes)}.`;
-    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const { cvd, rsi } = prefs().aba, cabe = tTela.clientHeight > 430; return { preco: true, cvd: cvd && cabe, rsi: rsi && cabe }; }, // os indicadores só se houver altura para eles
+    // Por baixo das velas, o RSI, o open interest e as liquidações dessa altura, se houver altura para eles
+    if (!grafico) grafico = new Grafico(tTela, { prefs, vista: () => { const h = tTela.clientHeight, cabe = h > 340; return { preco: true, rsi: cabe, oi: cabe, liq: cabe, peso: h < 520 ? 0.4 : 0.46, maximiza: true }; },
+      aoMaximizar: () => { grafico.montar(); mudouAberto(); },
       aoEstado: (e) => { tTela.classList.toggle('parado', e === 'erro' || e === 'sem grafico'); } });
-    grafico.abrirTrade(t);
+    grafico.maximo = null; grafico.abrirTrade(t);
   }
   const fecharTrade = () => escolher(null);
   const saltar = (d) => { const i = ts.findIndex((x) => x.id === escolhido?.id); if (ts[i + d]) escolher(ts[i + d]); };
 
   mudou.ouvir(desenhar);
-  return { mostrar: desenhar, numeros, fecharTrade };
+  // Um dos indicadores do trade a ocupar o gráfico todo: o botão de voltar desfaz isso primeiro
+  return { mostrar: desenhar, numeros, fecharTrade, maximo: () => !!escolhido && !!grafico?.maximo, desmaximizar: () => grafico?.maximizar() };
 }

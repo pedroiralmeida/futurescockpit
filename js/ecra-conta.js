@@ -1,15 +1,13 @@
-// Conta: saldos, corretoras em uso, ligação às contas verdadeiras e sincronização.
-import { el, num, dolar, pct, lerNumero, paraCampo, aviso, hora, adiar } from './util.js';
-import { CORRETORAS, IDS, nomeCorretora, mercadosDe } from './corretoras.js';
-import { estado, local, mudou, mudarPrefs, mudarSaldos, gravarLocal, recomecarSimulacao } from './loja.js';
-import * as sim from './conta.js';
+// Conta: simulada ou real, ligação às contas verdadeiras, sincronização e versão. Os saldos têm uma aba só deles (ecra-saldos.js).
+import { el, dolar, lerNumero, paraCampo, aviso, hora, adiar } from './util.js';
+import { nomeCorretora, mercadosDe } from './corretoras.js';
+import { estado, local, mudou, gravarLocal, recomecarSimulacao } from './loja.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
 import { instalada, instalar, mudouInstalar, temBotoes, tirarBotoes } from './instalar.js';
 import { procurar, vista } from './atualizar.js';
 
-const MAX = 3;
 // O que cada corretora pede para se ligar. As chaves vão diretas para o teu servidor.
 const CHAVES = {
   kraken: { campos: [['chave', 'Public key'], ['segredo', 'Private key']],
@@ -20,7 +18,7 @@ const CHAVES = {
     como: 'Em app.hyperliquid.xyz/API gera uma API wallet e aprova-a. Essa chave só negoceia: não consegue levantar dinheiro. Nunca ponhas aqui a chave da tua carteira.' },
 };
 
-export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradingView }) {
+export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradingView, verSaldos }) {
   const corpo = el('div');
   raiz.append(el('div.c-cab.so-largo', {}, el('h2', {}, 'Conta e ligações'), el('button.simples', { onclick: fecharPainel }, 'Fechar')), corpo);
 
@@ -30,37 +28,9 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   const blocoBotoes = () => temBotoes() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Botões do Chrome no topo'), el('button.simples', { onclick: () => tirarBotoes(caixa) }, 'Tirar')),
     el('p.s', {}, 'O do zoom, o das extensões e os três pontos, ao lado do minimizar.'));
 
-  // ---------- Saldos e corretoras ----------
-  function blocoCorretoras() {
-    const real = contas.real(), ativas = estado.prefs.ativas;
-    const trocar = (id, i) => {
-      if (!i.checked && ativas.length === 1) { i.checked = true; return aviso('Tem de ficar pelo menos uma.'); }
-      if (i.checked && ativas.length >= MAX) { i.checked = false; return aviso(`São no máximo ${MAX}. Tira uma primeiro.`); }
-      const p = contas.posicoes().find((x) => x.corretora === id);
-      if (!i.checked && p) { i.checked = true; return aviso(`Tens ${p.moeda} aberto na ${nomeCorretora(id)}. Fecha primeiro essa posição.`); }
-      mudarPrefs({ ativas: i.checked ? IDS.filter((x) => ativas.includes(x) || x === id) : ativas.filter((x) => x !== id) });
-    };
-    const linhas = IDS.map((id) => {
-      const c = CORRETORAS[id], usa = ativas.includes(id);
-      const i = el('input', { type: 'checkbox', checked: usa, onchange: () => trocar(id, i) });
-      const s = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': `Saldo na ${c.nome}`, value: paraCampo(sim.saldo(id), 2), onchange: () => {
-        const x = lerNumero(s.value);
-        if (!(x >= 0)) { s.value = paraCampo(sim.saldo(id), 2); return; }
-        mudarSaldos({ [id]: x - (sim.saldo(id) - Number(estado.sim.saldos[id] || 0)) });
-      } });
-      const ligada = srv.ligadas().includes(id);
-      return el('div.c-linha', {},
-        el('label.escolha', {}, i, el('span', {}, el('b', {}, c.nome), el('br'), el('small', {}, `${c.taxas.taker ? pct(c.taxas.taker, 3).replace(/0(?=\u202f)/, '') : 'Sem comissão'}${c.taxas.taker ? ' por ordem a mercado' : ''}, ${c.ue ? 'regulada na UE' : 'sem regulação na UE'}`))),
-        !usa ? el('span') : real ? (ligada ? el('span', {}, dolar(contas.saldo(id))) : el('small', {}, 'por ligar')) : el('div.entrada', {}, s, el('span.fim', {}, '$')));
-    });
-    const total = ativas.reduce((x, id) => x + contas.saldo(id), 0), usado = ativas.reduce((x, id) => x + contas.saldo(id) - contas.livre(id), 0);
-    const folga = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Quanto aceitas pagar a mais', value: paraCampo(estado.prefs.folga * 100, 3), onchange: () => {
-      const x = lerNumero(folga.value); mudarPrefs({ folga: Number.isFinite(x) ? Math.min(1, Math.max(0, x)) / 100 : 0.0002 }); } });
-    return el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Corretoras em uso'), el('span', {}, dolar(total))),
-      el('p.s', {}, `Escolhe até ${MAX}. Em cada ordem, a app compara o custo real nestas e usa a mais barata. ${usado > 0.005 ? `Tens ${dolar(usado)} presos como margem.` : ''}`),
-      ...linhas,
-      el('div.c-linha', {}, el('span', {}, 'Preferir uma regulada', el('br'), el('small', {}, 'se custar no máximo isto a mais, em % da posição')), el('div.entrada', {}, folga, el('span.fim', {}, '%'))));
-  }
+  // ---------- Corretoras em uso ----------
+  const blocoCorretoras = () => el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Corretoras em uso'), el('button.simples', { onclick: () => verSaldos({ mudar: true }) }, 'Mudar')),
+    el('p.s', {}, `${contas.ativas().map(nomeCorretora).join(', ') || 'Nenhuma'}. Os saldos e as transferências estão na aba Saldos.`));
 
   // ---------- Conta simulada ou real ----------
   function blocoModo() {
@@ -202,7 +172,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   function blocoFim() {
     return el('section.c-bloco', {},
       el('div.c-cab', {}, el('span.s', {}, 'Recomeçar a simulação com 1\u00a0000\u00a0$ em cada corretora'), el('button.perigo', { onclick: async () => {
-        if (await caixa.perguntar('Recomeçar a simulação', 'Apaga as posições, as ordens e o histórico simulados, em todos os teus dispositivos.', 'Recomeçar', 'perigo')) { recomecarSimulacao(Object.fromEntries(estado.prefs.ativas.map((id) => [id, 1000]))); aviso('Simulação recomeçada.'); }
+        if (await caixa.perguntar('Recomeçar a simulação', 'Apaga as posições, as ordens, as transferências e o histórico simulados, em todos os teus dispositivos.', 'Recomeçar', 'perigo')) { recomecarSimulacao(Object.fromEntries(estado.prefs.ativas.map((id) => [id, 1000]))); aviso('Simulação recomeçada.'); }
       } }, 'Recomeçar')),
       el('p.creditos', {}, `Lista de mercados das corretoras de ${mercadosDe ? new Date(mercadosDe).toLocaleDateString('pt-PT') : '–'}.`, el('br'),
         // O crédito que a licença da biblioteca do gráfico pede

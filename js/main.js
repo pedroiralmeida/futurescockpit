@@ -20,16 +20,17 @@ import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
 import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes } from './atualizar.js';
+import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.7.2';
+const VERSAO = '1.8.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
 
 // ---------- Navegação ----------
-// Ecrãs do telemóvel: gráfico, indicadores, hot coins, posições, resultados e conta. No computador há quatro abas (negociar,
-// indicadores, hot coins e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
-const ABAS = ['grafico', 'indicadores', 'quentes', 'resultados'], troca = $('#troca');
+// Ecrãs do telemóvel: gráfico, indicadores, hot coins, posições, saldos, resultados e conta (esta no topo, à direita). No computador há
+// cinco abas (negociar, indicadores, hot coins, saldos e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
+const ABAS = ['grafico', 'indicadores', 'quentes', 'saldos', 'resultados'], troca = $('#troca');
 const ecra = () => corpo.dataset.ecra;
 // Abre na aba em que ficou, ou na que se escolheu ao carregar sem largar no ícone da app (?ir=posicoes)
 const pedida = new URLSearchParams(location.search).get('ir');
@@ -52,13 +53,13 @@ function mudouEcra(antes) {
   const e = ecra();
   for (const b of $$('#barra button, #abas button')) { if (b.dataset.ir === e) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   corpo.classList.toggle('so-indicadores', e === 'indicadores'); corpo.classList.toggle('sem-velas', !vista().preco);
-  $('#t-titulo').textContent = { posicoes: 'Posições', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins' }[e] || '';
+  $('#t-titulo').textContent = { posicoes: 'Posições', saldos: 'Saldos', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins' }[e] || '';
   // O gráfico é o mesmo nas duas abas: muda o que mostra
   if ((antes === 'indicadores') !== (e === 'indicadores')) montarGrafico();
   if (antes !== e) desenhos.largar();
   vigiarFunding();
   if (e === 'resultados') ecras.resultados.mostrar();
-  verQuentes();
+  verQuentes(); verSaldos();
   if (e === 'posicoes') ecras.posicoes.desenhar();
   if (e === 'grafico' && antes !== e && largo.matches) ecras.moedas.desenhar(); // estava escondida
   ordem.mostrar(ordemVisivel());
@@ -85,6 +86,18 @@ async function verQuentes() {
     (await quentes).mostrar(ecra() === 'quentes' && !document.hidden);
   } catch (e) { console.warn(e); quentes = null; if (quer) aviso('Não consegui abrir as Hot coins. Tenta outra vez.', 'erro'); }
 }
+
+// Aba Saldos, também carregada só quando se abre. pedido: { de, para, valor } para a transferência já ir preenchida, ou { mudar: true } para
+// escolher as corretoras.
+let saldos = null, saldosFeito = null;
+async function verSaldos(pedido) {
+  if (!saldos && ecra() !== 'saldos') return;
+  try {
+    saldos ||= import('./ecra-saldos.js').then((m) => (saldosFeito = m.ecraSaldos($('#saldos'), { caixa })));
+    (await saldos).mostrar(ecra() === 'saldos', pedido);
+  } catch (e) { console.warn(e); saldos = null; if (ecra() === 'saldos') aviso('Não consegui abrir os saldos. Tenta outra vez.', 'erro'); }
+}
+function irSaldos(pedido) { esconderOrdem(); fecharConta(); if (ecra() !== 'saldos') ir('saldos'); verSaldos(pedido); }
 
 // Trocar de moeda sem sair da aba onde se está: a lista abre-se por cima
 function trocarMoeda() {
@@ -119,7 +132,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 const VISTAS = ['grafico', 'indicadores']; // ecrãs em que a moeda faz parte do que se vê
 let ordemSuspensa = false; // o bilhete está escondido só enquanto se escolhe um preço no gráfico
 const aberto = () => [corpo.classList.contains('conta-aberta') && 'conta', inteiro() && 'inteiro', grafico.maximo && 'maximo', (corpo.classList.contains('ordem-aberta') || ordemSuspensa) && 'ordem',
-  corpo.classList.contains('trade-aberto') && !largo.matches && 'trade', grafico.aEscolher && 'escolher', (desenhos.modo || desenhos.escolhido) && 'desenho', troca.open && 'troca', $('#caixa').open && 'caixa'].filter(Boolean);
+  corpo.classList.contains('trade-aberto') && !largo.matches && 'trade', ecra() === 'resultados' && ecras.resultados?.maximo() && 'maximo-trade', grafico.aEscolher && 'escolher', (desenhos.modo || desenhos.escolhido) && 'desenho', troca.open && 'troca', $('#caixa').open && 'caixa'].filter(Boolean);
 const agora = () => { const e = ecra(); return { ecra: e, moeda: VISTAS.includes(e) ? local.moeda : '', aberto: aberto().join(' ') }; };
 const igual = (a, b) => !!a && !!b && a.ecra === b.ecra && a.moeda === b.moeda && a.aberto === b.aberto;
 const lista = (s) => (s.aberto ? s.aberto.split(' ') : []);
@@ -160,7 +173,8 @@ function repor(s) {
     if (troca.open && fora('troca')) troca.close();
     if ((desenhos.modo || desenhos.escolhido) && fora('desenho')) desenhos.largar();
     if (grafico.aEscolher && fora('escolher')) grafico.aEscolher(null);
-    if (corpo.classList.contains('trade-aberto') && fora('trade')) ecras.resultados.fecharTrade();
+    if (ecras.resultados.maximo() && fora('maximo-trade')) ecras.resultados.desmaximizar();
+    if (corpo.classList.contains('trade-aberto') && fora('trade') && !largo.matches) ecras.resultados.fecharTrade();
     if (corpo.classList.contains('ordem-aberta') && fora('ordem')) esconderOrdem();
     if (grafico.maximo && fora('maximo')) grafico.maximizar();
     if (inteiro() && fora('inteiro')) ecraInteiro(false);
@@ -184,7 +198,8 @@ haAntes();
 for (const b of $$('#barra button, #abas button')) b.onclick = () => ir(b.dataset.ir);
 $('#abrir-conta').onclick = () => { if (corpo.classList.contains('conta-aberta')) fecharConta(); else ir('conta'); };
 function fecharConta() { corpo.classList.remove('conta-aberta'); guardarVolta(); }
-for (const b of $$('.modo')) b.onclick = () => ir('conta');
+for (const b of $$('.modo')) b.onclick = () => ir('saldos');
+for (const b of $$('.ver-conta')) b.onclick = () => ir('conta');
 $('#escolher-moeda').onclick = trocarMoeda;
 document.addEventListener('pointerdown', (e) => { if (e.target === corpo && corpo.classList.contains('ordem-aberta')) esconderOrdem(); });
 addEventListener('keydown', (e) => {
@@ -214,8 +229,7 @@ function topo() {
 }
 function modo() {
   const real = contas.real(), ps = contas.posicoes();
-  const total = contas.ativas().reduce((s, id) => s + contas.saldo(id), 0) + ps.reduce((s, p) => s + (contas.ganho(p)?.bruto ?? 0), 0);
-  for (const b of $$('.modo')) b.replaceChildren(el('b', {}, dolar(total)), el(`span${!real ? '' : srv.servidor.erro ? '.alerta' : '.viva'}`, {}, !real ? 'Simulada' : srv.servidor.erro ? 'Servidor sem resposta' : 'Real'));
+  for (const b of $$('.modo')) b.replaceChildren(el('b', {}, dolar(contas.total())), el(`span${!real ? '' : srv.servidor.erro ? '.alerta' : '.viva'}`, {}, !real ? 'Simulada' : srv.servidor.erro ? 'Servidor sem resposta' : 'Real'));
   corpo.classList.toggle('real', real);
   const n = $('#n-pos'); n.hidden = !ps.length; n.textContent = ps.length;
 }
@@ -232,7 +246,8 @@ function avisoGrafico() {
 }
 const grafico = new Grafico($('#tela'), {
   prefs: () => estado.prefs, vista,
-  aoPreco: (p) => { precoAtual = p; topo(); ordemLenta(); },
+  // Ao trocar de moeda, ainda pode chegar um último preço da anterior: não é o desta
+  aoPreco: (p) => { if (grafico.moeda !== local.moeda) return; precoAtual = p; topo(); ordemLenta(); },
   aoEstado: (e) => { estadoGrafico = e; avisoGrafico(); topo(); },
   aoAfastar: (x) => { $('#g-agora').hidden = !x; },
   ajustar: (q) => ajustarIndicador(q),
@@ -405,6 +420,7 @@ function dizerSaidas(o) {
 const ecras = {};
 const ordem = ecraOrdem($('#ordem'), {
   grafico: noGrafico, precoAtual: () => precoAtual, esconder: () => esconderOrdem(),
+  usar: (id, moeda) => usarCorretora(caixa, id, moeda, () => ordem.reiniciar()), transferir: (pedido) => irSaldos(pedido),
   confirmar: (o, px) => caixa.perguntar(`${o.tipo === 'limite' ? 'Pôr ordem' : 'Abrir'} ${o.lado} em ${o.moeda}`,
     `${dolar(o.valor)} a ${o.alav}x na ${nomeCorretora(o.corretora)}, ${o.tipo === 'limite' ? `a ${preco(o.preco)}` : `perto de ${preco(px)}`}. ${dizerSaidas(o)}. ${contas.quemPaga(o.corretora)}`, 'Enviar a ordem', o.lado === 'long' ? 'cta.long' : 'cta.short'),
   abriu: (o, x) => {
@@ -418,7 +434,7 @@ ecras.moedas = ecraMoedas($('#moedas'), { escolher: (m) => mudarMoeda(m) });
 ecras.troca = ecraMoedas($('#troca-lista'), { escolher: (m) => { troca.close(); if (!['grafico', 'indicadores'].includes(ecra())) ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, ligarConta: () => ecras.conta.ligarEste(), grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.resultados = ecraResultados($('#resultados'), { prefs: () => estado.prefs, mudou: guardarVolta });
-ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, fecharPainel: fecharConta, mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
+ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, verSaldos: irSaldos, fecharPainel: fecharConta, mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
 for (const b of $$('#g-abrir .cta')) b.onclick = () => abrirOrdem(b.dataset.lado);
 
 // As contas do bilhete são refeitas no máximo quatro vezes por segundo
@@ -468,7 +484,7 @@ async function disparar(corretora, moeda, px) {
   if (syncLigado() && local.visto - estado.sim.visto > 300000) { estado.sim.visto = local.visto; gravar('visto'); }
 }
 let aNumerar = false;
-function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); modo(); }); }
+function numeros() { if (aNumerar) return; aNumerar = true; requestAnimationFrame(() => { aNumerar = false; ecras.posicoes.numeros(); if (ecra() === 'resultados') ecras.resultados.numeros(); saldosFeito?.numeros(); modo(); }); }
 function tudo() { modo(); linhas(); vigiar(); }
 mudou.ouvir((origem) => { if (origem === 'desenho' || origem === 'visto') return; tudo(); ordemLenta(); botoesVer(); if (origem === 'sync') montarGrafico(); });
 srv.servidor.mudou.ouvir(tudo);

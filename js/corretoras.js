@@ -4,12 +4,14 @@
 import { pedir, emissor, dormir } from './util.js';
 
 // taxas: maker = ordem limite que fica à espera; taker = ordem a mercado. Valores do escalão de entrada, em fração.
+// real: o servidor já sabe negociar lá com dinheiro verdadeiro. As outras só servem, por agora, na conta simulada.
 export const CORRETORAS = {
-  kraken: { nome: 'Kraken', ue: true, taxas: { maker: 0.0002, taker: 0.0005 }, regulador: 'CySEC, Chipre' },
-  bitstamp: { nome: 'Bitstamp', ue: true, taxas: { maker: -0.00005, taker: 0.00015 }, regulador: 'ATVP, Eslovénia' },
-  hyperliquid: { nome: 'Hyperliquid', ue: false, taxas: { maker: 0.00015, taker: 0.00045 } },
+  kraken: { nome: 'Kraken', ue: true, real: true, taxas: { maker: 0.0002, taker: 0.0005 }, regulador: 'CySEC, Chipre' },
+  bitstamp: { nome: 'Bitstamp', ue: true, real: true, taxas: { maker: -0.00005, taker: 0.00015 }, regulador: 'ATVP, Eslovénia' },
+  hyperliquid: { nome: 'Hyperliquid', ue: false, real: true, taxas: { maker: 0.00015, taker: 0.00045 } },
   lighter: { nome: 'Lighter', ue: false, taxas: { maker: 0, taker: 0 } },
   okx: { nome: 'OKX Europa', ue: true, taxas: { maker: 0.0002, taker: 0.0005 }, regulador: 'MFSA, Malta' },
+  aster: { nome: 'Aster', ue: false, taxas: { maker: 0, taker: 0.0004 } }, // é a que tem mais moedas; 17 delas pagam 0,1 % (ver taxasDe)
 };
 export const IDS = Object.keys(CORRETORAS);
 export const nomeCorretora = (id) => CORRETORAS[id]?.nome || id;
@@ -22,6 +24,9 @@ export async function carregarMercados() {
 }
 export const usarMercados = (m) => { mercados = m; }; // para os testes
 export const mercadoEm = (id, moeda) => mercados.corretoras[id]?.[moeda] || null;
+// As comissões de uma moeda numa corretora: há mercados que pagam mais do que o normal (tk, em mercados.json)
+export function taxasDe(id, moeda) { const t = CORRETORAS[id].taxas, tk = mercadoEm(id, moeda)?.tk; return tk ? { ...t, taker: tk } : t; }
+export const moedasEm = (id) => Object.keys(mercados.corretoras[id] || {}).length;
 export const corretorasDe = (moeda) => IDS.filter((id) => mercadoEm(id, moeda));
 export const moedasNegociaveis = () => new Set(IDS.flatMap((id) => Object.keys(mercados.corretoras[id] || {})));
 
@@ -33,6 +38,8 @@ const porUnidade = (niveis, e) => niveis.map(([p, q]) => [p / e, q * e]);
 // A Bitstamp guarda cada resposta durante um segundo e, quando a repete, esquece-se da autorização de que o browser
 // precisa para a ler. Um número diferente em cada pedido obriga-a a responder de novo.
 const bitstamp = (rota) => pedir(`https://www.bitstamp.net/api/v2/${rota}/?_=${Date.now()}${Math.floor(Math.random() * 1e4)}`);
+
+const ASTER = 'https://fapi.asterdex.com/fapi/v1';
 
 const LIVRO = {
   async bitstamp(m) {
@@ -58,6 +65,10 @@ const LIVRO = {
     const ler = (v) => v.map((x) => [n(x[0]), n(x[1]) * (m.ct || 1)]);
     return { compras: ler(data[0].bids), vendas: ler(data[0].asks) };
   },
+  async aster(m) {
+    const j = await pedir(`${ASTER}/depth?symbol=${m.s}&limit=100`), ler = (v) => v.map((x) => [n(x[0]), n(x[1])]);
+    return { compras: ler(j.bids), vendas: ler(j.asks) };
+  },
 };
 
 // Preço mark: o preço de referência que a corretora usa para as liquidações. É por ele que os stops devem disparar,
@@ -80,6 +91,9 @@ const MARCA = {
   },
   async okx(ms) {
     return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => [moeda, n((await pedir(`https://www.okx.com/api/v5/public/mark-price?instType=FUTURES&instId=${m.s}`)).data[0].markPx)])));
+  },
+  async aster(ms) {
+    return Object.fromEntries(await Promise.all(ms.map(async ([moeda, m]) => [moeda, n((await pedir(`${ASTER}/premiumIndex?symbol=${m.s}`)).markPrice)])));
   },
 };
 

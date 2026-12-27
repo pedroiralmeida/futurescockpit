@@ -20,10 +20,10 @@
 // Com preços muito juntos (um stop na entrada, um gráfico de velas de um dia), as etiquetas ficariam umas em cima das outras e só se
 // agarrava a de cima. Por isso afastam-se na vertical, como as etiquetas da escala dos preços: a linha fica no preço, a etiqueta ao lado.
 import { el, preco, pct, pctSinal, dolarSinal, aviso } from './util.js';
-import { nomeCorretora, CORRETORAS } from './corretoras.js';
+import { nomeCorretora } from './corretoras.js';
 import { local } from './loja.js';
 import * as contas from './contas.js';
-import { ganhoBruto, resultado, validarSaidas } from './conta.js';
+import { ganhoBruto, resultado, resultadoDe, validarSaidas } from './conta.js';
 import { empilhar } from './calculos.js';
 
 // 'fecho' é o tipo de um alvo parcial e 'parada' o de um stop parcial (ver ordens, em conta.js)
@@ -38,10 +38,10 @@ const MEDIDAS = { rato: { caixaAlta: 24, passo: 27 }, dedo: { caixaAlta: 28, pas
 const sinal = (lado) => (lado === 'long' ? 1 : -1);
 // O que a posição dá se sair a esse preço, com as comissões descontadas quando se conhecem: a mesma conta do cartão da posição
 const estimado = (p, px) => (p.realizado === undefined ? ganhoBruto(p, px) : resultado(p, px).liquido);
-// O que dá a parte que um alvo ou um stop parcial fecha, com a comissão dessa saída (o alvo fica no livro e paga a comissão maker; o stop
-// sai a mercado)
+// O que dá a parte que um alvo ou um stop parcial fecha, já sem as comissões (o alvo fica no livro e paga a de ordem limite; o stop sai a
+// mercado)
 const parte = (p, o) => Math.min(1, o.qtd / p.qtd);
-const estimadoFecho = (p, o, px) => { const q = Math.min(o.qtd, p.qtd); return sinal(p.lado) * (px - p.entrada) * q - px * q * (CORRETORAS[p.corretora]?.taxas?.[o.tipo === 'stop' ? 'taker' : 'maker'] ?? 0); };
+const estimadoFecho = (p, o, px) => resultadoDe(p, px, Math.min(o.qtd, p.qtd), o.tipo !== 'stop');
 
 export class Pegas {
   constructor(grafico) {

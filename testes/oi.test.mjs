@@ -107,4 +107,13 @@ certo('ficheiros em baixo: dá erro e não deixa buraco', deu.includes('451') &&
 falha = ''; await recuarTudo(x); certo('  à segunda, vem tudo', x.k.slice(1).every((k) => k));
 x = await abrir('BTC', '1w', 604800, 100, true); await recuarTudo(x); certo('velas de uma semana, dois anos para trás', x.k.slice(1).every((k) => k && k.h >= k.l));
 certo('contagem até ao funding', contagem(8073e3) === '02:14:33' && contagem(-5) === '00:00:00' && contagem(36e6) === '10:00:00');
+
+// Um trade que já fechou: pede-se logo o tempo dele, mesmo que seja de há mais de 30 dias
+{
+  const de = Math.floor((agora - 75 * 86400) / 900) * 900, v = Array.from({ length: 96 }, (_, i) => ({ t: de + i * 900, o: preco(de + i * 900) })), ate = de + 96 * 900;
+  const oi = new OpenInterest('BTC', '15m', false, true); pedidos.length = 0; await oi.carregar(de, ate, new Map(v.map((x) => [x.t, x.o]))); const r = oi.velas(v, 900);
+  certo('um trade de há 75 dias: três bolsas, com as velas todas', oi.fontes.join() === 'binance,bybit,gate' && r.every(Boolean), `${oi.fontes} ${r.filter(Boolean).length}`);
+  const dias = pedidos.filter((x) => x[0] === 'data.binance.vision').length; certo('  só os ficheiros desses dias', dias >= 1 && dias <= 3, dias);
+  const agoraNao = new OpenInterest('BTC', '15m'); pedidos.length = 0; await agoraNao.carregar(de, ate); certo('  no gráfico de agora, esse tempo só vem ao recuar', pedidos.length === 0);
+}
 fim();

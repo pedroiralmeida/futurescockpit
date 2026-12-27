@@ -223,6 +223,24 @@ moedas.set('NOVA', { moeda: 'NOVA', futuros: { s: 'NOVAUSDT', e: 1 } });
 semRede = 'okx'; liq = new Liquidacoes('NOVA', { bolsas: ['okx', 'bitget'] }); liq.seguir(); await dormir(60);
 certo('sem rede para saber o contrato da OKX: fica "a ligar" (tenta mais tarde) e a Bitget liga', liq.estado.okx === 'a ligar' && liq.estado.bitget === 'ligada' && de('bitget').mandadas[0].args[0].symbol === 'NOVAUSDT');
 liq.parar(); semRede = '';
+
+// ---------- Um período que já passou: o gráfico de um trade fechado ----------
+{
+  const { bolsasPassadas } = await import('../js/liquidacoes.js');
+  certo('de um trade antigo só a Gate guarda alguma coisa; do de hoje, também a OKX', bolsasPassadas(agora - 5 * 86400).join() === 'gate' && bolsasPassadas(agora - 3600).join() === 'okx,gate');
+  const ini = Math.floor((agora - 40 * 86400) / 900) * 900, vs = Array.from({ length: 60 }, (_, i) => ({ t: ini + i * 900 })), ate = ini + 60 * 900, quantas = abertas.length;
+  soltas = [{ contract: 'BTC_USDT', size: '100', order_size: '-100', order_price: '50000', time: ate - 30 }, { contract: 'BTC_USDT', size: '100', order_size: '-100', order_price: '50000', time: ate + 30 }];
+  const x = new Liquidacoes('BTC', { bolsas: ['gate'] }); pedidos.length = 0; await x.historia(ini, 900, ate);
+  const v = x.porVela(vs, 900), ps = pedidos.filter((p) => p[1].endsWith('contract_stats')).map((p) => p[2]);
+  certo('  pede só esse tempo, e não abre ligações em direto', ps.length === 1 && Number(ps[0].from) === ini && Number(ps[0].limit) === 60 && abertas.length === quantas, JSON.stringify(ps));
+  certo('  as velas vêm cheias, e nenhuma por completar', v.every((k) => k.longs >= 3000 && k.shorts === 1500 && !k.parcial), JSON.stringify(v.slice(-2)));
+  certo('  do último minuto contam as que caíram nele, e não as de depois', perto(v.at(-1).longs, 3000 + 100 * 0.0001 * 50000), v.at(-1).longs);
+  const um = Array.from({ length: 125 }, (_, i) => ({ t: ini + i * 60 })), y = new Liquidacoes('BTC', { bolsas: ['gate'] }); soltas = [{ contract: 'BTC_USDT', size: '-200', order_size: '200', order_price: '50000', time: ini + 65 }];
+  pedidos.length = 0; await y.historia(ini, 60, ini + 125 * 60); const w = y.porVela(um, 60);
+  certo('  velas de 1 minuto: uma a uma, em três pedidos', pedidos.filter((p) => p[1].endsWith('liq_orders')).length === 3 && perto(w[1].shorts, 1000) && w.filter((k) => k.shorts + k.longs).length === 1 && !w[60].parcial, JSON.stringify(w[1]));
+  const z = new Liquidacoes('BTC', { bolsas: ['gate'] }); await z.historia(agora - 250 * 86400, 900, agora - 249 * 86400); certo('  para lá dos 180 dias não há nada, e sabe-se que já se procurou', z.lida && !z.falhou && z.desdeQuando('gate') === null);
+  const n = new Liquidacoes('NOVA', { bolsas: ['gate'] }); await n.historia(ini, 900, ate); certo('  uma moeda que a Gate não tem', n.estado.gate === 'não tem');
+}
 await dormir(50);
 fim();
 setTimeout(() => process.exit(process.exitCode || 0), 100);

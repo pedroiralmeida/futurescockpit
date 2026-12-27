@@ -3,8 +3,9 @@
 //
 // O que a simulação não conta: o funding (a taxa que longs e shorts pagam uns aos outros de tempos a tempos).
 import { estado, gravar, carimbo } from './loja.js';
-import { CORRETORAS, mercadoEm, nomeCorretora } from './corretoras.js';
+import { taxasDe, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd } from './rota.js';
+import { sitio, eWallet, contaEnvio, validarEnvio } from './envios.js';
 import { id as novoId, dolar, preco, pct } from './util.js';
 
 const sinal = (lado) => (lado === 'long' ? 1 : -1);
@@ -20,19 +21,19 @@ export function precoLiquidacao({ lado, entrada, alav, corretora, moeda }) {
 }
 // Preço em que a posição sai a zero depois de pagas as duas comissões
 export function precoSemPerda(p) {
-  const t = CORRETORAS[p.corretora].taxas.taker, s = sinal(p.lado);
+  const t = taxasDe(p.corretora, p.moeda).taker, s = sinal(p.lado);
   return p.entrada * (1 + s * 2 * t);
 }
 export const ganhoBruto = (p, px) => sinal(p.lado) * (px - p.entrada) * p.qtd;
 
 // O que dá fechar 'qtd' moedas a este preço, já sem a comissão de as ter aberto e a de as fechar. Uma ordem a limite paga menos.
 export function resultadoDe(p, px, qtd, limite) {
-  const t = CORRETORAS[p.corretora].taxas;
+  const t = taxasDe(p.corretora, p.moeda);
   return sinal(p.lado) * (px - p.entrada) * qtd - (p.entrada * t.taker + px * t[limite ? 'maker' : 'taker']) * qtd;
 }
 // Resultado da parte ainda aberta, já descontando a comissão de abrir e a de fechar
 export function resultado(p, px) {
-  const t = CORRETORAS[p.corretora].taxas.taker;
+  const t = taxasDe(p.corretora, p.moeda).taker;
   const bruto = ganhoBruto(p, px), fecho = px * p.qtd * t;
   return { bruto, liquido: bruto + p.realizado - p.comissoes - fecho };
 }
@@ -53,10 +54,28 @@ export const fechos = (pid) => saidasDe('fecho', pid);
 export const stops = (pid) => saidasDe('stop', pid);
 export const historico = () => Object.values(estado.sim.posicoes).filter((p) => p.estado === 'fechada').sort((a, b) => b.fechada - a.fechada);
 
+// O dinheiro que se passou de uma conta para outra. Na simulação chega logo.
+export const transferencias = () => Object.values(estado.sim.transf).filter((t) => !t.anulada).sort((a, b) => b.t - a.t);
+const entrouMenosSaiu = (id, moeda) => transferencias().reduce((s, t) => (moeda && t.moeda !== moeda ? s : s + (t.para === id ? t.valor - t.taxa : 0) - (t.de === id ? t.valor : 0)), 0);
+// Quanto há numa conta. O ponto de partida está em sim.saldos; o resto sai das posições e das transferências.
 export function saldo(idc) {
-  let s = Number(estado.sim.saldos[idc] || 0);
+  if (eWallet(idc)) return saldoMoeda(idc, 'USDC') + saldoMoeda(idc, 'USDT');
+  let s = Number(estado.sim.saldos[idc] || 0) + entrouMenosSaiu(idc);
   for (const p of Object.values(estado.sim.posicoes)) if (p.corretora === idc && !p.anulada) s += p.realizado - p.comissoes;
   return s;
+}
+// Numa wallet, o USDC e o USDT são coisas separadas ('w-1|USDC'). Numa corretora é tudo dólares, e saem na moeda com que ela trabalha.
+export function saldoMoeda(id, moeda) {
+  if (!eWallet(id)) return sitio(id).moedas.includes(moeda) ? saldo(id) : 0;
+  return Number(estado.sim.saldos[`${id}|${moeda}`] || 0) + entrouMenosSaiu(id, moeda);
+}
+export const livreMoeda = (id, moeda) => (eWallet(id) ? Math.max(0, saldoMoeda(id, moeda)) : sitio(id).moedas.includes(moeda) ? livre(id) : 0);
+export function transferir({ de, para, moeda, valor }, nome) {
+  const erro = validarEnvio({ de, para, moeda, valor, livre: livreMoeda(de, moeda) }, nome);
+  if (erro) throw new Error(erro);
+  const t = { id: novoId(), de, para, moeda, valor, taxa: contaEnvio({ de, para, valor }).taxa, t: Date.now(), upd: Date.now() };
+  estado.sim.transf[t.id] = t; gravar();
+  return t;
 }
 export function emUso(idc) {
   let m = 0;
@@ -65,6 +84,8 @@ export function emUso(idc) {
   return m;
 }
 export const livre = (idc) => Math.max(0, saldo(idc) - emUso(idc));
+// As comissões das ordens pagas numa corretora nos últimos dias
+export const comissoesDe = (idc, dias = 30) => Object.values(estado.sim.posicoes).reduce((s, p) => (p.corretora === idc && !p.anulada ? s + p.eventos.reduce((x, e) => (e.t > Date.now() - dias * 864e5 ? x + (e.comissao || 0) : x), 0) : s), 0);
 
 // ---------- Validar ----------
 export function validarSaidas(lado, ref, { stop, alvo }, liq) {
@@ -131,7 +152,7 @@ export function abrirMercado(o, livro) {
   verificarContraria(o.moeda, o.corretora, o.lado);
   const x = executar(o.lado === 'long' ? livro.vendas : livro.compras, o.valor);
   if (!x) throw new Error(`Na ${nomeCorretora(o.corretora)} não há ordens que cheguem para ${dolar(o.valor)}.`);
-  const taxa = CORRETORAS[o.corretora].taxas.taker;
+  const taxa = taxasDe(o.corretora, o.moeda).taker;
   if (o.valor / o.alav + o.valor * taxa > livre(o.corretora) + 1e-6) throw new Error(`Só tens ${dolar(livre(o.corretora))} livres na ${nomeCorretora(o.corretora)}.`);
   const erro = validarTudo(o, x.preco);
   if (erro) throw new Error(erro);
@@ -156,7 +177,7 @@ export function cancelar(oid) {
 }
 
 // ---------- Fechar ----------
-function sair(p0, qtd, px, motivo, { t = Date.now(), taxa = CORRETORAS[p0.corretora].taxas.taker, estimado, o } = {}) {
+function sair(p0, qtd, px, motivo, { t = Date.now(), taxa = taxasDe(p0.corretora, p0.moeda).taker, estimado, o } = {}) {
   const p = structuredClone(p0);
   qtd = Math.min(qtd, p.qtd);
   const tudo = p.qtd - qtd <= p.qtd * 1e-9;
@@ -250,7 +271,7 @@ function executarSaida(o, t, { px = o.preco, ...extra } = {}) {
   const p = estado.sim.posicoes[o.pid], ja = p?.eventos?.some((e) => e.o === o.id), limite = deFecho(o);
   mexerOrdem(o, { estado: p && aberta(p) ? 'feita' : 'cancelada' });
   if (!p || !aberta(p) || ja) { gravar(); return null; } // 'ja': outro dispositivo já a tinha executado
-  return sair(p, Math.min(o.qtd, p.qtd), px, limite ? 'alvo parcial' : 'stop parcial', { t, taxa: CORRETORAS[p.corretora].taxas[limite ? 'maker' : 'taker'], o: o.id, ...extra });
+  return sair(p, Math.min(o.qtd, p.qtd), px, limite ? 'alvo parcial' : 'stop parcial', { t, taxa: taxasDe(p.corretora, p.moeda)[limite ? 'maker' : 'taker'], o: o.id, ...extra });
 }
 
 export function ajustar(pid, { stop, alvo }, marca) {
@@ -310,7 +331,7 @@ function executarLimite(o, t) {
   mexerOrdem(o, { estado: 'feita' });
   // Já executada por outro dispositivo: a posição veio de lá, só faltava a ordem deixar de estar à espera
   if (Object.values(estado.sim.posicoes).some((p) => p.id === `p${o.id}` || p.eventos?.some((e) => e.o === o.id))) { gravar(); return null; }
-  return entrar({ ...o, oid: o.id, qtd: o.valor / o.preco, taxa: CORRETORAS[o.corretora].taxas.maker, t });
+  return entrar({ ...o, oid: o.id, qtd: o.valor / o.preco, taxa: taxasDe(o.corretora, o.moeda).maker, t });
 }
 // Numa liquidação perde-se a margem toda: o que ainda sobrava dela fica com a corretora
 function liquidar(p, liq, extra) {

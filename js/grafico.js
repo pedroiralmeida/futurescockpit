@@ -4,7 +4,7 @@ import { createChart, createSeriesMarkers, CandlestickSeries, LineSeries, Histog
 import { velas as pedirVelas, seguirVelas, garantirMoeda, tempo, TEMPOS, fonteDe, NOMES_FONTE } from './mercado.js';
 import { Rsi, cvd, delta } from './indicadores.js';
 import { OpenInterest, NOMES_OI, OI_COMECA } from './oi.js';
-import { Liquidacoes, NOMES_LIQ } from './liquidacoes.js';
+import { Liquidacoes, NOMES_LIQ, bolsasPassadas } from './liquidacoes.js';
 import { divergencias, ETIQUETAS } from './divergencias.js';
 import { el, num, comSinal, curto, preco, casasDoPreco, adiar, limitar, ICONES } from './util.js';
 
@@ -332,17 +332,21 @@ export class Grafico {
   async abrirOi() {
     clearInterval(this.relogioOi);
     if (!this.series.oi || !this.velas.length) return;
-    const so = this.prefs().oi.so === 'binance', chave = `${this.moeda}|${this.tf}|${so}`, de = this.velas[0].t, ate = this.velas.at(-1).t + tempo(this.tf).s;
-    if (this.oi?.chave !== chave) { this.oi = Object.assign(new OpenInterest(this.moeda, this.tf, so), { chave }); this.pintarOi(); } // sai logo o da moeda anterior
-    const oi = this.oi, certo = () => this.oi === oi && this.series.oi, passo = async () => { if (document.hidden && oi.amostras.length) return; await oi.atualizar(); if (certo()) this.pintarOi(); };
+    const t = this.trade, s = tempo(this.tf).s, so = this.prefs().oi.so === 'binance', chave = `${this.moeda}|${this.tf}|${so}|${t?.id || ''}`, ate = this.velas.at(-1).t + s;
+    // De um trade antigo, com velas grandes, pede-se só o que está à vista: são ficheiros de um dia cada (o resto vem ao recuar)
+    const de = t && s > 3600 ? this.ancora : this.velas[0].t;
+    if (this.oi?.chave !== chave) { this.oi = Object.assign(new OpenInterest(this.moeda, this.tf, so, !!t), { chave }); this.pintarOi(); } // sai logo o da moeda anterior
+    const oi = this.oi, certo = () => this.oi === oi && this.series.oi, passo = async () => { if (t || (document.hidden && oi.amostras.length)) return; await oi.atualizar(); if (certo()) this.pintarOi(); };
     this.relogioOi = setInterval(() => {
       if (!certo()) return clearInterval(this.relogioOi);
       if (oi.fontes?.length) passo().catch((e) => console.warn(e)); else if (oi.falhas.length && !document.hidden) { oi.fontes = null; this.abrirOi(); }
     }, 15000);
     // Um pedido de cada vez: mudar de aba e carregar velas podem pedir quase ao mesmo tempo
-    oi.fila = (oi.fila || Promise.resolve()).catch(() => {}).then(() => oi.carregar(de, ate));
+    oi.fila = (oi.fila || Promise.resolve()).catch(() => {}).then(() => oi.carregar(de, ate, t && this.aberturas()));
     try { await oi.fila; if (certo()) { this.pintarOi(); this.recuarOi(); await passo(); } } catch (e) { console.warn(e); }
   }
+  // Com velas pequenas, o preço de abertura de cada uma serve para acertar a hora dos ficheiros antigos (ver oi-antigo.js)
+  aberturas() { return tempo(this.tf).s <= 3600 ? new Map(this.velas.map((v) => [v.t, v.o])) : null; }
   // O que tem mais de 30 dias vai-se buscar só até onde se está a ver, e mais meio ecrã, um troço de cada vez
   async oiParaTras() {
     const { oi } = this, certo = () => this.oi === oi && this.series.oi && this.velas.length && !document.hidden;
@@ -351,9 +355,8 @@ export class Grafico {
     oi.aRecuar = true;
     try {
       while (alvo() < oi.de && oi.de > OI_COMECA) {
-        const s = tempo(this.tf).s, aberturas = s <= 3600 ? new Map(this.velas.map((v) => [v.t, v.o])) : null;
         this.legendar();
-        await (oi.fila = oi.fila.catch(() => {}).then(() => oi.recuar(alvo(), aberturas)));
+        await (oi.fila = oi.fila.catch(() => {}).then(() => oi.recuar(alvo(), this.aberturas())));
         oi.semSorte = 0;
         if (certo()) this.pintarOi();
       }
@@ -391,6 +394,7 @@ export class Grafico {
   // a Bybit não guardam história, por isso delas só se tem o que chegar com a app aberta nessa moeda.
   async abrirLiq() {
     clearInterval(this.relogioLiq);
+    if (this.trade) return this.liqDoTrade();
     const so = this.prefs().liq.so, chave = `${this.moeda}|${so}`;
     if (!this.aoVivo || !this.prefs().aba.liq) { this.liq?.parar(); this.liq = null; return this.pintarLiq(); }
     if (this.liq?.chave !== chave) {
@@ -406,6 +410,17 @@ export class Grafico {
     // De 5 em 5 minutos, as somas certas da Gate tomam o lugar das liquidações soltas
     this.relogioLiq = setInterval(() => { if (!certo()) return clearInterval(this.relogioLiq); if (!document.hidden) historia(); }, 300000);
     await historia();
+  }
+  // Num trade já fechado não há nada para seguir em direto: pede-se o que as bolsas guardaram desse tempo
+  async liqDoTrade() {
+    if (!this.series.liq || !this.velas.length) return;
+    const s = tempo(this.tf).s, chave = `trade|${this.trade.id}`, de = s < 300 ? this.ancora : this.velas[0].t;
+    if (this.liq?.chave === chave) return this.pintarLiq();
+    this.liq?.parar();
+    const liq = this.liq = Object.assign(new Liquidacoes(this.moeda, { bolsas: bolsasPassadas(this.ancora), mudou: () => { if (this.liq === liq) this.pintarLiq(); } }), { chave });
+    this.pintarLiq();
+    await liq.historia(de, s, this.velas.at(-1).t + s);
+    if (this.liq === liq) this.pintarLiq();
   }
   pintarLiq() {
     if (!this.series.liq) return;
@@ -424,17 +439,20 @@ export class Grafico {
   legendaLiq(i) {
     const { liq } = this, x = this.liqVelas?.[i];
     if (!liq) return [];
-    const nomes = (l) => l.map((b) => NOMES_LIQ[b]).join(' + '), ativas = liq.bolsas.filter((b) => liq.estado[b] !== 'não tem'), uma = liq.bolsas.length === 1;
+    const nomes = (l) => l.map((b) => NOMES_LIQ[b]).join(' + '), ativas = liq.bolsas.filter((b) => liq.estado[b] !== 'não tem'), uma = liq.bolsas.length === 1, { trade } = this;
+    const SEM = 'A Binance e a Bybit só dão as liquidações em direto: das passadas, contam as da Gate (180 dias) e as da OKX (um dia).';
+    if (trade && !ativas.length) return [el('span', { title: SEM }, 'nenhuma bolsa guardou as desta moeda')];
     if (!ativas.length) return [el('span', {}, `esta moeda não tem futuros ${uma ? 'na Binance' : 'na Binance, na Bybit, na OKX nem na Gate'}`)];
     if (!x) return [el('span', {}, 'a carregar')];
     // As bolsas que têm esta vela inteira, e as que só têm um bocado dela (começaram a ser seguidas a meio, ou a ligação caiu)
     const s = tempo(this.tf).s, de = x.t * 1000, ate = de + s * 1000, tem = ativas.filter((b) => liq.cobre(b, de, ate)), total = x.longs + x.shorts;
     const parte = ativas.filter((b) => !tem.includes(b) && liq.desdeQuando(b) !== null && liq.desdeQuando(b) < ate);
     // Sem nenhuma bolsa a cobrir a vela, nem em parte, e sem nada contado, não se sabe se houve liquidações
+    if (trade && !tem.length && !parte.length && !total) return [el('span', { title: SEM }, !liq.lida ? 'a carregar' : liq.falhou ? 'não consegui ler' : 'sem dados aqui')];
     if (!tem.length && !parte.length && !total) return [el('span', {}, !liq.fontes().length ? 'a ligar' : 'sem dados aqui', uma && liq.fontes().length ? el('span.folga', {}, ': a Binance só dá as liquidações em direto') : null)];
     // Em ecrãs estreitos não cabem os nomes: quando falta alguma bolsa, o total fica mais apagado, como as barras
     const falta = tem.length < ativas.length;
-    const quais = el('span.folga', {}, !falta ? nomes(tem) : [tem.length ? `${parte.length ? '' : 'só '}${nomes(tem)}` : '', parte.length ? `${nomes(parte)} em parte` : ''].filter(Boolean).join('; ') || 'incompleta');
+    const quais = el('span.folga', trade ? { title: SEM } : {}, !falta ? `${trade ? 'só ' : ''}${nomes(tem)}` : [tem.length ? `${parte.length ? '' : 'só '}${nomes(tem)}` : '', parte.length ? `${nomes(parte)} em parte` : ''].filter(Boolean).join('; ') || 'incompleta');
     return [el(`b${falta ? '.parcial' : ''}`, {}, `${dolares(total)}\u202f$`), el('span', {}, 'longs ', el('b.short', {}, dolares(x.longs)), el('span.folga', {}, '\u202f$')), el('span', {}, 'shorts ', el('b.long', {}, dolares(x.shorts)), el('span.folga', {}, '\u202f$')), quais];
   }
 

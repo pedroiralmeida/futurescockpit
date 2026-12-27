@@ -2,7 +2,7 @@
 from base import correr, ok, numero, ESTADO
 
 CAMPOS = [f'#ordem input[aria-label="{x}"]' for x in ('Preço da ordem limite', 'Preço do stop', 'Preço do alvo')]
-ABERTA = f"Object.values(JSON.parse(localStorage['{ESTADO}']).sim.posicoes).find(x => x.estado === 'aberta')"
+ABERTA = f"Object.values(JSON.parse(localStorage['{ESTADO}'] || '{{}}').sim?.posicoes || {{}}).find(x => x.estado === 'aberta')"
 
 async def prova(e, p, url):
     await e.abrir(p, url); pg, T = e.pg, e.nome + ': '

@@ -3,7 +3,8 @@
 import { estado, local } from './loja.js';
 import * as sim from './conta.js';
 import * as srv from './servidor.js';
-import { livroAgora } from './corretoras.js';
+import { IDS, livroAgora } from './corretoras.js';
+import { wallets, eWallet } from './wallets.js';
 
 export const real = () => local.modo === 'real' && srv.configurado();
 // Uma corretora ligada pode estar na conta de teste dela
@@ -11,8 +12,13 @@ export const quemPaga = (id) => (srv.servidor.info?.corretoras?.[id]?.ambiente =
 export const ativas = () => (real() ? estado.prefs.ativas.filter((id) => srv.ligadas().includes(id)) : estado.prefs.ativas);
 
 const S = () => srv.servidor.contas;
-export const saldo = (id) => (real() ? S().saldos[id]?.total ?? 0 : sim.saldo(id));
-export const livre = (id) => (real() ? S().saldos[id]?.livre ?? 0 : sim.livre(id));
+// O que cada wallet tem mesmo, lido das redes: id -> { USDC, USDT, arbitrum: { USDC, USDT } } (ver ecra-saldos.js). Só conta na conta real.
+export const naRede = new Map();
+const tem = (id) => { const x = naRede.get(id); return x ? x.USDC + x.USDT : 0; };
+export const saldo = (id) => (!real() ? sim.saldo(id) : eWallet(id) ? tem(id) : S().saldos[id]?.total ?? 0);
+export const livre = (id) => (!real() ? sim.livre(id) : eWallet(id) ? tem(id) : S().saldos[id]?.livre ?? 0);
+// Quanto se pode mandar de uma conta numa moeda. Os envios vão pela Arbitrum: numa wallet verdadeira só conta o que está nessa rede.
+export const livreMoeda = (id, moeda) => (!real() ? sim.livreMoeda(id, moeda) : eWallet(id) ? naRede.get(id)?.arbitrum?.[moeda] ?? 0 : livre(id));
 export const posicoes = () => (real() ? S().posicoes : sim.posicoes());
 export const ordens = () => (real() ? S().ordens : sim.ordens());
 export const historico = () => (real() ? [] : sim.historico());
@@ -31,6 +37,18 @@ export function ganho(p) {
   if (p.realizado === undefined) return { bruto: sim.ganhoBruto(p, m), liquido: sim.ganhoBruto(p, m) };
   return sim.resultado(p, m);
 }
+
+// Porque é que não se pode deixar já de usar uma corretora, ou '' se nada o impedir
+export function ocupada(id) {
+  const p = posicoes().find((x) => x.corretora === id), o = ordens().find((x) => x.corretora === id);
+  return p ? `tens ${p.moeda} aberto` : o ? `tens uma ordem de ${o.moeda} à espera` : '';
+}
+// O que uma conta está a ganhar ou a perder nas posições abertas, sem contar as comissões (essas já saíram do saldo)
+export const emAberto = (id) => posicoes().filter((p) => p.corretora === id).reduce((s, p) => s + (ganho(p)?.bruto ?? 0), 0);
+// Todas as contas: as corretoras em uso, as que já não se usam mas ainda têm dinheiro, e as wallets
+export const todas = () => { const a = ativas(); return [...a, ...IDS.filter((id) => !a.includes(id) && saldo(id) > 0.5), ...wallets().map((w) => w.id)]; };
+// Tudo o que há nelas, com o que as posições abertas estão a ganhar ou a perder
+export const total = () => todas().reduce((s, id) => s + saldo(id) + (eWallet(id) ? 0 : emAberto(id)), 0);
 
 export async function abrir(o) {
   if (real()) return srv.abrir(o);

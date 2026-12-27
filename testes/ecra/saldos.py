@@ -100,9 +100,7 @@ async def real(e, p, url):
         await c.route('https://servidor.teste/**', servidor)
         for x in ('arb1.arbitrum.io', '*.publicnode.com', 'mainnet.base.org', 'bsc-dataseed.bnbchain.org'): await c.route(f'https://{x}/**', no)
         await c.grant_permissions(['clipboard-read', 'clipboard-write'])
-        s = {'v': 1, 'wallets': {'w-1': {'id': 'w-1', 'nome': 'Rabby', 'endereco': ENDERECO, 'criada': 1, 'upd': 1}}}
-        await c.add_init_script(f"if (!localStorage['futurescockpit.estado.v1']) localStorage['futurescockpit.estado.v1'] = {json.dumps(json.dumps(s))};")
-    await e.abrir(p, url, antes=antes, local={'modo': 'real', 'servidor': {'url': 'https://servidor.teste', 'chave': 'x'}}); pg = e.pg
+    await e.abrir(p, url, antes=antes, estado={'wallets': {'w-1': {'id': 'w-1', 'nome': 'Rabby', 'endereco': ENDERECO, 'criada': 1, 'upd': 1}}}, local={'modo': 'real', 'servidor': {'url': 'https://servidor.teste', 'chave': 'x'}}); pg = e.pg
     await e.ir('saldos', 1500); await e.ate("/170,00/.test(document.querySelector('#saldos .sa-lista').textContent)", segundos=20)
     t = await e.txt('#saldos .sa-lista'); ok(T + 'só as corretoras ligadas, e a wallet com o que tem nas redes', '500,00' in t and '300,00' in t and '170,00' in t and '120,00 USDC + 50,00 USDT' in t and 'Bitstamp' not in t, t)
     form = lambda q: pg.locator(f'#saldos .sa-form select[aria-label="{q}"]'); Q = '#saldos input[aria-label="Quanto passar"]'
@@ -113,7 +111,6 @@ async def real(e, p, url):
     c = 'dialog[open] .entrada:has(input[aria-label="Endereço de destino"]) button'; await e.toque(c, 400); ok(T + 'sem endereço, não deixa copiar', 'Falta o endereço' in await e.txt('dialog[open] .o-erro'), await e.txt('dialog[open] .o-erro'))
     await pg.fill('dialog[open] input[aria-label="Endereço de destino"]', ENDERECO.lower()); await e.toque(c, 500); ok(T + 'com ele certo, copia', await pg.evaluate('navigator.clipboard.readText()') == ENDERECO, await e.txt('dialog[open] .o-erro'))
     await e.toque('dialog[open] .d-fim button', 500); await e.toque('#saldos .sa-form .cta', 600); ok(T + 'e fica guardado para a próxima', await pg.input_value('dialog[open] input[aria-label="Endereço de destino"]') == ENDERECO)
-    ok(T + 'nada foi mandado', not Object_keys(await e.estado())); await e.fechar()
+    ok(T + 'nada foi mandado', not (await e.estado()).get('sim', {}).get('transf')); await e.fechar()
 
-def Object_keys(s): return list((s.get('sim') or {}).get('transf') or {})
 correr(prova)

@@ -1,0 +1,73 @@
+# Futures Cockpit
+
+App para analisar moedas e gerir posições em futuros de cripto, no telemóvel e no PC. É uma página que se instala (PWA): HTML, CSS e
+JavaScript servidos tal como estão, sem nada para compilar. O `README.md` diz o que a app faz, o que mudou em cada versão e para que
+serve cada ficheiro: lê-o antes de mexer.
+
+- No ar: <https://pedroiralmeida.github.io/futurescockpit/>, a partir do ramo `gh-pages`. O `main` é igual.
+- `servidor/` é outra coisa: um programa em Python que o dono corre na máquina dele, para as ordens verdadeiras. A app funciona sem ele.
+
+## Como se trabalha aqui
+
+- Tudo em português de Portugal, com frases simples: textos da app, comentários, commits e respostas. Os nomes no código também.
+- Um pedido leva-se até ao fim sem parar para pedir autorização: mudar o código, testar, subir a versão, publicar e confirmar no site.
+- **Este repositório é público.** Nunca pôr aqui chaves, senhas, tokens, nem posições, saldos ou outros dados de quem usa a app.
+- Comentários só para o que não se vê no código: porque é assim, o que já falhou, o que uma bolsa faz de estranho.
+- Antes de mexer, `git pull`: pode haver outra sessão a publicar.
+
+## Publicar uma versão
+
+1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número). Sem isto, os dispositivos ficam com a versão antiga.
+2. Um ficheiro novo entra na lista `CODIGO` do `sw.js`. Se for preciso logo no arranque, entra também num `<link rel="modulepreload">` do
+   `index.html`; se só se usa às vezes, carrega-se com `import()` (como `ecra-saldos.js` e `oi-antigo.js`). `node testes/ficheiros.mjs` confere.
+3. No `README.md`: uma linha em "O que mudou na versão…" e, se for o caso, em "O que faz" e na tabela dos ficheiros.
+4. `testes/correr.sh`, e as provas no ecrã do que se mudou.
+5. `git push origin main main:gh-pages`. O site demora um ou dois minutos: confirmar que `js/main.js` já traz a versão nova.
+
+## Testar
+
+- `testes/correr.sh` corre as contas (segundos). `testes/correr.sh ecra` corre também as provas no ecrã, no PC e no telemóvel.
+- Cada prova corre sozinha: `python3 testes/ecra/saldos.py`, `… tel` só no telemóvel, `… https://…` contra o que está publicado. As
+  fotografias ficam em `/tmp/futurescockpit`: numa mudança de visual, olhar para elas.
+- `testes/ecra/base.py` tem a janela (`Ecra`) e as ajudas. `estado=` e `local=` põem a app a abrir com posições, ordens ou preferências.
+- A Binance (futuros) e a Bybit recusam pedidos de alguns países, entre eles os de muitos servidores. `testes/ecra/bolsas.py` responde por
+  elas com os preços verdadeiros. Um erro de rede dessas duas numa prova não é um erro da app.
+- Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
+
+## Regras do visual
+
+- Tema escuro de corretora, com poucas cores: **azul** é o que se carrega e as linhas dos indicadores; **verde e vermelho** só para ganho e
+  perda, long e short, alvo e stop. O resto é branco e cinzentos. As cores são variáveis, no princípio do `css/app.css`.
+- Nada de botões que não servem para nada, nem valores sugeridos de stop e de alvo. Janelas pequenas e limpas.
+- Aba Gráfico (no PC, Negociar): só velas e as três ferramentas de desenho. Os indicadores vivem na aba Indicadores.
+- Telemóvel abaixo dos 1080 px de largura. Botões com pelo menos 40 px. O botão de voltar desfaz sempre o último passo: o que se abre por
+  cima tem de entrar em `aberto()` e em `repor()`, no `js/main.js`.
+- `:hover` só dentro de `@media (hover: hover)`: num ecrã tátil o último botão tocado ficava aceso.
+
+## Regras do dinheiro
+
+- A corretora de cada ordem é a mais barata que serve, no máximo três em uso (`js/rota.js`). As comissões vêm sempre de `taxasDe(corretora,
+  moeda)`, porque há moedas que pagam mais.
+- A conta simulada (`js/conta.js`) usa os livros de ordens verdadeiros e conta as comissões e a derrapagem. Um resultado mostrado traz já as
+  comissões descontadas.
+- `estado` é o que se sincroniza entre dispositivos, `local` é só deste (`js/loja.js`). Nada se apaga de `estado`: marca-se (`anulada`,
+  `apagado`, `apagada`) com um `upd` novo, senão a sincronização trazia-o de volta. Cada tipo novo de registo entra em `vazio`, `completar`,
+  `juntar` e `recomecarSimulacao`, e as versões antigas da app têm de continuar a ler o ficheiro.
+- Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave
+  de uma wallet. Mudar isto é uma decisão do dono, não um pormenor.
+- `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
+  ferramenta compara os preços e deita fora as que não batem certo.
+
+## O que já se aprendeu sobre as bolsas
+
+- Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Bitstamp: precisa de um número diferente em cada pedido.
+- Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem
+  cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
+- Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. Por isso um trade passado só tem essas duas.
+- Os símbolos trazem às vezes um multiplicador (`1000PEPE`, `kPEPE`). Dentro da app, os preços e as quantidades são sempre por 1 moeda.
+
+## Por fazer
+
+- Servidor: stops parciais na conta real (a app já os pede e avisa que faltam), e depois a Aster, a Lighter e a OKX, que por agora só servem na
+  conta simulada (`real: true` em `js/corretoras.js` diz quais já servem).
+- A Kraken fecha a ligação em direto que a app usa a 1 de março de 2027: passar para a nova antes disso.

@@ -6,11 +6,11 @@ LEG = "[...document.querySelectorAll('#tela .legenda.de-oi')].map(l => l.textCon
 
 async def prova(e, p, url):
     b = Bolsas(); T = e.nome + ': '
-    prefs = {'v': 1, 'prefs': {'aba': {'rsi': False, 'cvd': False, 'oi': True, 'liq': False, 'preco': True}, 'upd': 5}}
+    s = {'prefs': {'aba': {'rsi': False, 'cvd': False, 'oi': True, 'liq': False, 'preco': True}, 'upd': 5}}
     async def antes(c):
-        await b.ligar(c); await c.add_init_script(f"if (!localStorage['futurescockpit.estado.v1']) localStorage['futurescockpit.estado.v1'] = {__import__('json').dumps(__import__('json').dumps(prefs))};")
+        await b.ligar(c)
         vis = []; c.on('request', lambda r: vis.append(r.url) if 'data.binance.vision/data' in r.url else None); e.ficheiros = vis
-    await e.abrir(p, url, ecra='indicadores', tf='4h', antes=antes); pg = e.pg
+    await e.abrir(p, url, ecra='indicadores', tf='4h', estado=s, antes=antes); pg = e.pg
     t = await e.ate(LEG, lambda v: 'BTC' in v or '$' in v, 30); ok(T + 'open interest das três bolsas', '3 bolsas' in t or 'Binance + Bybit + Gate' in t, t)
     ok(T + 'sem recuar, só se pede o que está à vista', len(e.ficheiros) < 60, len(e.ficheiros)); await e.foto('oi-agora')
     x, y, w, h = await e.caixa('#tela')

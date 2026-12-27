@@ -19,7 +19,8 @@ export const ligado = () => !!(local.sync.repo && local.sync.token);
 
 let la = null; // o que se sabe que está no GitHub: { sha, etag, dados }
 let ramo = RAMO, porMandar = true, mudancas = 0, lidaEm = 0, falhas = 0, tentarDepoisDe = 0;
-const esquecer = () => { la = null; ramo = RAMO; porMandar = true; lidaEm = 0; falhas = 0; tentarDepoisDe = 0; };
+let privado = false; // já se viu, nesta sessão, que o repositório é privado (ver conferirPrivado)
+const esquecer = () => { la = null; ramo = RAMO; porMandar = true; lidaEm = 0; falhas = 0; tentarDepoisDe = 0; privado = false; };
 
 export function ligacaoDaForja() {
   try {
@@ -72,11 +73,16 @@ async function ler() {
   return true;
 }
 
+// Uma vez por sessão, antes de mais nada: o que aqui se guarda (posições, saldos) não pode ir para um repositório público, e um que era
+// privado pode ter deixado de o ser
+async function conferirPrivado() {
+  if (!privado && !(await gh('')).j.private) throw new Error('Esse repositório é público. A conta só se guarda num repositório privado.');
+  privado = true;
+}
+
 // A primeira vez neste repositório: cria o ramo, só com este ficheiro. Se o token não o deixar criar, usa-se o ramo principal.
 let criacoes = 0;
 async function criarRamo() {
-  const { j: repo } = await gh('');
-  if (!repo.private) throw new Error('Esse repositório é público. A conta só se guarda num repositório privado.');
   if (++criacoes > 4) { criacoes = 0; throw new Error('O GitHub está a demorar a criar o ficheiro. Volto a tentar daqui a pouco.'); }
   // As versões da app até à 1.6 guardavam no ramo principal: aproveita-se o que lá estiver
   let antigo = null;
@@ -104,6 +110,7 @@ async function mandar(dados, conteudo, aSair) {
   la = { sha: j.content.sha, etag: '', dados };
 }
 async function volta() {
+  await conferirPrivado();
   for (let tentativa = 0; tentativa < 5; tentativa++) {
     if (tentativa) await dormir(250 * tentativa);
     if (await ler()) { receber(la.dados); porMandar = true; }

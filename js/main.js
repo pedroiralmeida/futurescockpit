@@ -22,7 +22,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.8.0';
+const VERSAO = '1.8.1';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -201,7 +201,14 @@ function fecharConta() { corpo.classList.remove('conta-aberta'); guardarVolta();
 for (const b of $$('.modo')) b.onclick = () => ir('saldos');
 for (const b of $$('.ver-conta')) b.onclick = () => ir('conta');
 $('#escolher-moeda').onclick = trocarMoeda;
-document.addEventListener('pointerdown', (e) => { if (e.target === corpo && corpo.classList.contains('ordem-aberta')) esconderOrdem(); });
+// Tocar fora do bilhete fecha-o, e o toque acaba aí: senão, o clique que vem a seguir ia carregar no que estava por baixo
+document.addEventListener('pointerdown', (e) => {
+  if (e.target !== corpo || !corpo.classList.contains('ordem-aberta')) return;
+  const engolir = (c) => { c.stopPropagation(); c.preventDefault(); }, acabou = () => setTimeout(() => removeEventListener('click', engolir, true), 60);
+  addEventListener('click', engolir, true);
+  for (const fim of ['pointerup', 'pointercancel']) addEventListener(fim, acabou, { once: true });
+  esconderOrdem();
+});
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#caixa').open && !troca.open) { if (desenhos.modo) { /* o Esc é para largar o desenho */ } else if (grafico.maximo) grafico.maximizar(); else if (inteiro() && !document.fullscreenElement) ecraInteiro(false); fecharConta(); }
   if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !troca.open && ecra() !== 'resultados') { e.preventDefault(); trocarMoeda(); }

@@ -85,6 +85,8 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 - **Escolha da corretora.** Uma que não chegue à alavancagem pedida já não é posta de lado: serve com o máximo dela, se as outras não
   tiverem saldo. Quando nenhuma serve, o motivo de cada uma aparece por cima do botão, e se só faltar dinheiro há um botão que abre a
   transferência já preenchida.
+- **Correções** (1.8.1): tocar fora do bilhete, no telemóvel, já só o fecha (antes carregava também no que estava por baixo). E a cópia
+  entre dispositivos confirma sempre que o repositório é privado, e não só da primeira vez.
 - **Resultados:** o gráfico de um trade passado mostra o RSI, o open interest e as liquidações, em vez do CVD. O open interest vai até onde
   vai na aba Indicadores. Das liquidações passadas só há as da Gate (180 dias) e as da OKX (cerca de um dia): a Binance e a Bybit só as dão
   em direto.
@@ -224,28 +226,19 @@ outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dis
 
 ## Mudar alguma coisa
 
-1. Muda os ficheiros.
+1. Muda os ficheiros. As regras da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code lê sozinho.
 2. Sobe `VERSAO` no `sw.js`, e em `js/main.js`. Sem isso, os dispositivos ficam com a versão antiga. Se mudares a letra, um ícone ou
    a biblioteca do gráfico, sobe também `FIXOS`, no `sw.js`.
-3. Corre os testes:
+3. Corre os testes. Os das contas demoram um minuto (o dos indicadores precisa de TA-Lib e o do servidor de aiohttp; sem eles, passam à
+   frente):
 
    ```
-   node testes/ficheiros.mjs
-   node testes/conta.test.mjs
-   node testes/envios.test.mjs
-   node testes/analise.test.mjs
-   node testes/calculos.test.mjs
-   node testes/oi.test.mjs
-   node testes/liquidacoes.test.mjs
-   node testes/divergencias.test.mjs
-   node testes/quentes.test.mjs
-   python3 testes/indicadores.py        # precisa de TA-Lib
-   python3 servidor/testes/teste_servidor.py
+   testes/correr.sh
    ```
 
    E as provas no ecrã, que abrem a app num Chrome a sério com os preços verdadeiros e mexem nela no PC e no telemóvel (precisam de
-   `pip install playwright`): `python3 testes/ecra/posicoes.py`, e o mesmo com `bilhete.py`, `escolha.py`, `parciais.py`, `etiquetas.py`,
-   `oi.py`, `saldos.py` e `trade.py`. Com um endereço à frente, correm contra a app publicada.
+   `pip install playwright`). Cada uma corre sozinha, com `python3 testes/ecra/saldos.py`, ou todas com `testes/correr.sh ecra`. Com um
+   endereço à frente, correm contra a app publicada.
 
 4. Publica nos dois ramos, que são iguais. O site sai do `gh-pages`:
 

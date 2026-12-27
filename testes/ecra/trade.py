@@ -16,9 +16,8 @@ async def prova(e, p, url):
     b = Bolsas(); T = e.nome + ': '; agora = time.time() * 1000
     ps = {x['id']: x for x in [fechado('hoje', agora - 5 * H, 2 * H), fechado('curto', agora - 27 * H, .3 * H), fechado('antigo', agora - 75 * 24 * H, 70 * H), fechado('velho', agora - 250 * 24 * H, 4 * H)]}
     # Na aba Indicadores está tudo desligado: o gráfico de um trade não depende disso
-    s = {'v': 1, 'prefs': {'aba': {'preco': True, 'rsi': False, 'cvd': True, 'oi': False, 'liq': False}, 'upd': 5}, 'sim': {'saldos': {'kraken': 1000, 'bitstamp': 1000, 'hyperliquid': 1000}, 'posicoes': ps, 'ordens': {}, 'visto': int(agora)}}
-    async def antes(c): await b.ligar(c); await c.add_init_script(f"if (!localStorage['futurescockpit.estado.v1']) localStorage['futurescockpit.estado.v1'] = {json.dumps(json.dumps(s))};")
-    await e.abrir(p, url, antes=antes); pg = e.pg; await e.ir('resultados', 1200)
+    s = {'prefs': {'aba': {'preco': True, 'rsi': False, 'cvd': True, 'oi': False, 'liq': False}, 'upd': 5}, 'sim': {'saldos': {'kraken': 1000, 'bitstamp': 1000, 'hyperliquid': 1000}, 'posicoes': ps, 'ordens': {}, 'visto': int(agora)}}
+    await e.abrir(p, url, estado=s, antes=b.ligar); pg = e.pg; await e.ir('resultados', 1200)
     leg = lambda q: f"(() => {{ const l = document.querySelector('.t-tela .legenda.de-{q}'); return l && !l.hidden ? l.textContent : ''; }})()"
     async def ver(i):
         if e.movel and await pg.evaluate("document.body.classList.contains('trade-aberto')"): await e.toque('.r-trade .t-cab .simples', 500)

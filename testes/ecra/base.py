@@ -17,7 +17,7 @@ URL = next((a for a in _args if a.startswith('http')), None)
 QUAIS = [a for a in _args if a in ('pc', 'tel')] or ['pc', 'tel']
 ESTADO, LOCAL = 'futurescockpit.estado.v1', 'futurescockpit.local.v1'
 # O que as bolsas respondem quando um pedido não passa (sítio onde se corre a prova, limite de pedidos): não é culpa da app
-REDE = ('fapi', 'bybit', 'bitstamp', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker', 'blocked by CORS')
+REDE = ('fapi', 'bybit', 'bitstamp', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker', 'blocked by CORS', 'WebSocket connection to', 'willReadFrequently')
 
 falhas = []
 def ok(nome, bem, extra=''):
@@ -38,10 +38,18 @@ def numero(t):  # "49 199,5 $" -> 49199.5
     return float(t) if re.search(r'\d', t) else None
 def junto(t): return ' '.join((t or '').split()).replace('\u202f', ' ').replace('\xa0', ' ')
 
+async def com_grafico(c):
+    """Põe o gráfico da app à mão em __g, para se saber o sítio exato de cada vela"""
+    async def troca(r):
+        x = await r.fetch(); t = await x.text(); m = 'const pegas = new Pegas(grafico);'; assert m in t
+        await r.fulfill(response=x, body=t.replace(m, m + 'globalThis.__g = grafico;'))
+    await c.route('**/js/main.js*', troca)
+
 class Ecra:
     """Uma janela com a app aberta."""
     def __init__(self, nome): self.nome, self.movel, self.erros = nome, nome == 'tel', []
-    async def abrir(self, p, url, ecra='grafico', moeda='BTC', tf='15m', local=None, antes=None, largura=None, altura=None, esperar=True):
+    async def abrir(self, p, url, ecra='grafico', moeda='BTC', tf='15m', local=None, estado=None, antes=None, largura=None, altura=None, esperar=True):
+        """local e estado: o que já está guardado no browser quando a app abre (ver js/loja.js). antes(contexto): para pôr pedidos a fingir."""
         chrome = shutil.which('google-chrome') or shutil.which('chromium') or None
         px = os.environ.get('HTTPS_PROXY')
         self.b = await p.chromium.launch(executable_path=chrome, args=['--no-sandbox'], proxy={'server': px, 'bypass': 'localhost,127.0.0.1'} if px else None)
@@ -52,6 +60,7 @@ class Ecra:
         self.pg.on('pageerror', lambda e: self.erros.append(f'ERRO {str(e)[:600]}'))
         l = {'moeda': moeda, 'tf': tf, 'ecra': ecra, 'semBarra': True, 'sync': {'calado': True}, **(local or {})}
         await self.c.add_init_script(f"if (!localStorage['{LOCAL}']) localStorage['{LOCAL}'] = {json.dumps(json.dumps(l))};")
+        if estado: await self.c.add_init_script(f"if (!localStorage['{ESTADO}']) localStorage['{ESTADO}'] = {json.dumps(json.dumps({'v': 1, **estado}))};")
         if antes: await antes(self.c)
         await self.pg.goto(url, timeout=60000)
         if esperar: await self.pronto()

@@ -46,6 +46,7 @@ class Praca:
     async def http(self, r):
         u = U.urlparse(r.request.url); s = SITIOS.get(u.hostname, u.hostname); q = dict(U.parse_qsl(u.query)); self.pedidos.append((time.time(), s, u.path, q))
         try:
+            if s.endswith('.github.io'): return await r.continue_() # a app publicada: o que falha aqui são as bolsas, e não ela
             if self.morto(s): return await r.abort('connectionfailed')
             if s in self.calados: return
             if s in self.lixo: return await r.fulfill(status=200, headers=CAB, body='<html>Em manutenção</html>')

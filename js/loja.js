@@ -1,7 +1,7 @@
 // O que fica guardado. `estado` é o que faz sentido ter igual no telemóvel e no PC (posições e transferências simuladas, favoritas,
 // preferências, o que se desenhou nos gráficos, os endereços das wallets) e pode sincronizar-se. `local` é só deste dispositivo: moeda aberta, ligação ao
 // servidor e afins.
-import { emissor, adiar } from './util.js';
+import { emissor, adiar, dormir } from './util.js';
 import { NIVEIS } from './calculos.js';
 import { objeto, maisNovo, juntarPosicao, juntarOrdem } from './registos.js';
 import { guardarCopia, lerCopia } from './copia.js';
@@ -29,12 +29,16 @@ const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desen
 export let estado = vazio();
 export let local = {
   moeda: 'BTC', tf: '15m', ecra: 'grafico', modo: 'simulado', visto: 0, vistos: {},
+  fonte: null, // de que bolsa vem a última moeda que se viu no gráfico (ver lembrar, em mercado.js)
   comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)
   servidor: { url: '', chave: '' },
   sync: { repo: '', token: '', ultima: 0, erro: '', de: '', desligada: false, calado: false }, // ver sincronizar.js
 };
 export const mudou = emissor();
+// Contam as vezes que se mexeu em cada grupo de registos da simulação. Quem guarda contas feitas com eles sabe assim se ainda valem (ver conta.js).
+export const mexidas = { posicoes: 0, ordens: 0, transf: 0 };
+export function porRegisto(grupo, x) { estado.sim[grupo][x.id] = x; mexidas[grupo]++; return x; }
 
 // Um grupo de registos, sem o que nem registo é. O que vier estragado por dentro fica, mas não entra nas contas (ver registos.js).
 const grupo = (x) => (objeto(x) ? Object.fromEntries(Object.entries(x).filter(([, v]) => objeto(v))) : {});
@@ -65,10 +69,11 @@ export function ler() {
   } catch { /* fica como está */ }
   relogio.desvio = Number(local.desvio) || 0;
 }
-// Ao abrir, junta-se a segunda cópia: não traz nada se estiver tudo bem, e traz as posições de volta se o que estava guardado se perdeu
-export async function juntarCopia() {
-  const c = await lerCopia().catch(() => null);
-  if (c) receber(c);
+// Ao abrir, junta-se a segunda cópia: não traz nada se estiver tudo bem, e traz as posições de volta se o que estava guardado se perdeu. Há browsers em
+// que a base de dados às vezes nunca responde: não se fica à espera dela com posições por vigiar. Se ainda vier, junta-se nessa altura.
+export function juntarCopia(espera = 3000) {
+  const lida = lerCopia(escrito).then((c) => { if (c) receber(c); }).catch(() => {});
+  return Promise.race([lida, dormir(espera)]);
 }
 
 // Guardar pode falhar, por o browser não ter espaço ou não deixar. Uma posição que não ficou guardada desaparecia ao fechar a app: diz-se
@@ -84,14 +89,14 @@ function guardar() {
   let erro = null;
   try { localStorage.setItem(CHAVE, t); } catch { try { for (const k of PASSAGEIROS) localStorage.removeItem(k); localStorage.setItem(CHAVE, t); } catch (e) { erro = e; } }
   if (!erro) escrito = t;
-  copiar(!!erro);
+  copiar(!!erro, t);
   const aviso = erro ? 'Não consigo guardar neste browser: falta espaço, ou ele não deixa. Não feches a app sem libertar espaço, senão perdes o que mudou agora.' : '';
   clearTimeout(outraVez); outraVez = erro ? setTimeout(guardar, 10000) : null; outraVez?.unref?.();
   if (aviso !== semGuardar.aviso) { semGuardar.aviso = aviso; semGuardar.mudou.emitir(); }
 }
-const copiarJa = () => { guardarCopia(JSON.stringify(estado)).catch(() => { /* sem base de dados: fica só a primeira cópia */ }); };
+const copiarJa = (texto) => { guardarCopia(texto).catch(() => { /* sem base de dados: fica só a primeira cópia */ }); };
 const copiarLogo = adiar(copiarJa, 2000);
-const copiar = (ja) => { if (!globalThis.document) return; if (ja) copiarJa(); else copiarLogo(); };
+const copiar = (ja, texto) => { if (!globalThis.document) return; if (ja) copiarJa(texto); else copiarLogo(texto); };
 export function gravar(origem = 'aqui') { guardar(); mudou.emitir(origem); }
 // A hora que se põe num registo quando ele muda. É sempre posterior à da versão que substitui: se o relógio de outro dispositivo
 // estiver adiantado, o que se muda aqui a seguir tem de ganhar na mesma.
@@ -115,7 +120,7 @@ export function apagarDesenho(id) { estado.desenhos[id] = { id, apagado: true, u
 
 export function recomecarSimulacao(saldos) {
   // Não se apagam registos: marcam-se como anulados, para a sincronização não os trazer de volta de outro dispositivo
-  for (const g of ['posicoes', 'ordens', 'transf']) for (const [id, x] of Object.entries(estado.sim[g])) estado.sim[g][id] = { id, anulada: true, upd: carimbo(x) };
+  for (const g of ['posicoes', 'ordens', 'transf']) for (const [id, x] of Object.entries(estado.sim[g])) porRegisto(g, { id, anulada: true, upd: carimbo(x) });
   estado.sim.saldos = { ...saldos, upd: carimbo(estado.sim.saldos) };
   gravar();
 }
@@ -127,7 +132,7 @@ export function juntar(a, b) {
   a = completar(a); b = completar(b);
   const mapa = (x, y, escolher = maisNovo) => {
     const out = { ...x };
-    for (const [k, v] of Object.entries(y)) out[k] = out[k] ? escolher(out[k], v) : v;
+    for (const [k, v] of Object.entries(y)) out[k] = !out[k] ? v : JSON.stringify(out[k]) === JSON.stringify(v) ? out[k] : escolher(out[k], v); // quase todos são iguais nos dois lados
     return out;
   };
   return {

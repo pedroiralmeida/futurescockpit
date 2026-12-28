@@ -46,13 +46,24 @@ async function gh(caminho, { metodo = 'GET', corpo, etag, aSair } = {}) {
     : r.status === 403 || r.status === 429 ? 'O GitHub recusou o pedido: o token não pode escrever nesse repositório, ou houve pedidos a mais.' : `O GitHub respondeu com o erro ${r.status}.`;
   throw Object.assign(new Error(motivo), { status: r.status });
 }
-function para64(t) {
-  const b = new TextEncoder().encode(t);
+// O ficheiro vai inteiro de cada vez. Com centenas de trades passados isso pesa nos dados do telemóvel: daí para cima segue comprimido (gzip),
+// dez vezes mais pequeno. As versões até à 1.10.1 não o sabem ler assim, e por isso só se faz quando já é grande.
+const GRANDE = 300000;
+const passar = async (b, por) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(por)).arrayBuffer());
+function para64(b) {
+  if (typeof b === 'string') b = new TextEncoder().encode(b);
   let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
   return btoa(s);
 }
-const de64 = (b) => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+async function de64(t) {
+  let b = Uint8Array.from(atob(t.replace(/\s/g, '')), (c) => c.charCodeAt(0));
+  if (b[0] === 0x1f && b[1] === 0x8b) {
+    if (!globalThis.DecompressionStream) throw new Error('Este browser é antigo demais para ler a tua conta. Atualiza-o.');
+    b = await passar(b, new DecompressionStream('gzip'));
+  }
+  return new TextDecoder().decode(b);
+}
 const texto = (e) => JSON.stringify(completar(e));
 const noRamo = () => (ramo ? `?ref=${ramo}` : '');
 
@@ -69,7 +80,7 @@ async function ler() {
   if (r.j.sha === la?.sha) { la.etag = r.etag; return false; } // é o que se mandou daqui
   // Acima de 1 MB, o GitHub manda o conteúdo por outro caminho
   const b64 = r.j.content || (await gh(`/git/blobs/${r.j.sha}`)).j.content;
-  la = { sha: r.j.sha, etag: r.etag, dados: completar(JSON.parse(de64(b64))) };
+  la = { sha: r.j.sha, etag: r.etag, dados: completar(JSON.parse(await de64(b64))) };
   return true;
 }
 
@@ -86,7 +97,7 @@ async function criarRamo() {
   if (++criacoes > 4) { criacoes = 0; throw new Error('O GitHub está a demorar a criar o ficheiro. Volto a tentar daqui a pouco.'); }
   // As versões da app até à 1.6 guardavam no ramo principal: aproveita-se o que lá estiver
   let antigo = null;
-  try { antigo = JSON.parse(de64((await gh(`/contents/${FICHEIRO}`)).j.content)); } catch (e) { if (e.status !== 404) throw e; }
+  try { antigo = JSON.parse(await de64((await gh(`/contents/${FICHEIRO}`)).j.content)); } catch (e) { if (e.status !== 404) throw e; }
   const conteudo = texto(antigo ? juntar(antigo, estado) : estado), mensagem = { message: 'Futures Cockpit' };
   try {
     let commit;
@@ -106,6 +117,7 @@ async function criarRamo() {
 }
 
 async function mandar(dados, conteudo, aSair) {
+  if (conteudo.length > GRANDE && globalThis.CompressionStream) conteudo = await passar(conteudo, new CompressionStream('gzip'));
   const { j } = await gh(`/contents/${FICHEIRO}`, { metodo: 'PUT', aSair, corpo: { message: 'Futures Cockpit', content: para64(conteudo), ...(la.sha ? { sha: la.sha } : {}), ...(ramo ? { branch: ramo } : {}) } });
   la = { sha: j.content.sha, etag: '', dados };
 }

@@ -49,6 +49,12 @@ async function simbolosFuturos() {
 // moedas: Map de nome -> { moeda, px, var24, vol, futuros?, vista?, hyperliquid? }; cada fonte é { s, e, passo }
 export const moedas = new Map();
 export const mudouLista = emissor();
+let haLista = false; // já se leu alguma das listas (uma moeda sozinha, de garantirMoeda, não é a lista)
+// De que bolsa vem a moeda com que se fechou a app, { moeda, futuros | vista | hyperliquid }: ao abrir, o gráfico dela não espera pela lista toda.
+// Vale até as listas chegarem todas: com metade delas, uma moeda parecia existir só na bolsa que respondeu primeiro.
+let lembrada = null;
+export const lembrar = (x) => { lembrada = x?.moeda ? x : null; };
+export const dadosDe = (moeda) => (lembrada?.moeda === moeda ? lembrada : moedas.get(moeda));
 let futurosBloqueados = false; // há países onde a Binance recusa os pedidos aos futuros
 
 function juntar(moeda, fonte, dados, px, var24, vol) {
@@ -90,19 +96,20 @@ async function listaHyperliquid() {
 
 export async function atualizarLista() {
   const erros = [];
-  const tentar = (f) => f().catch((e) => { erros.push(e); return e; });
+  const tentar = (f) => f().then(() => { haLista = true; }, (e) => { erros.push(e); return e; });
   const r = await Promise.all([futurosBloqueados ? null : tentar(listaFuturos), tentar(listaHyperliquid)]);
   if (futurosBloqueados || (r[0] instanceof Error)) {
     if (r[0]?.status === 451 || r[0]?.status === 403) futurosBloqueados = true;
     await tentar(listaVista);
   }
-  if (!moedas.size) throw erros[0] || new Error('Sem lista de moedas');
+  if (!haLista) throw erros[0] || new Error('Sem lista de moedas');
+  if (!erros.length || futurosBloqueados) lembrada = null; // agora já se sabe: a moeda pode ter saído dessa bolsa
   mudouLista.emitir();
 }
 
 // Moeda que só existe na Binance à vista: a lista completa é pesada, por isso só se pergunta por essa
 export async function garantirMoeda(moeda) {
-  if (moedas.has(moeda)) return moedas.get(moeda);
+  if (dadosDe(moeda)) return dadosDe(moeda);
   try {
     const t = await pedir(`${SPOT}/api/v3/ticker/24hr?symbol=${encodeURIComponent(moeda)}USDT`);
     juntar(moeda, 'vista', { s: t.symbol, e: 1 }, Number(t.lastPrice), Number(t.priceChangePercent) / 100, Number(t.quoteVolume));
@@ -111,7 +118,7 @@ export async function garantirMoeda(moeda) {
 }
 
 export function fonteDe(moeda) {
-  const m = moedas.get(moeda);
+  const m = dadosDe(moeda);
   if (!m) return null;
   for (const f of ['futuros', 'vista', 'hyperliquid']) if (m[f]) return { fonte: f, ...m[f] };
   return null;
@@ -120,7 +127,7 @@ export function fonteDe(moeda) {
 // O funding que já se pagou na Binance ou, se ela não tiver a moeda ou não responder, na Gate: [{ t, taxa }], do mais antigo para o mais recente
 export async function fundingDeFora(moeda, de, ate) {
   await garantirMoeda(moeda);
-  const f = moedas.get(moeda)?.futuros;
+  const f = dadosDe(moeda)?.futuros;
   if (f && !futurosBloqueados) try { return (await pedir(`${FAPI}/fapi/v1/fundingRate?symbol=${f.s}&startTime=${Math.floor(de)}&endTime=${Math.ceil(ate)}&limit=1000`)).map((x) => ({ t: x.fundingTime, taxa: Number(x.fundingRate) })); } catch { /* vai-se à Gate */ }
   const j = await pedir(`https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=${encodeURIComponent(moeda)}_USDT&from=${Math.floor(de / 1000)}&to=${Math.ceil(ate / 1000)}&limit=1000`);
   return j.map((x) => ({ t: x.t * 1000, taxa: Number(x.r) })).sort((a, b) => a.t - b.t);

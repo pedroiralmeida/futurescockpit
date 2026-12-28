@@ -49,7 +49,7 @@ export class Desenhos {
   largar() { if (!this.modo && !this.escolhido) return; this.modo = this.escolhido = this.previa = null; this.mudou(); this.redesenhar(); }
   escolher(id) { if (id === this.escolhido) return; this.escolhido = id; this.mudou(); this.redesenhar(); }
   atual() { return this.lista().find((d) => d.id === this.escolhido) || null; }
-  apagar(id) { apagarDesenho(id); this.escolhido = null; this.mudou(); this.redesenhar(); }
+  apagar(id) { apagarDesenho(id); for (const m of [this.vwaps, this.restos, this.perfis]) m.delete(id); this.escolhido = null; this.mudou(); this.redesenhar(); }
 
   tocar(x, y) {
     const m = this.modo;

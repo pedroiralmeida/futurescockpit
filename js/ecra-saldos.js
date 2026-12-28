@@ -2,7 +2,7 @@
 //
 // Na conta simulada, a transferência faz-se logo, com a comissão que a corretora cobra. Na conta real, a app não manda dinheiro: as
 // chaves que ela conhece não podem levantar, de propósito. Mostra os passos, com o endereço e o valor prontos a copiar.
-import { el, dolar, dolarSinal, pct, num, lerNumero, naoPercebo, DINHEIRO, paraCampo, aviso, diaHora, limitar, botaoIcone } from './util.js';
+import { el, por as escrever, porClasse, porContas, dolar, dolarSinal, pct, num, lerNumero, naoPercebo, DINHEIRO, paraCampo, aviso, diaHora, limitar, botaoIcone } from './util.js';
 import { CORRETORAS, IDS, moedasEm } from './corretoras.js';
 import { estado, mudou, mudarPrefs, mudarSaldos } from './loja.js';
 import * as sim from './conta.js';
@@ -33,7 +33,8 @@ export function ecraSaldos(raiz, { caixa }) {
     linhas.set(id, n);
     return n;
   }
-  const por = (no, texto, classe) => { if (no.textContent !== texto) no.textContent = texto; if (classe !== undefined && no.className !== classe) no.className = classe; };
+  const por = (no, texto, classe) => { escrever(no, texto); if (classe !== undefined) porClasse(no, classe); };
+  const estilo = (no, k, v) => { if (no.style[k] !== v) no.style[k] = v; };
   function numeros() {
     if (!visivel) return;
     const ids = todas(), t = contas.total(), soma = ids.reduce((s, id) => s + Math.max(0, contas.saldo(id)), 0);
@@ -44,13 +45,13 @@ export function ecraSaldos(raiz, { caixa }) {
     ids.forEach((id, k) => {
       const n = linhas.get(id), s = contas.saldo(id), w = eWallet(id), ps = contas.posicoes().filter((p) => p.corretora === id), a = w ? 0 : contas.emAberto(id), presa = Math.max(0, s - contas.livre(id)), parte = soma > 0 ? Math.max(0, s) / soma : 0;
       if (!n) return;
-      por(n.nome, nomeConta(id)); n.ponto.style.background = TONS[k % TONS.length];
+      por(n.nome, nomeConta(id)); if (n.k !== k) { n.k = k; n.ponto.style.background = TONS[k % TONS.length]; }
       const cada = w && ['USDC', 'USDT'].map((m) => [m, contas.real() ? contas.naRede.get(id)?.[m] ?? 0 : sim.saldoMoeda(id, m)]).filter(([, x]) => x > 0.005);
       por(n.nota, w ? [cada.length ? cada.map(([m, x]) => `${num(x, 2)} ${m}`).join(' + ') : 'vazia', curtoEndereco(enderecoDe(id))].filter(Boolean).join(', ') : [ps.length ? plural(ps.length, 'posição', 'posições') : emUso.includes(id) ? '' : 'já não está em uso', CORRETORAS[id].ue ? 'regulada na UE' : 'sem regulação na UE'].filter(Boolean).join(', '));
       por(n.saldo, dolar(s)); por(n.parte, soma > 0 ? pct(parte, 0) : ''); por(n.livre2, w || presa < 0.005 ? '' : `${dolar(contas.livre(id))} livres`);
       por(n.livre, dolar(contas.livre(id))); por(n.margem, w ? '–' : dolar(presa)); por(n.aberto, w || !ps.length ? '–' : dolarSinal(a), a > 0.005 ? 'long' : a < -0.005 ? 'short' : '');
       por(n.taxas, w || contas.real() ? '–' : dolar(sim.comissoesDe(id)));
-      const b = fita.children[k]; if (b) { b.style.flexGrow = String(Math.max(0.0001, parte)); b.style.background = TONS[k % TONS.length]; }
+      const b = fita.children[k]; if (b) estilo(b, 'flexGrow', String(Math.max(0.0001, Number(parte.toFixed(4)))));
     });
     form.contas();
   }
@@ -149,19 +150,19 @@ export function ecraSaldos(raiz, { caixa }) {
     function contasDoEnvio() {
       const ids = todas(), real = contas.real();
       if (ids.length < 2) { dl.replaceChildren(); erro.textContent = 'Com uma conta só não há para onde passar dinheiro. Junta uma corretora ou uma wallet.'; botao.disabled = true; botao.textContent = 'Transferir'; return; }
-      const ha = contas.livreMoeda(f.de, f.moeda), v = f.valor > 0 ? f.valor : 0, c = contaEnvio({ de: f.de, para: f.para, valor: v }), linha = (a, b) => el('div', {}, el('dt', {}, a), el('dd', {}, b));
-      livre.textContent = `${dolar(ha)} livres`;
+      const ha = contas.livreMoeda(f.de, f.moeda), v = f.valor > 0 ? f.valor : 0, c = contaEnvio({ de: f.de, para: f.para, valor: v });
+      escrever(livre, `${dolar(ha)} livres`);
       // Uma wallet pode ter dinheiro só na moeda que o outro lado não recebe
       const outra = eWallet(f.de) && !(ha > 0.005) && ['USDC', 'USDT'].find((m) => contas.livreMoeda(f.de, m) > 0.5);
       const e = outra ? `Na ${nomeConta(f.de)} tens ${outra}, e a ${nomeConta(f.para)} só recebe ${f.moeda}. Troca-o primeiro na wallet.` : v ? validarEnvio({ ...f, valor: v, livre: ha }, nomeConta) : '';
-      dl.replaceChildren(...[
-        v > 0 && linha(`Chegam à ${nomeConta(f.para)}`, `${num(c.chega, 2)} ${f.moeda}`),
-        linha(c.gas ? 'Gás da rede' : `Comissão da ${nomeConta(f.de)}`, c.gas ? 'uns cêntimos, em ETH' : dolar(c.taxa)),
-        linha('Rede', REDE), linha(real ? 'Demora' : 'Demora, com dinheiro a sério', `cerca de ${c.minutos} min`),
+      porContas(dl, [
+        v > 0 && [`Chegam à ${nomeConta(f.para)}`, `${num(c.chega, 2)} ${f.moeda}`],
+        [c.gas ? 'Gás da rede' : `Comissão da ${nomeConta(f.de)}`, c.gas ? 'uns cêntimos, em ETH' : dolar(c.taxa)],
+        ['Rede', REDE], [real ? 'Demora' : 'Demora, com dinheiro a sério', `cerca de ${c.minutos} min`],
       ].filter(Boolean));
-      erro.textContent = e;
+      escrever(erro, e);
       botao.disabled = !v || !!e;
-      botao.textContent = real ? 'Ver os passos' : v ? `Transferir ${dolar(v)}` : 'Transferir';
+      escrever(botao, real ? 'Ver os passos' : v ? `Transferir ${dolar(v)}` : 'Transferir');
     }
     function enviar() {
       if (contas.real()) return passos();
@@ -233,7 +234,7 @@ export function ecraSaldos(raiz, { caixa }) {
     if (marca !== desenhado) {
       desenhado = marca;
       for (const id of linhas.keys()) if (!ids.includes(id)) linhas.delete(id);
-      fita.replaceChildren(...ids.map(() => el('i')));
+      fita.replaceChildren(...ids.map((_, k) => { const i = el('i'); i.style.background = TONS[k % TONS.length]; return i; }));
       lista.replaceChildren(...(aMudar ? escolherCorretoras() : [cab, ...ids.map((id) => linhaDe(id).el)]), el('button.a-ligar.sa-juntar', { type: 'button', onclick: () => janelaWallet() }, '+ Juntar uma wallet'));
     }
     desenharHistorico(); form.desenha(); numeros();

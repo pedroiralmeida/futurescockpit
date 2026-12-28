@@ -1,7 +1,7 @@
 // As saídas de uma posição: a que preço, e que parte dela fecha aí. O mesmo bloco serve a janela de uma posição aberta e o bilhete.
 // Há um grupo para os stops e outro para os alvos. Cada grupo começa com uma linha a 100 %. Baixando a parte (50 %, por exemplo),
 // aparece o botão para juntar outra com o que falta. Uma linha a 100 % quer dizer "tudo o que restar".
-import { el, mira, botaoIcone, lerNumero, naoPercebo, paraCampo, pct } from './util.js';
+import { el, porFilhos, por as escrever, porAtributo, mira, botaoIcone, lerNumero, naoPercebo, paraCampo, pct } from './util.js';
 
 export const NOMES = { stop: 'Stop', alvo: 'Alvo' };
 const PARTES = [0.25, 0.5, 0.75, 1], tudo = (x) => x >= 0.9995;
@@ -31,18 +31,18 @@ export function grupoSaidas(que, { casas, perto, mudou, aoEscolher, nota = () =>
   function por(l, parte, aEscrever = false) { l.parte = parte; l.qtd = undefined; g.desenhar(aEscrever ? l : null); mudou(); }
   function acertar(aEscrever) {
     const varias = g.linhas.length > 1;
-    rotulo.textContent = varias ? `${nome}s` : nome;
+    escrever(rotulo, varias ? `${nome}s` : nome);
     g.linhas.forEach((l, k) => {
       const n = varias ? ` ${k + 1}` : '';
-      l.i.setAttribute('aria-label', `Preço do ${nome.toLowerCase()}${n}`); l.i.placeholder = `sem ${nome.toLowerCase()}`;
-      [...l.quanto.querySelectorAll('button')].forEach((b, j) => b.setAttribute('aria-checked', String(Math.abs(PARTES[j] - l.parte) < 0.0005)));
+      porAtributo(l.i, 'aria-label', `Preço do ${nome.toLowerCase()}${n}`); porAtributo(l.i, 'placeholder', `sem ${nome.toLowerCase()}`);
+      [...l.quanto.querySelectorAll('button')].forEach((b, j) => porAtributo(b, 'aria-checked', Math.abs(PARTES[j] - l.parte) < 0.0005));
       if (l.outra && l !== aEscrever) l.outra.value = PARTES.some((x) => Math.abs(x - l.parte) < 0.0005) ? '' : paraCampo(l.parte * 100, 0);
       l.tirar.hidden = !varias && !(l.preco > 0);
-      const t = l.preco > 0 ? nota(l) : ''; l.nota.textContent = t; l.nota.hidden = !t;
+      const t = l.preco > 0 ? nota(l) : ''; escrever(l.nota, t); l.nota.hidden = !t;
     });
     juntar.hidden = g.linhas.some((l) => tudo(l.parte)) || falta() < 0.0095 || !g.linhas.every((l) => l.preco > 0);
   }
-  g.desenhar = (aEscrever) => { if (lista.children.length !== g.linhas.length || g.linhas.some((l, k) => lista.children[k] !== l.el)) lista.replaceChildren(...g.linhas.map((l) => l.el)); acertar(aEscrever); };
+  g.desenhar = (aEscrever) => { porFilhos(lista, g.linhas.map((l) => l.el)); acertar(aEscrever); };
   g.acertar = acertar;
   // Põe as linhas todas de uma vez. Sem nenhuma, fica uma vazia.
   g.por = (ls) => { g.linhas.length = 0; for (const l of ls.length ? ls : [{}]) nova(l); g.desenhar(); };

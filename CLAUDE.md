@@ -35,9 +35,10 @@ serve cada ficheiro: lê-o antes de mexer.
 - A Binance (futuros) e a Bybit recusam pedidos de alguns países, entre eles os de muitos servidores. `testes/ecra/bolsas.py` responde por
   elas com os preços verdadeiros. Um erro de rede dessas duas numa prova não é um erro da app.
 - `testes/ecra/praca.py` é uma praça a fingir, com todas as bolsas: a prova escolhe os preços e o que falha (`fora`, `lixo`, `calados`,
-  `congelada`, `picos`). É com ela que `abertura.py` e `vigia.py` provam o que acontece às posições quando alguma coisa corre mal.
+  `congelada`, `picos`, `atraso`). É com ela que `abertura.py` e `vigia.py` provam o que acontece às posições quando alguma coisa corre mal.
 - `testes/vigia.test.mjs` compara centenas de sessões com avarias ao acaso com uma em que nunca se deixou de olhar: têm de acabar iguais.
   `SEMENTE=5 VOLTAS=500 node testes/vigia.test.mjs` corre outras.
+- `testes/ausencia.test.mjs` faz o mesmo com ausências de dias e meses, com os limites de velas de cada corretora (`SEMENTE=5 CASOS=500`).
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
   `servidor/requirements.txt`; sem isso, passa à frente.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
@@ -50,6 +51,8 @@ serve cada ficheiro: lê-o antes de mexer.
 - Aba Gráfico (no PC, Negociar): só velas e as três ferramentas de desenho. Os indicadores vivem na aba Indicadores.
 - Telemóvel abaixo dos 1080 px de largura. Botões com pelo menos 40 px. O botão de voltar desfaz sempre o último passo: o que se abre por
   cima tem de entrar em `aberto()` e em `repor()`, no `js/main.js`.
+- O que se escreve a cada preço que chega passa por `por`, `porClasse`, `porAtributo` e `porFilhos` (`js/util.js`), que só mexem na página quando
+  muda alguma coisa. Nada de ler medidas da página (`clientWidth`, `getBoundingClientRect`) nesse caminho.
 - `:hover` só dentro de `@media (hover: hover)`: num ecrã tátil o último botão tocado ficava aceso.
 
 ## Regras do dinheiro
@@ -63,6 +66,8 @@ serve cada ficheiro: lê-o antes de mexer.
   `juntar` e `recomecarSimulacao`, e as versões antigas da app têm de continuar a ler o ficheiro.
 - Um preço só entra pela vigia (`chegou`, em `js/vigia.js`): é lá que se decide se se pode confiar nele. Um buraco sem preços vê-se pelas velas
   antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
+- Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o
+  outro, e só se refazem quando se passa por ali.
 - Cada coisa que acontece a uma posição é um acontecimento em `eventos`, com nome próprio (`o` ou `k`). Juntar dois dispositivos é juntar os
   acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras.
 - As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
@@ -78,6 +83,8 @@ serve cada ficheiro: lê-o antes de mexer.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a
   antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`LIGACOES`, em `js/corretoras.js`). Depois dessa
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
+- Velas: a Hyperliquid só guarda as últimas 5000 de cada tamanho (as de um minuto chegam a três dias e meio) e a OKX dá cem de cada vez. Quem
+  procurar o que aconteceu há muito tempo tem de escolher um tamanho que ainda lá chegue (`tamanho`, em `js/vigia.js`).
 - Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem
   cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
 - Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no

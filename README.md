@@ -90,7 +90,7 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | --- | --- | --- |
 | Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir; acima de 30 %, só se outra bolsa disser o mesmo | `vigia` |
 | Os preços deixam de chegar | A posição diz de há quanto tempo é o preço. Ao fim de 45 segundos veem-se as velas de um minuto dessa corretora (ou as da Binance, se ela não as der), e os stops e os alvos contam na mesma. Na Kraken há duas ligações: se uma falhar, usa-se a outra | `vigia`, `kraken` |
-| A app esteve fechada, ou o telemóvel no bolso | Ao voltar, veem-se as velas desse tempo, a começar no segundo em que se deixou de olhar. Se a mesma vela tocou no stop e no alvo, conta o stop | `vigia` |
+| A app esteve fechada, ou o telemóvel no bolso | Ao voltar, veem-se as velas desse tempo, a começar no segundo em que se deixou de olhar. Se a mesma vela tocou no stop e no alvo, conta o stop. Numa ausência de dias as velas são mais largas, menos as do princípio, que são as de um minuto da Binance se a corretora já não as tiver | `vigia` |
 | Dois dispositivos ou dois separadores mexem ao mesmo tempo | Juntam-se os acontecimentos dos dois, e cada um conta uma vez | `avarias` |
 | O browser não consegue guardar | Diz logo, numa linha no topo, e volta a tentar até conseguir. Há sempre uma segunda cópia, e uma por dia durante uma semana | `avarias`, `abertura` |
 | A app não abre, ou uma versão nova tem um erro | Volta sozinha à última versão que abriu. Se nem assim, mostra as posições que há e o que fazer | `abertura`, `atualizar` |
@@ -102,6 +102,17 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 ## O que mudou na versão 1.10
 
+- **Uma noite de provas** (1.10.2): a app aberta horas seguidas, milhares de toques ao acaso com bolsas a falhar, e as contas do dinheiro repetidas em
+  sessões inventadas.
+  - **Mais rápida.** O primeiro preço aparece em menos de metade do tempo depois de se abrir a app; o gráfico já não espera pela lista das moedas
+    todas. Voltar a uma moeda ou a um tempo de há pouco é logo. Com milhares de trades passados, a app não abranda. Parada, trabalha menos, e
+    gasta menos bateria.
+  - **Muitos dias sem abrir a app, com uma posição na Hyperliquid:** ela só guarda as últimas 5000 velas de cada tamanho, e as primeiras horas da
+    ausência ficavam por ver. Um stop tocado aí não contava.
+  - **Stop, alvo ou ordem fora do que se vê no gráfico:** a escala abre espaço para as linhas que estão perto, para se poderem agarrar.
+  - **Trocar de moeda com a rede lenta:** as velas da moeda anterior ficavam à vista por baixo do nome da nova. Agora apagam-se até chegarem as dela.
+  - **Resultados** mostra todos os trades passados, e não só os últimos 500.
+  - **Sincronizar** com muitos trades passados gasta dez vezes menos dados.
 - **Em alta: quanto cada moeda mexe por dia** (1.10.1), em média, nos últimos 14 dias. A branco, a metade da lista que mexe mais.
 - **Aba Em alta**, nova: o top 50 das moedas que mais subiram em 5 dias, com market cap acima de 50 milhões de dólares.
 - **Hot coins: só as que posso comprar.** Um filtro que deixa só as moedas das corretoras onde há dinheiro livre, e faz com elas um novo top 50.

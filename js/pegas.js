@@ -310,6 +310,7 @@ export class Pegas {
   // Enquanto se arrasta, o gráfico não desliza nem faz zoom, nem com um segundo dedo
   travar(sim) {
     const c = this.g.chart;
+    this.g.escalaPresa = sim ? this.g.escala : null; // a linha que se arrasta não pode empurrar a escala por baixo do dedo
     this.g.tela.classList.toggle('a-mexer-linha', sim && this.arrasto?.alvo === this.g.tela); // o cursor não muda a meio, mesmo fora da linha
     if (sim && !this.antes) {
       const o = c.options();

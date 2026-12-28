@@ -19,6 +19,7 @@ class Praca:
         self.so = {}          # (sítio, moeda) -> preço só desse sítio
         self.picos = {}       # moeda (ou (sítio, moeda)) -> [(instante em segundos, mínimo, máximo)]: o que as velas mostram do passado
         self.fora, self.lixo, self.calados = set(), set(), set()   # não se chega lá; respondem disparates; não respondem nunca
+        self.atraso = 0                                            # quantos segundos demora cada resposta
         self.congelada = False                                     # a ligação em direto da Kraken fica aberta e deixa de mandar
         self.sem_nova = False                                      # a ligação nova da Kraken não abre: fica só a antiga
         self.sem_livro, self.pedidos, self.kraken, self.fluxos = set(), [], [], []
@@ -49,6 +50,7 @@ class Praca:
             if s.endswith('.github.io'): return await r.continue_() # a app publicada: o que falha aqui são as bolsas, e não ela
             if self.morto(s): return await r.abort('connectionfailed')
             if s in self.calados: return
+            if self.atraso: await asyncio.sleep(self.atraso)
             if s in self.lixo: return await r.fulfill(status=200, headers=CAB, body='<html>Em manutenção</html>')
             corpo = r.request.post_data_json if r.request.method != 'GET' and r.request.post_data else None
             f = getattr(self, 'de_' + re.sub(r'\W', '_', s), None); d = f(u.path, q, corpo) if f else None

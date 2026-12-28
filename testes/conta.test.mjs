@@ -151,7 +151,7 @@ certo('validarFecho: num short tem de ficar abaixo', /abaixo do atual/.test(C.va
 limpar();
 p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5 }, l100);
 o1 = C.fecharLimite(p.id, { preco: 105, qtd: p.qtd }, 100);
-L.estado.sim.posicoes[p.id] = { ...L.estado.sim.posicoes[p.id], estado: 'fechada', fechada: Date.now(), qtd: 0 };
+L.porRegisto('posicoes', { ...L.estado.sim.posicoes[p.id], estado: 'fechada', fechada: Date.now(), qtd: 0 });
 certo('ordem de fecho de uma posição que já fechou não aparece nem executa', C.ordens().length === 0 && C.avaliar('kraken', 'SOL', 106).length === 0);
 // Com a app fechada
 limpar();
@@ -282,7 +282,7 @@ console.log('Sincronização');
   base = copia(); b1 = noutro(base, () => C.avaliar('kraken', 'SOL', 94.9)); C.avaliar('kraken', 'SOL', 94.8); L.receber(b1);
   certo('  e o reforço também só conta uma vez', C.posicoes().length === 1 && perto(C.posicoes()[0].qtd, 500 / 99 + 5) && C.posicoes()[0].eventos.length === 2, C.posicoes()[0].qtd);
   // A posição já veio do outro dispositivo, mas a ordem ainda aparece aqui à espera
-  const o = Object.values(L.estado.sim.ordens).find((z) => z.estado === 'feita'); L.estado.sim.ordens[o.id] = { ...o, estado: 'pendente' };
+  const o = Object.values(L.estado.sim.ordens).find((z) => z.estado === 'feita'); L.porRegisto('ordens', { ...o, estado: 'pendente' });
   certo('  nem se a ordem ainda aparecer à espera', C.avaliar('kraken', 'SOL', 94).filter((x) => x.que === 'limite').length === 0 && C.posicoes().length === 1 && C.ordens().length === 0);
   // Mexeu-se no stop num, cancelou-se uma ordem no outro
   limpar();
@@ -311,7 +311,7 @@ console.log('Sincronização');
   // Um stop posto agora noutro dispositivo não dispara com velas de antes
   limpar();
   const v = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 5, stop: 90 }, l100), agora = Date.now();
-  L.estado.sim.posicoes[v.id] = { ...L.estado.sim.posicoes[v.id], aberta: agora - 864e5, stop: 98, upd: agora - 36e5 };
+  L.porRegisto('posicoes', { ...L.estado.sim.posicoes[v.id], aberta: agora - 864e5, stop: 98, upd: agora - 36e5 });
   const vela = (min, l) => ({ t: Math.floor(agora / 1000) - min * 60, o: 100, h: 101, l, c: 100 });
   certo('app fechada: o stop não dispara com um preço anterior a ele ter mudado', C.recuperar('SOL', [vela(600, 95), vela(120, 97)]).length === 0);
   certo('  mas dispara com um preço de depois', C.recuperar('SOL', [vela(600, 95), vela(30, 97)]).map((z) => z.que).join() === 'stop');
@@ -327,4 +327,19 @@ L.guardarDesenho({ id: 'q', moeda: 'SOL', tipo: 'vwap', a: { t: 1, p: 2 } }); ce
 L.apagarDesenho('q'); certo('desenhos: apagar esconde', L.desenhosDe('SOL').length === 0 && L.estado.desenhos.q.apagado);
 const velho = L.completar({ prefs: { rsi: 21, mostrar: { cvd: true }, aba: { rsi: true, cvd: false, preco: true } } }).prefs;
 certo('preferências de uma versão antiga: mantém as escolhas e ganha as novas', velho.rsi === 21 && velho.aba.cvd === false && velho.aba.preco && velho.aba.oi === true && velho.fib.niveis.length === 15 && velho.oi.so === 'todas');
+
+console.log('Contas guardadas entre dois preços');
+{
+  // As contas feitas com os registos só se refazem quando se mexe neles: têm de dar sempre o mesmo do que fazê-las de novo
+  const e = { v: 1, sim: { saldos: { kraken: 1000 }, posicoes: {}, ordens: {}, transf: {} } }, px = 100, livro = { compras: [[px, 1e6]], vendas: [[px, 1e6]] };
+  L.receberTudo(e); certo('sem nada, não há nada', !C.posicoes().length && !C.ordens().length && C.saldo('kraken') === 1000);
+  const p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 300, alav: 3, stop: 90 }, livro), s1 = C.saldo('kraken'); certo('abrir vê-se logo', C.posicoes().length === 1 && s1 < 1000);
+  C.fecharLimite(p.id, { preco: 110, qtd: p.qtd / 2 }, px); certo('  e a ordem também', C.ordens().length === 1 && C.fechos(p.id).length === 1);
+  C.fechar(p.id, 1, livro); certo('fechar tira a posição e a ordem, e muda o saldo', !C.posicoes().length && !C.ordens().length && C.historico().length === 1 && C.saldo('kraken') < s1);
+  C.posicoes().push('lixo'); C.historico().length = 0; certo('quem recebe a lista pode mexer nela sem estragar a de dentro', !C.posicoes().length && C.historico().length === 1);
+  const outro = JSON.parse(JSON.stringify(L.estado)); L.receberTudo(e); certo('trocar os dados todos também se vê', !C.historico().length && C.saldo('kraken') === 1000); L.receber(outro); certo('  e juntar os de outro dispositivo', C.historico().length === 1);
+  L.recomecarSimulacao({ kraken: 500 }); certo('  e recomeçar', !C.historico().length && C.saldo('kraken') === 500);
+  const { readdirSync, readFileSync } = await import('node:fs'), pasta = new URL('../js/', import.meta.url), diretos = readdirSync(pasta).filter((n) => n.endsWith('.js') && /sim\.(posicoes|ordens|transf)\[[^\]]*\]\s*=[^=]/.test(readFileSync(new URL(n, pasta), 'utf8')));
+  certo('no código, só se mexe nos registos com porRegisto()', !diretos.length, diretos);
+}
 fim();

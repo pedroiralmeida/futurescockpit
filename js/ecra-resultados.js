@@ -29,7 +29,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   const sPor = segmento('Um ponto por', [['dia', 'Por dia'], ['trade', 'Por trade']], 'por');
   const moeda = el('select', { 'aria-label': 'Moeda', onchange: () => { f.moeda = moeda.value; desenhar(); } });
   const nums = el('dl.r-nums'), leitura = el('div.r-leitura'), tela = el('div.r-tela');
-  const lista = el('div.r-lista'), vazio = el('p.vazio');
+  const linhas = el('div.r-linhas'), fimDaLista = el('div.r-fim', { 'aria-hidden': 'true' }), lista = el('div.r-lista', {}, linhas, fimDaLista), vazio = el('p.vazio');
   const tTitulo = el('div.t-titulo'), tDados = el('p.s'), tTela = el('div.t-tela'), tDica = el('p.vazio', {}, 'Escolhe um trade na lista, ou uma barra no gráfico, para veres o que o preço fez nessa altura.');
   const antes = el('button.mini', { 'aria-label': 'Trade anterior', title: 'Trade anterior', onclick: () => saltar(-1) }, '‹'), depois = el('button.mini', { 'aria-label': 'Trade seguinte', title: 'Trade seguinte', onclick: () => saltar(1) }, '›');
   const painelTrade = el('div.r-trade', {}, el('div.t-cab', {}, tTitulo, el('div.t-botoes', {}, antes, depois, el('button.simples.so-movel', { onclick: () => fecharTrade() }, 'Fechar'))), tDados, tTela, tDica);
@@ -58,7 +58,8 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
     chart.subscribeCrosshairMove((p) => { cursor = p.point && p.time ? pontos.find((x) => x.t === p.time) : null; ler(); });
     chart.subscribeClick((p) => { const x = p.time && pontos.find((y) => y.t === p.time); if (x?.trades.length) escolher(x.trades.at(-1)); });
   }
-  const porQue = () => f.por || (diasComTrades(ts) >= 5 ? 'dia' : 'trade');
+  let modo = 'trade'; // um ponto por dia ou por trade: decide-se ao desenhar, porque o gráfico pergunta-o muitas vezes
+  const porQue = () => modo;
 
   // Lê o ponto debaixo do cursor ou, sem cursor, o total
   function ler() {
@@ -70,14 +71,16 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   }
 
   // ---------- Desenhar ----------
+  const feitos = new WeakMap(); // cada trade fechado só se analisa uma vez
+  let contasFeitas = null;
   function desenhar() {
     if (getComputedStyle(raiz).display === 'none') return;
-    todos = contas.historico().map(trade);
+    todos = contas.historico().map((p) => feitos.get(p) || feitos.set(p, trade(p)).get(p));
     const ms = [...new Set(todos.map((t) => t.moeda))].sort();
     if (f.moeda && !ms.includes(f.moeda)) f.moeda = '';
     if (moeda.dataset.ms !== ms.join()) { moeda.dataset.ms = ms.join(); moeda.replaceChildren(el('option', { value: '' }, 'Todas as moedas'), ...ms.map((m) => el('option', { value: m }, m))); }
     moeda.value = f.moeda;
-    ts = filtrar(todos, f);
+    ts = filtrar(todos, f); modo = f.por || (diasComTrades(ts) >= 5 ? 'dia' : 'trade'); contasFeitas = ts.length ? resumo(ts) : null;
     sDias.marcar(f.dias); sPor.marcar(porQue());
     raiz.querySelector('.r-filtros').hidden = !todos.length;
     cheio.hidden = !ts.length; vazio.hidden = !!ts.length;
@@ -109,24 +112,41 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   });
   function numeros() {
     if (!ts.length) return;
-    const r = resumo(ts), ps = contas.posicoes(), aberto = ps.map(contas.ganho).filter(Boolean).reduce((s, g) => s + g.liquido, 0);
+    const r = contasFeitas, ps = contas.posicoes(), aberto = ps.map(contas.ganho).filter(Boolean).reduce((s, g) => s + g.liquido, 0);
     [[String(r.n)], [pct(r.ganhos / r.n, 0)], [r.ganhoMedio === null ? '–' : dolarSinal(r.ganhoMedio), 'long'], [r.perdaMedia === null ? '–' : dolarSinal(r.perdaMedia), 'short'], [r.relacao === null ? '–' : num(r.relacao, 2)],
       [r.queda ? dolar(r.queda) : '–'], [dolar(r.comissoes)], ps.length ? [dolarSinal(aberto), cor(aberto)] : ['–']].forEach(([texto, classe = ''], i) => {
       if (NUMS[i].textContent !== texto) NUMS[i].textContent = texto;
       if (NUMS[i].className !== classe) NUMS[i].className = classe;
     });
   }
+  // A lista dos trades faz-se aos poucos: primeiro o que se vê, e o resto quando se lá chega. Com milhares de trades, fazê-la toda prendia o ecrã.
+  const LOTE = 40;
+  let aListar = [], listada = '';
   function listar() {
-    lista.replaceChildren(...[...ts].reverse().slice(0, 500).map((t) => el('button.fechada', { 'aria-current': escolhido?.id === t.id ? 'true' : undefined, dataset: { id: t.id }, onclick: () => escolher(t) },
+    const marca = ts.map((t) => t.id + t.pnl).join();
+    if (marca === listada) return;
+    listada = marca; aListar = [...ts].reverse();
+    const n = Math.max(LOTE, linhas.children.length); // as que já lá estavam, para quem ia a meio da lista não perder o sítio
+    linhas.replaceChildren(); juntarLinhas(n);
+  }
+  function juntarLinhas(ate = linhas.children.length + LOTE) {
+    linhas.append(...aListar.slice(linhas.children.length, ate).map((t) => el('button.fechada', { 'aria-current': escolhido?.id === t.id ? 'true' : undefined, dataset: { id: t.id }, onclick: () => escolher(t) },
       el('span', {}, el('b', {}, t.moeda), ' ', el(`span.${t.lado}`, {}, t.lado === 'long' ? 'Long' : 'Short'), ` ${preco(t.entrada)} a ${preco(t.saida)}`), el(`b.${cor(t.pnl)}`, {}, dolarSinal(t.pnl)),
       el('span.s', {}, `${maiuscula(MOTIVOS[t.motivo] || t.motivo)}, ${duracao(t.fechada - t.aberta)}`), el('span.s', {}, diaHora(t.fechada)))));
+    fimDaLista.hidden = linhas.children.length >= aListar.length;
   }
+  const olheiro = new IntersectionObserver((es) => {
+    if (!es.at(-1).isIntersecting) return;
+    juntarLinhas(); olheiro.unobserve(fimDaLista); olheiro.observe(fimDaLista); // se o fim ainda se vir, avisa outra vez
+  }, { rootMargin: '900px', scrollMargin: '900px' });
+  olheiro.observe(fimDaLista);
 
   // ---------- Um trade ----------
   let grafico;
   function escolher(t) {
     escolhido = t;
-    for (const b of lista.children) { if (b.dataset.id === t?.id) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current'); }
+    if (t) juntarLinhas(Math.max(linhas.children.length, aListar.findIndex((x) => x.id === t.id) + 1)); // a dele pode ainda não estar feita
+    for (const b of linhas.children) { if (b.dataset.id === t?.id) { b.setAttribute('aria-current', 'true'); b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current'); }
     if (chart) pintarBarras();
     painelTrade.classList.toggle('com-trade', !!t);
     document.body.classList.toggle('trade-aberto', !!t); mudouAberto();

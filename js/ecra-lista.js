@@ -1,6 +1,6 @@
 // O que as abas Hot coins e Em alta têm de igual: uma lista de moedas por ordem, o progresso da recolha e o filtro das que se podem comprar. O que cada
 // uma mede, e como o mostra, é com ela. Tocar numa moeda abre-a no gráfico.
-import { el } from './util.js';
+import { el, por, porFilhos } from './util.js';
 import { mudou as mudouEstado, local, gravarLocal } from './loja.js';
 import { corretorasDe, nomeCorretora } from './corretoras.js';
 import * as contas from './contas.js';
@@ -8,7 +8,6 @@ import * as contas from './contas.js';
 // Onde se pode comprar agora: as corretoras em uso com dinheiro livre. Com menos de um dólar nenhuma aceita uma ordem.
 const comDinheiro = () => contas.ativas().filter((id) => contas.livre(id) >= 1);
 const frase = (v) => (v.length > 1 ? `${v.slice(0, -1).join(', ')} e ${v.at(-1)}` : v[0] || '');
-export const por = (no, texto) => { if (no.textContent !== texto) no.textContent = texto; };
 export const semZeros = (t) => (/^0,/.test(t) ? t.replace(/0+$/, '') : t);
 
 //  id           a aba ('quentes' ou 'alta'): com ele se guarda, neste dispositivo, se o filtro está ligado
@@ -43,7 +42,7 @@ export function listaDeMoedas(raiz, { id, titulo, dados, colunas, abas, nova, ac
     por(conta, aVer ? `A ver ${aVer[2]}${aVer[0]} de ${aVer[1]} moedas` : ls.length === 1 ? '1 moeda' : ls.length ? `${ls.length} moedas` : '');
     const es = ls.map((l, i) => { const p = linhaDe(l.moeda); por(p.n, String(i + 1)); acertar(p, l, i, ls); return p.e; }), novaOrdem = ls.map((l) => l.moeda).join();
     if (novaOrdem !== ordem) {
-      ordem = novaOrdem; lista.replaceChildren(...es);
+      ordem = novaOrdem; porFilhos(lista, es);
       for (const m of [...feitas.keys()]) if (!ls.some((l) => l.moeda === m)) feitas.delete(m);
     }
     tabela.hidden = !ls.length; vazio.hidden = !!ls.length; ir.hidden = !nada;

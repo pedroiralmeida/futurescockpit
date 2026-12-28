@@ -1,7 +1,7 @@
 // Funding: a taxa que quem está long paga a quem está short em cada pagamento (ou o contrário, quando é negativa), e a hora do
 // próximo pagamento. Chega em direto das duas bolsas. A MEXC só se deixa ler por esta via: os outros endereços recusam sites.
 import { pedir } from './util.js';
-import { moedas } from './mercado.js';
+import { dadosDe } from './mercado.js';
 
 // A mesma moeda pode chamar-se PEPE, 1000PEPE ou 1000000PEPE. Sem a lista da bolsa, pergunta-se por todos e fica o que responder.
 const possiveis = (moeda) => ['', '1000', '10000', '1000000'].map((n) => n + moeda);
@@ -32,7 +32,7 @@ function ligar(url, { abriu, chegou, falhou = () => {} }) {
 // Chama cb({ binance, mexc }) quando alguma coisa muda. Cada um é { taxa, proximo } (proximo em milissegundos, ou null enquanto não se
 // souber), null enquanto não responder e false se a moeda não existir lá. Devolve a função que para.
 export function seguirFunding(moeda, cb) {
-  const dados = { binance: null, mexc: null }, f = moedas.get(moeda)?.futuros;
+  const dados = { binance: null, mexc: null }, f = dadosDe(moeda)?.futuros;
   const mudar = (bolsa, x) => { dados[bolsa] = x === false ? false : { ...(dados[bolsa] || { proximo: null }), ...x }; cb(dados); };
 
   const nomesB = f ? [f.s] : possiveis(moeda).map((n) => `${n}USDT`);

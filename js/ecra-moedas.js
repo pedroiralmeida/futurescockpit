@@ -1,6 +1,6 @@
 // Lista de moedas: procurar, favoritas e onde se pode negociar cada uma. Há duas: a que está sempre à vista e a que se
 // abre por cima de qualquer aba para trocar de moeda.
-import { el, preco, pctSinal } from './util.js';
+import { el, por, porClasse, porAtributo, porFilhos, preco, pctSinal } from './util.js';
 import { moedas, mudouLista } from './mercado.js';
 import { corretorasDe, nomeCorretora, moedasNegociaveis } from './corretoras.js';
 import { estado, mudarPrefs, local, mudou } from './loja.js';
@@ -25,8 +25,8 @@ export function ecraMoedas(raiz, { escolher }) {
   const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'Que moedas mostrar' });
   const FILTROS = [['favoritas', 'Favoritas'], ['negociar', 'Negociáveis'], ['todas', 'Todas']];
   for (const [id, nome] of FILTROS) seg.append(el('button', { role: 'radio', onclick: () => { filtro = id; desenhar(); }, dataset: { f: id } }, nome));
-  const lista = el('div.m-lista');
-  raiz.append(el('div.procura', {}, el('div.entrada', {}, campo), seg), lista);
+  const lista = el('div.m-lista'), nada = el('p.vazio.m-nada', { hidden: true });
+  raiz.append(el('div.procura', {}, el('div.entrada', {}, campo), seg), nada, lista);
 
   const favorita = (m) => estado.prefs.favoritas.includes(m);
   const trocar = (m) => mudarPrefs({ favoritas: favorita(m) ? estado.prefs.favoritas.filter((x) => x !== m) : [...estado.prefs.favoritas, m] });
@@ -42,23 +42,26 @@ export function ecraMoedas(raiz, { escolher }) {
     v.sort((a, b) => (termo ? (b.moeda === termo) - (a.moeda === termo) || b.moeda.startsWith(termo) - a.moeda.startsWith(termo) : 0) || (b.vol || 0) - (a.vol || 0));
     return v;
   }
+  // As linhas ficam feitas e só muda o que está escrito nelas: a lista chega de minuto a minuto, e refazê-la perdia o toque que estivesse a meio
+  const feitas = new Map(), linhaDe = (m) => { if (!feitas.has(m)) feitas.set(m, nova(m)); return feitas.get(m); };
+  function nova(m) {
+    const e = el('button.estrela', { 'aria-label': `Favorita: ${m}`, onclick: () => trocar(m) }), sitio = el('span'), px = el('span'), v24 = el('span');
+    e.innerHTML = ESTRELA;
+    const l = el('div.m-linha', {}, e, el('button.m-abrir', { dataset: { abre: m }, onclick: () => { escolher(m); if (termo) { campo.value = termo = ''; desenhar(); } } }, // escolhida a moeda, a procura limpa-se
+      el('span.m-nome', {}, el('b', {}, m), sitio), el('span.m-px', {}, px, v24)));
+    return { el: l, acertar(x) {
+      porAtributo(e, 'aria-pressed', favorita(m)); porClasse(l, `m-linha${m === local.moeda ? ' atual' : ''}`);
+      por(sitio, onde(m)); por(px, x.px ? semZeros(preco(x.px)) : '–'); por(v24, x.px ? pctSinal(x.var24) : ''); porClasse(v24, x.var24 >= 0 ? 'long' : 'short');
+    } };
+  }
   const escondida = () => !!raiz.closest('dialog:not([open])') || getComputedStyle(raiz).display === 'none';
   function desenhar() {
     if (escondida()) return; // desenha-se quando aparecer
-    for (const b of seg.children) b.setAttribute('aria-checked', b.dataset.f === filtro && !termo);
-    const v = escolhidas();
-    if (!v.length) {
-      lista.replaceChildren(el('p.vazio', {}, !moedas.size ? 'A carregar a lista de moedas…' : termo ? `Não encontrei nenhuma moeda com “${termo}”.` : 'Ainda não tens favoritas. Toca na estrela de uma moeda para a guardar aqui.'));
-      return;
-    }
-    lista.replaceChildren(...v.slice(0, 400).map((m) => {
-      const e = el('button.estrela', { 'aria-label': `Favorita: ${m.moeda}`, 'aria-pressed': String(favorita(m.moeda)), onclick: () => trocar(m.moeda) });
-      e.innerHTML = ESTRELA;
-      return el(`div.m-linha${m.moeda === local.moeda ? '.atual' : ''}`, {}, e,
-        el('button.m-abrir', { onclick: () => { escolher(m.moeda); if (termo) { campo.value = termo = ''; desenhar(); } } }, // escolhida a moeda, a procura limpa-se
-          el('span.m-nome', {}, el('b', {}, m.moeda), el('span', {}, onde(m.moeda))),
-          el('span.m-px', {}, el('span', {}, m.px ? semZeros(preco(m.px)) : '–'), el(`span.${m.var24 >= 0 ? 'long' : 'short'}`, {}, m.px ? pctSinal(m.var24) : ''))));
-    }));
+    for (const b of seg.children) porAtributo(b, 'aria-checked', b.dataset.f === filtro && !termo);
+    const v = escolhidas().slice(0, 400);
+    nada.hidden = !!v.length;
+    if (!v.length) por(nada, !moedas.size ? 'A carregar a lista de moedas…' : termo ? `Não encontrei nenhuma moeda com “${termo}”.` : 'Ainda não tens favoritas. Toca na estrela de uma moeda para a guardar aqui.');
+    porFilhos(lista, v.map((m) => { const l = linhaDe(m.moeda); l.acertar(m); return l.el; }));
   }
   mudouLista.ouvir(desenhar);
   mudou.ouvir((origem) => { if (origem !== 'desenho') desenhar(); }); // guardar um desenho não muda a lista

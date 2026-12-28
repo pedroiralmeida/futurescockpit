@@ -20,6 +20,28 @@ export function el(desc, props = {}, ...filhos) {
   return e;
 }
 
+// Escrever na página só quando muda mesmo. Os preços chegam várias vezes por segundo, e escrever outra vez o mesmo também obriga o browser a refazer
+// aquele bocado do ecrã: com umas posições abertas, era a maior parte do que a app gastava parada.
+export const por = (no, texto) => { if (no.textContent !== texto) no.textContent = texto; };
+export const porClasse = (no, classe) => { if (no.className !== classe) no.className = classe; };
+export const porAtributo = (no, nome, valor) => { if (no.getAttribute(nome) !== String(valor)) no.setAttribute(nome, valor); };
+// Os filhos por esta ordem, a mexer só nos que mudaram de sítio: um botão que sai e volta a entrar perde o toque que estivesse a meio
+export function porFilhos(no, filhos) {
+  const ficam = new Set(filhos);
+  for (const x of [...no.children]) if (!ficam.has(x)) x.remove();
+  let c = no.firstElementChild;
+  for (const x of filhos) {
+    if (x === c) c = c.nextElementSibling;
+    else if (c && c.nextElementSibling === x) { const saiu = c; c = x.nextElementSibling; saiu.remove(); } // este entra mais à frente
+    else no.insertBefore(x, c);
+  }
+}
+// Uma lista de contas (dl): [[nome, valor, classe]…]
+export function porContas(dl, linhas) {
+  if (dl.children.length !== linhas.length) dl.replaceChildren(...linhas.map(() => el('div', {}, el('dt'), el('dd'))));
+  linhas.forEach(([nome, valor, classe = ''], i) => { const [dt, dd] = dl.children[i].children; por(dt, nome); por(dd, valor); porClasse(dd, classe); });
+}
+
 // Ícones de traço para botões só com ícone (caixa de 24, como os da barra do gráfico). A roda dentada abre os ajustes de alguma coisa.
 const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const ICONES = {
@@ -167,6 +189,7 @@ export function aviso(texto, tipo = '', acao = null) {
   if (!caixa) return;
   const a = el('div.aviso', { role: tipo === 'erro' ? 'alert' : 'status' }, texto, acao && el('button', { onclick: () => { acao[1](); a.remove(); } }, acao[0]));
   if (tipo) a.classList.add(tipo);
+  for (const x of [...caixa.children]) if (x.firstChild?.data === texto) x.remove(); // o mesmo outra vez: fica só o novo
   caixa.append(a);
   setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' || acao ? 7000 : 4000);
 }

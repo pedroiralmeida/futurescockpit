@@ -6,7 +6,7 @@
 import { estado, local, gravar, gravarLocal } from './loja.js';
 import * as sim from './conta.js';
 import * as contas from './contas.js';
-import { livroAgora, velasDe, loteDeVelas } from './corretoras.js';
+import { livroAgora, velasDe, loteDeVelas, guardaDeVelas } from './corretoras.js';
 import { precoDaLista, velas as velasDoGrafico, fonteDe, garantirMoeda } from './mercado.js';
 import { confirmarSync, ligado as syncLigado } from './sincronizar.js';
 import { dormir, limitar, mediana } from './util.js';
@@ -20,26 +20,35 @@ const NOMES_TF = { 60: '1m', 300: '5m', 900: '15m', 3600: '1h', 14400: '4h' };
 // ---------- As velas de um buraco ----------
 // Velas de um minuto até onde der. Num buraco grande, as do meio são mais largas, mas o princípio continua a ser de um minuto: é aí que calham
 // a hora a que se abriu a posição e a do último ajuste, e o que é de antes delas não pode contar.
-export async function velasDoBuraco(pedir, lote, desde, ate, max = 6) {
-  const s = [60, 300, 900, 3600, 14400].find((x) => (ate - desde) / x <= lote * max) || 14400;
-  if (s === 60) return pedir(60, desde, ate);
-  const vira = Math.min(ate, Math.ceil(desde / s) * s), [a, b] = await Promise.all([vira > desde ? pedir(60, desde, vira - 1) : [], pedir(s, vira, ate)]);
+// guarda: há bolsas que só têm as últimas velas de cada tamanho. O tamanho tem de ser um que ainda chegue ao princípio do buraco, senão as
+// primeiras horas ficavam por ver sem ninguém dar por isso; quem já não tem as de um minuto dessa altura (tem), começa pela vela larga.
+const TAMANHOS = [60, 300, 900, 3600, 14400], chega = (s, desde, ate, guarda) => (ate - desde) / s <= guarda - 2;
+const tamanho = (lote, desde, ate, guarda, max = 6) => TAMANHOS.find((s) => (ate - desde) / s <= lote * max && chega(s, desde, ate, guarda)) || 14400;
+const viragem = (s, desde, ate) => Math.min(ate, Math.ceil(desde / s) * s);
+export async function velasDoBuraco(pedir, lote, desde, ate, guarda = Infinity, tem = guarda) {
+  const s = tamanho(lote, desde, ate, guarda);
+  if (s === 60 || !chega(60, desde, ate, tem)) return pedir(s, desde, ate);
+  const vira = viragem(s, desde, ate), [a, b] = await Promise.all([vira > desde ? pedir(60, desde, vira - 1) : [], pedir(s, vira, ate)]);
   return [...a, ...b];
 }
-// As da bolsa do gráfico, no preço dela
-async function velasDaBolsa(moeda, desde, ate, lote) {
+// As da bolsa do gráfico, no preço dela. guarda: a da corretora com que se vão comparar, para virem do mesmo tamanho.
+const daBolsaSo = (moeda) => (fonteDe(moeda)?.fonte === 'hyperliquid' ? guardaDeVelas('hyperliquid') : Infinity);
+async function velasDaBolsa(moeda, desde, ate, lote, guarda = Infinity) {
   await garantirMoeda(moeda);
   if (!fonteDe(moeda)) throw new Error(`Não há velas de ${moeda}`);
-  return velasDoBuraco(async (s, a, b) => { const v = []; for (let x = Math.floor(a / s) * s; x <= b; x += 1000 * s) v.push(velasDoGrafico(moeda, NOMES_TF[s], { desde: x, ate: Math.floor(Math.min(b, x + 1000 * s - 1)), limite: 1000 })); return (await Promise.all(v)).flat(); }, lote, desde, ate);
+  const tem = daBolsaSo(moeda);
+  return velasDoBuraco(async (s, a, b) => { const v = []; for (let x = Math.floor(a / s) * s; x <= b; x += 1000 * s) v.push(velasDoGrafico(moeda, NOMES_TF[s], { desde: x, ate: Math.floor(Math.min(b, x + 1000 * s - 1)), limite: 1000 })); return (await Promise.all(v)).flat(); }, lote, desde, ate, Math.min(guarda, tem), tem);
 }
 const vezes = (v, k) => v.map((x) => ({ ...x, o: x.o * k, h: x.h * k, l: x.l * k, c: x.c * k })), perto = (k) => Math.abs(k - 1) < 0.01;
 const DE_MARK = ['okx', 'aster']; // as velas destas são do preço mark, que é por onde os stops disparam. As das outras são dos negócios que lá se fizeram.
 // Numa corretora com pouca gente, um negócio sozinho pode ir parar longe do preço sem o mark se mexer: um stop não disparava. Por isso, uma ponta
 // que não apareça também na bolsa do gráfico corta-se à altura da de lá, com 0,2 % de folga.
-export function aparar(v, daBolsa) {
-  const w = new Map(daBolsa.map((x) => [x.t, x])), ks = v.filter((x) => w.has(x.t)).map((x) => x.c / w.get(x.t).c), k = mediana(ks);
+// vira: se a corretora já não tem as velas de um minuto do princípio, até esse instante usam-se as da outra, encostadas ao preço desta.
+export function aparar(v, daBolsa, vira = 0) {
+  const w = new Map(daBolsa.map((x) => [x.t, x])), ks = v.filter((x) => x.t >= vira && w.has(x.t)).map((x) => x.c / w.get(x.t).c), k = mediana(ks);
   if (!ks.length || !perto(k)) return v;
-  return v.map((x) => { const y = w.get(x.t); return y ? { ...x, h: Math.max(x.o, x.c, Math.min(x.h, y.h * k * 1.002)), l: Math.min(x.o, x.c, Math.max(x.l, y.l * k * 0.998)) } : x; });
+  const antes = vezes(daBolsa.filter((x) => x.t < vira), k), resto = antes.length ? v.filter((x) => x.t >= vira) : v;
+  return [...antes, ...resto.map((x) => { const y = x.t >= vira && w.get(x.t); return y ? { ...x, h: Math.max(x.o, x.c, Math.min(x.h, y.h * k * 1.002)), l: Math.min(x.o, x.c, Math.max(x.l, y.l * k * 0.998)) } : x; })];
 }
 // As velas de uma corretora: as dela, se as der. Senão (a Kraken), ou se não responder, as da bolsa do gráfico, encostadas ao preço dela: há
 // sempre uma pequena diferença entre as duas, que chegava para disparar um stop a mais ou a menos.
@@ -49,8 +58,10 @@ export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = 
   const lote = Math.min(1000, loteDeVelas(corretora, moeda)), par = `${corretora}|${moeda}`;
   if (lote) {
     try {
-      const [v, w] = await Promise.all([velasDoBuraco((s, a, b) => velasDe(corretora, moeda, s, a, b), lote, desde, ate), DE_MARK.includes(corretora) ? null : velasDaBolsa(moeda, desde, ate, lote).catch(() => null)]);
-      if (v.length) return w ? aparar(v, w) : v;
+      const tem = guardaDeVelas(corretora), s = tamanho(lote, desde, ate, tem);
+      const [v, w] = await Promise.all([velasDoBuraco((x, a, b) => velasDe(corretora, moeda, x, a, b), lote, desde, ate, tem), DE_MARK.includes(corretora) ? null : velasDaBolsa(moeda, desde, ate, lote, tem).catch(() => null)]);
+      const iguais = w && tamanho(lote, desde, ate, Math.min(tem, daBolsaSo(moeda))) === s; // só se comparam velas do mesmo tamanho
+      if (v.length) return iguais ? aparar(v, w, chega(60, desde, ate, tem) ? 0 : viragem(s, desde, ate)) : v;
     } catch (e) { console.warn('velas', corretora, moeda, e.message); }
   }
   const v = await velasDaBolsa(moeda, desde, ate, 1000), u = v.at(-1);

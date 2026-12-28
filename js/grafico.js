@@ -27,7 +27,7 @@ export class Grafico {
   // ajustar(q): se vier, cada indicador ganha uma roda dentada na legenda, que chama isto com o nome do painel ('rsi', 'cvd', 'oi', 'liq')
   // aoMaximizar(): chamado quando um painel passa a ocupar o gráfico todo, ou deixa de o ocupar
   constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {}, ajustar = null, aoMaximizar = () => {} }) {
-    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, aoMaximizar, maximo: null, alturas: null, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [] });
+    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, aoMaximizar, maximo: null, alturas: null, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [], vistas: new Map(), vivas: false, adiantado: null });
     this.chart = createChart(tela, {
       autoSize: true,
       // O crédito que a licença da biblioteca pede está na aba Conta, em vez do símbolo em cima do gráfico
@@ -94,7 +94,18 @@ export class Grafico {
   serie_preco(i) {
     const verde = css('--long'), vermelho = css('--short');
     return this.chart.addSeries(CandlestickSeries, { upColor: verde, downColor: vermelho, borderVisible: false, wickUpColor: verde, wickDownColor: vermelho, priceFormat: this.formatoPreco(),
+      autoscaleInfoProvider: (normal) => this.comLinhas(normal()),
       lastValueVisible: !this.trade, priceLineVisible: !this.trade }, i); // num trade passado, o último preço à vista não interessa
+  }
+  // A escala abre espaço para o stop, o alvo e a ordem que fiquem um pouco fora das velas à vista: senão nem se viam, nem se podiam agarrar. As velas
+  // ficam sempre com pelo menos 60 % da altura, por isso uma linha que esteja longe não conta. Enquanto se arrasta uma, a escala não mexe.
+  comLinhas(r) {
+    if (!r?.priceRange) return r;
+    if (this.escalaPresa) return { ...r, priceRange: this.escalaPresa };
+    let { minValue: a, maxValue: b } = r.priceRange;
+    const alto = b - a, fora = (p) => Math.max(a - p, p - b);
+    for (const p of this.linhas.filter((l) => !l.solta && l.preco > 0 && fora(l.preco) > 0).map((l) => l.preco).sort((x, y) => fora(x) - fora(y))) if (Math.max(b, p) - Math.min(a, p) <= alto / 0.6) { a = Math.min(a, p); b = Math.max(b, p); }
+    return { ...r, priceRange: (this.escala = { minValue: a, maxValue: b }) };
   }
   serie_cvd(i) {
     const s = this.chart.addSeries(LineSeries, { color: css('--azul-letra'), lineWidth: 2, priceLineVisible: false, crosshairMarkerRadius: 3, priceFormat: eixoCurto({ minMove: 1e-6 }) }, i);
@@ -160,8 +171,9 @@ export class Grafico {
 
   // ---------- Dados ----------
   async abrir(moeda, tf) {
-    const n = ++this.pedido;
-    this.parar?.();
+    const n = ++this.pedido, par = `${moeda}|${tf}`, aCaminho = this.aCaminho(par);
+    this.adiantado = null; this.lembrarVista();
+    this.parar?.(); this.parar = null;
     if (moeda !== this.moeda) this.desenhos?.mudouMoeda();
     Object.assign(this, { moeda, tf, velas: [], semMais: false, aCarregar: true, cursor: null });
     this.legendar();
@@ -169,34 +181,59 @@ export class Grafico {
     const f = fonteDe(moeda);
     this.aoVivo = !!f; this.abrirLiq(); // as liquidações seguem-se desde já, sem esperar pelas velas
     if (!f) { this.limpar(); this.aoEstado('sem grafico'); return; }
+    // Se se esteve aqui há pouco, desenham-se já as velas dessa altura, até chegarem as de agora. É só o desenho: o preço espera pelas novas.
+    const antes = this.vistas.get(par), jaSeVe = antes?.fonte === f.fonte && Date.now() - antes.quando < 600000;
+    if (jaSeVe) this.mostrar(antes.velas, f);
     let v;
-    try { v = await pedirVelas(moeda, tf, { limite: 1000 }); } catch (e) {
+    try { v = (aCaminho && await aCaminho.catch(() => null)) || await pedirVelas(moeda, tf, { limite: 1000 }); } catch (e) {
       if (n !== this.pedido) return;
-      console.warn(e); this.aCarregar = false; this.aoEstado('erro');
+      console.warn(e); this.velas = []; this.aCarregar = false; this.aoEstado('erro'); // as que se veem já não são de agora: nada pode contar com elas
       this.tentar = setTimeout(() => { if (n === this.pedido) this.abrir(moeda, tf); }, 6000);
       return;
     }
     if (n !== this.pedido) return;
-    this.velas = v; this.fonte = f.fonte; this.aCarregar = false;
-    this.ancora = v[0]?.t; // o CVD vale zero aqui, mesmo que depois se carreguem velas mais antigas
-    this.casas = f.passo ? Math.max(0, Math.round(-Math.log10(f.passo) + 0.499)) : casasDoPreco(v.at(-1)?.c);
-    this.series.preco?.applyOptions({ priceFormat: this.formatoPreco() });
-    for (const s of Object.values(this.series)) s.priceScale().applyOptions({ autoScale: true });
-    this.recalcular(); this.pintar(); this.desenharLinhas(); this.abrirOi(); this.abrirLiq();
-    requestAnimationFrame(() => this.arrumarLegendas());
-    const largura = this.tela.clientWidth - 70;
-    this.chart.timeScale().applyOptions({ barSpacing: largura < 500 ? 5.5 : 7 });
-    this.chart.timeScale().scrollToRealTime();
+    this.mostrar(v, f, jaSeVe); this.aCarregar = false; this.vivas = true; this.abrirOi(); this.abrirLiq();
     this.aoEstado('ligado');
     if (v.length) this.aoPreco(v.at(-1).c);
     this.parar = seguirVelas(moeda, tf, (x) => { if (n === this.pedido) this.chegou(x); }, (e) => { if (n === this.pedido) this.aoEstado(e); });
   }
+  // refrescar: já se veem velas desta moeda e deste tempo, e o sítio onde se está a olhar não muda
+  mostrar(v, f, refrescar = false) {
+    this.velas = v; this.fonte = f.fonte;
+    this.ancora = v[0]?.t; // o CVD vale zero aqui, mesmo que depois se carreguem velas mais antigas
+    this.casas = f.passo ? Math.max(0, Math.round(-Math.log10(f.passo) + 0.499)) : casasDoPreco(v.at(-1)?.c);
+    this.series.preco?.applyOptions({ priceFormat: this.formatoPreco() });
+    if (!refrescar) for (const s of Object.values(this.series)) s.priceScale().applyOptions({ autoScale: true });
+    this.recalcular(); this.pintar(); this.desenharLinhas();
+    requestAnimationFrame(() => this.arrumarLegendas());
+    if (refrescar) return;
+    const largura = this.tela.clientWidth - 70;
+    this.chart.timeScale().applyOptions({ barSpacing: largura < 500 ? 5.5 : 7 });
+    this.chart.timeScale().scrollToRealTime();
+  }
+  // As velas que estavam à vista ficam para quando se voltar a elas: anda-se muito entre dois tempos ou duas moedas. Só as das últimas oito.
+  lembrarVista() {
+    if (this.vivas && this.velas.length) {
+      const par = `${this.moeda}|${this.tf}`;
+      this.vistas.delete(par); this.vistas.set(par, { velas: this.velas.slice(-1000), fonte: this.fonte, quando: Date.now() });
+      if (this.vistas.size > 8) this.vistas.delete(this.vistas.keys().next().value);
+    }
+    this.vivas = false;
+  }
+  // O dedo já tocou no botão: pedem-se logo as velas, e quando ele se levantar já vêm a caminho
+  adiantar(moeda, tf) {
+    const par = `${moeda}|${tf}`;
+    if ((moeda === this.moeda && tf === this.tf) || !fonteDe(moeda) || this.aCaminho(par)) return;
+    const velas = pedirVelas(moeda, tf, { limite: 1000 }); velas.catch(() => { /* o abrir volta a pedir */ });
+    this.adiantado = { par, quando: Date.now(), velas };
+  }
+  aCaminho(par) { const a = this.adiantado; return a?.par === par && Date.now() - a.quando < 3000 ? a.velas : null; }
   limpar() { this.velas = []; this.recalcular(); this.pintar(); }
 
   // Mostra um trade já fechado: as velas à volta dele, com a entrada e as saídas marcadas. Não segue o preço em direto.
   async abrirTrade(t) {
     const n = ++this.pedido, ini = t.aberta / 1000, fim = t.fechada / 1000, ANTES = 40, DEPOIS = 25, AQUECER = 250; // velas (as de aquecer são para o RSI)
-    this.parar?.(); this.parar = null; this.trade = null; this.aoVivo = false;
+    this.parar?.(); this.parar = null; this.trade = null; this.aoVivo = false; this.vivas = false;
     // O tempo de cada vela é escolhido de modo a que o trade caiba em 60
     const tf = (TEMPOS.find((x) => (fim - ini) / x.s <= 60) || TEMPOS.at(-1)).id, s = tempo(tf).s;
     Object.assign(this, { moeda: t.moeda, tf, velas: [], linhas: [], semMais: true, aCarregar: true, cursor: null });
@@ -486,10 +523,10 @@ export class Grafico {
     let i = this.velas.length - 1;
     if (this.cursor) { const j = this.velas.findIndex((v) => v.t === this.cursor); if (j >= 0) i = j; }
     const v = this.velas[i], L = this.legendas;
-    if (!v) { for (const x of Object.values(L)) while (x.childNodes.length > (x.fixos || 0)) x.lastChild.remove(); return; }
+    if (!v) { for (const x of Object.values(L)) this.porValores(x, []); return; }
     const cor = v.c >= v.o ? 'long' : 'short', p = (x) => preco(x, this.casas);
-    L.preco.replaceChildren(...(this.cursor ? [['A', v.o], ['Máx', v.h], ['Mín', v.l], ['F', v.c]] : []).map(([n, x]) => el('span', {}, n + ' ', el(`b.${cor}`, {}, p(x)))),
-      this.cursor ? el(`b.${cor}`, {}, comSinal((v.c / v.o - 1) * 100) + ' %') : el('span', {}, NOMES_FONTE[this.fonte] || ''));
+    this.porValores(L.preco, [...(this.cursor ? [['A', v.o], ['Máx', v.h], ['Mín', v.l], ['F', v.c]] : []).map(([n, x]) => el('span', {}, n + ' ', el(`b.${cor}`, {}, p(x)))),
+      this.cursor ? el(`b.${cor}`, {}, comSinal((v.c / v.o - 1) * 100) + ' %') : el('span', {}, NOMES_FONTE[this.fonte] || '')]);
     if (this.series.cvd) {
       const d = delta(v);
       this.porLegenda('cvd', 'CVD', this.temCvd ? [el('b', {}, curto(this.cvd[i] ?? 0) + ' ' + this.moeda), el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${d >= 0 ? 'long' : 'short'}`, {}, (d > 0 ? '+' : '') + curto(d ?? 0)))]
@@ -509,8 +546,15 @@ export class Grafico {
       l.fixos = l.childNodes.length;
     }
     if (l.nome.textContent !== nome) { l.nome.textContent = nome; l.roda?.setAttribute('aria-label', `Ajustar: ${nome}`); l.roda?.setAttribute('title', 'Ajustar'); }
-    while (l.childNodes.length > l.fixos) l.lastChild.remove();
-    l.append(...valores.filter(Boolean));
+    this.porValores(l, valores.filter(Boolean));
+  }
+  // Troca os valores de uma legenda, se forem outros. Chama-se a cada preço, e quase sempre fica tudo igual.
+  porValores(l, valores) {
+    const feitio = valores.map((x) => x.outerHTML).join('');
+    if (l.feitio === feitio) return;
+    l.feitio = feitio;
+    while (l.childNodes.length > (l.fixos || 0)) l.lastChild.remove();
+    l.append(...valores);
   }
 
   // ---------- Linhas de preço ----------

@@ -5,7 +5,7 @@ CAMPOS = [f'#ordem input[aria-label="{x}"]' for x in ('Preço da ordem limite', 
 ABERTA = f"Object.values(JSON.parse(localStorage['{ESTADO}'] || '{{}}').sim?.posicoes || {{}}).find(x => x.estado === 'aberta')"
 
 async def prova(e, p, url):
-    await e.abrir(p, url); pg, T = e.pg, e.nome + ': '
+    await e.abrir(p, url, tf='1h'); pg, T = e.pg, e.nome + ': ' # em velas de 15 minutos, numa noite parada, o stop fica fora do que se vê
     px = await e.px(); v = lambda: ler(pg); O, S, A = CAMPOS
     if e.movel: await e.toque('#g-abrir .long', 500)
     ok(T + 'o stop e o alvo vêm vazios', [await pg.input_value(x) for x in (S, A)] == ['', ''])

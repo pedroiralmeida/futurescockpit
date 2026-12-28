@@ -1,8 +1,8 @@
 // Aba Em alta: as moedas que mais subiram nos últimos 5 dias, só entre as maiores. As contas e os pedidos estão em alta.js; o que tem de igual à aba Hot
 // coins, em ecra-lista.js.
-import { el, preco, pct, pctSinal, curto, mediana } from './util.js';
+import { el, por, preco, pct, pctSinal, curto, mediana } from './util.js';
 import { onde } from './ecra-moedas.js';
-import { listaDeMoedas, por, semZeros } from './ecra-lista.js';
+import { listaDeMoedas, semZeros } from './ecra-lista.js';
 import { criarAlta } from './alta.js';
 import { FONTES_CAP } from './capitalizacao.js';
 
@@ -17,13 +17,13 @@ export function pontos(v) {
 
 // raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. saldos(): abrir a aba dos saldos. Devolve { mostrar(sim) }.
 export function ecraAlta(raiz, { escolher, saldos, alta = criarAlta() }) {
-  const { max, capMinimo, dias } = alta.opcoes;
+  const { max, capMinimo } = alta.opcoes;
   let meio = 0; // quanto mexe a moeda do meio da lista
   function nova(moeda) {
     const p = { n: el('span.q-n'), onde: el('small'), px: el('span.q-px'), sobe: el('b.a-sobe'), dia: el('b'), cap: el('span.a-cap'), mexe: el('b'), quanto: el('span.a-mexe'), tela: document.createElementNS(SVG, 'svg'), linha: document.createElementNS(SVG, 'polyline'), feito: '' };
     p.tela.setAttribute('viewBox', `0 0 ${L} ${A}`); p.tela.setAttribute('preserveAspectRatio', 'none'); p.tela.setAttribute('class', 'a-desenho'); p.tela.append(p.linha);
     p.quanto.append(el('small', {}, 'mexe '), p.mexe, el('small', {}, ' por dia'));
-    p.e = el('button.q-linha', { onclick: () => escolher(moeda) }, p.n, el('span.q-l1', {}, el('span.q-moeda', {}, el('b', {}, moeda), p.onde), p.px, p.sobe),
+    p.e = el('button.q-linha', { dataset: { abre: moeda }, onclick: () => escolher(moeda) }, p.n, el('span.q-l1', {}, el('span.q-moeda', {}, el('b', {}, moeda), p.onde), p.px, p.sobe),
       el('span.q-l2', {}, p.tela, el('span.a-dia', {}, el('small', {}, '24 h '), p.dia), p.cap, p.quanto));
     return p;
   }

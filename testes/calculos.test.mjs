@@ -114,4 +114,27 @@ certo('eixo: um passo de 2,5 mil não se arredonda', semFino(x1.tickmarksFormatt
 certo('eixo: passos redondos vão sem casas, na mesma unidade', semFino(eixoCurto({ semSinal: true }).tickmarksFormatter([-2e7, -1e7, 0, 1e7])) === '20 M | 10 M | 0 | 10 M' && semFino(x1.tickmarksFormatter([0, 500000, 1000000])) === '0 | 0,5 M | 1,0 M');
 certo('eixo: moedas pequenas', semFino(x1.tickmarksFormatter([0.0005, 0.001, 0.0015])) === '0,0005 | 0,0010 | 0,0015' && x1.tickmarksFormatter([7]).length === 1);
 certo('perfil: a zona de valor não passa dos 70%', q.total.slice(q.de, q.ate + 1).reduce((s, x) => s + x, 0) <= q.soma * 0.7 && q.de <= q.poc && q.poc <= q.ate);
+
+console.log('Escala do gráfico');
+{
+  const { Grafico } = await import('../js/grafico.js'), velas = () => ({ priceRange: { minValue: 100, maxValue: 110 } }), ver = (linhas, mais = {}) => { const r = Grafico.prototype.comLinhas.call({ linhas, ...mais }, velas()).priceRange; return [r.minValue, r.maxValue]; }, igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  certo('sem linhas, a escala é a das velas', igual(ver([]), [100, 110])); certo('uma linha entre as velas não muda nada', igual(ver([{ preco: 105 }]), [100, 110]));
+  certo('um stop um pouco abaixo das velas passa a ver-se', igual(ver([{ preco: 97 }]), [97, 110])); certo('  e um alvo acima também', igual(ver([{ preco: 97 }, { preco: 112 }]), [97, 112]));
+  certo('uma linha longe não espalma as velas', igual(ver([{ preco: 60 }]), [100, 110])); certo('  e não impede as que estão perto', igual(ver([{ preco: 60 }, { preco: 95 }]), [95, 110]));
+  certo('as velas ficam sempre com 60 % da altura', igual(ver([{ preco: 94 }, { preco: 117 }]), [94, 110])); certo('a liquidação não conta', igual(ver([{ preco: 97, solta: true }]), [100, 110]));
+  certo('enquanto se arrasta uma linha, a escala está presa', igual(ver([{ preco: 97 }], { escalaPresa: { minValue: 90, maxValue: 120 } }), [90, 120])); certo('sem velas não rebenta', Grafico.prototype.comLinhas.call({ linhas: [{ preco: 1 }] }, null) === null);
+}
+
+console.log('Pôr linhas por ordem');
+{
+  // Uma página a fingir, que conta quantas vezes se mexe nela
+  const { porFilhos } = await import('../js/util.js'); let mexeu = 0;
+  const no = (n) => ({ n, pai: null, get nextElementSibling() { const v = this.pai?.filhos || []; return v[v.indexOf(this) + 1] || null; }, remove() { mexeu++; this.pai.filhos.splice(this.pai.filhos.indexOf(this), 1); this.pai = null; } });
+  const lista = { filhos: [], get children() { return this.filhos; }, get firstElementChild() { return this.filhos[0] || null; }, insertBefore(x, c) { mexeu++; if (x.pai) x.pai.filhos.splice(x.pai.filhos.indexOf(x), 1); const i = c ? this.filhos.indexOf(c) : this.filhos.length; if (i < 0) throw new Error('fora da lista'); this.filhos.splice(i, 0, x); x.pai = this; } };
+  const nos = Array.from({ length: 40 }, (_, i) => no(i)), ver = () => lista.filhos.map((x) => x.n).join(), por = (v) => { mexeu = 0; porFilhos(lista, v.map((i) => nos[i])); return ver() === v.join(); };
+  let sorte = 7; const ao = (n) => (sorte = (sorte * 16807) % 2147483647) % n; let bem = true;
+  for (let k = 0; k < 400; k++) { const v = [...nos.keys()].filter(() => ao(3)); for (let j = v.length - 1; j > 0; j--) if (!ao(4)) { const i = ao(j + 1); [v[i], v[j]] = [v[j], v[i]]; } bem &&= por(v); }
+  certo('ficam sempre pela ordem pedida, venham de onde vierem', bem); const a = [...nos.keys()]; por(a); certo('  sem nada a mudar, não se mexe em nada', por(a) && mexeu === 0, mexeu);
+  certo('  uma que desce muito não arrasta as outras', por([...a.slice(1, 30), 0, ...a.slice(30)]) && mexeu === 2, mexeu); certo('  uma que sobe também não', por(a) && mexeu <= 2, mexeu); certo('  vazia', por([]) && !lista.filhos.length);
+}
 fim();

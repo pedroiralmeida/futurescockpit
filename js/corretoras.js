@@ -96,17 +96,19 @@ const MARCA = {
 };
 
 // As velas da própria corretora, para se ver o que aconteceu a uma posição enquanto não se esteve a olhar para o preço: o de outra bolsa
-// pode ter tocado num sítio a que o desta não chegou. A Kraken não as dá a páginas web. lote: quantas vêm em cada pedido.
-const TF = { 60: '1m', 300: '5m', 900: '15m', 3600: '1h' };
+// pode ter tocado num sítio a que o desta não chegou. A Kraken não as dá a páginas web. lote: quantas vêm em cada pedido; guarda: quantas é que
+// ela tem de cada tamanho, a contar de agora (na Hyperliquid, as de um minuto só chegam a três dias e meio).
+const TF = { 60: '1m', 300: '5m', 900: '15m', 3600: '1h', 14400: '4h' };
 const VELAS = {
   bitstamp: { lote: 1000, ler: async (m, s, a, b) => (await bitstamp(`ohlc/${m.s}`, `&step=${s}&limit=1000&start=${a}&end=${b}`)).data.ohlc.map((k) => [n(k.timestamp), k.open, k.high, k.low, k.close]) },
-  hyperliquid: { lote: 5000, ler: async (m, s, a, b) => (await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'candleSnapshot', req: { coin: m.s, interval: TF[s], startTime: a * 1000, endTime: b * 1000 } }) })).map((k) => [k.t / 1000, k.o, k.h, k.l, k.c]) },
+  hyperliquid: { lote: 5000, guarda: 5000, ler: async (m, s, a, b) => (await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'candleSnapshot', req: { coin: m.s, interval: TF[s], startTime: a * 1000, endTime: b * 1000 } }) })).map((k) => [k.t / 1000, k.o, k.h, k.l, k.c]) },
   aster: { lote: 1500, ler: async (m, s, a, b) => (await pedir(`${ASTER}/markPriceKlines?symbol=${m.s}&interval=${TF[s]}&limit=1500&startTime=${a * 1000}&endTime=${b * 1000}`)).map((k) => [k[0] / 1000, k[1], k[2], k[3], k[4]]) },
   okx: { lote: 100, ler: async (m, s, a, b) => (await pedir(`https://www.okx.com/api/v5/market/history-mark-price-candles?instId=${m.s}&bar=${TF[s].replace('h', 'H')}&limit=100&before=${a * 1000 - 1}&after=${b * 1000 + 1}`)).data.map((k) => [k[0] / 1000, k[1], k[2], k[3], k[4]]) },
   lighter: { lote: 500, ler: async (m, s, a, b) => (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/candles?market_id=${m.id}&resolution=${TF[s]}&start_timestamp=${a * 1000}&end_timestamp=${b * 1000}&count_back=500`)).c.map((k) => [k.t / 1000, k.o, k.h, k.l, k.c]) },
 };
 // Quantas velas a corretora dá de cada vez, ou 0 se não as der. velasDe devolve-as entre dois instantes (em segundos), por 1 moeda.
 export const loteDeVelas = (id, moeda) => (mercadoEm(id, moeda) && VELAS[id]?.lote) || 0;
+export const guardaDeVelas = (id) => VELAS[id]?.guarda || Infinity;
 export async function velasDe(id, moeda, s, desde, ate) {
   const m = mercadoEm(id, moeda), { lote, ler } = VELAS[id], e = m.e || 1, pedidos = [];
   for (let a = Math.floor(desde / s) * s; a <= ate; a += lote * s) pedidos.push(ler(m, s, a, Math.floor(Math.min(ate, a + lote * s - 1))));

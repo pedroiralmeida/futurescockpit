@@ -1,5 +1,5 @@
 // Posições abertas e ordens à espera. As fechadas estão na aba Resultados.
-import { el, mira, preco, dolar, dolarSinal, pct, pctSinal, num, quantidade, duracao, diaHora, lerNumero, paraCampo, casasDoPreco, aviso, ICONES, botaoIcone } from './util.js';
+import { el, por, porClasse, porAtributo, porContas, mira, preco, dolar, dolarSinal, pct, pctSinal, num, quantidade, duracao, diaHora, lerNumero, paraCampo, casasDoPreco, aviso, ICONES, botaoIcone } from './util.js';
 import { nomeCorretora } from './corretoras.js';
 import { mudou, local, gravarLocal } from './loja.js';
 import * as sync from './sincronizar.js';
@@ -39,13 +39,13 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
 
   // ---------- Uma posição ----------
   function cartao(p) {
-    const r = regua(), ganho = el('div.p-ganho'), nums = el('dl.p-nums'), casas = casasDoPreco(p.entrada);
+    const r = regua(), quanto = el('b'), dePartida = el('span'), ganho = el('div.p-ganho', {}, quanto, dePartida), nums = el('dl.p-nums'), casas = casasDoPreco(p.entrada);
     // O stop e o alvo estão sempre à vista, e um toque em cada um abre a janela para o mudar
     const saida = (n, rotulo) => {
       const valor = el('b'), b = el('button.p-saida', { type: 'button', title: `Mudar o ${rotulo.toLowerCase()}`, onclick: () => editar(p, n) }, el('span', {}, rotulo), valor);
       b.insertAdjacentHTML('beforeend', ICONES.lapis);
       // Sem um que feche tudo, diz-se quantos parciais há; eles aparecem um a um por baixo
-      return { el: b, por(x, partes) { const cor = n === 'stop' ? 'short' : 'long'; valor.textContent = x > 0 ? preco(x, casas) : partes ? `${partes} ${partes > 1 ? 'parciais' : 'parcial'}` : `sem ${rotulo.toLowerCase()}`; valor.className = x > 0 || partes ? cor : 'sem'; } };
+      return { el: b, acertar(x, partes) { const cor = n === 'stop' ? 'short' : 'long'; por(valor, x > 0 ? preco(x, casas) : partes ? `${partes} ${partes > 1 ? 'parciais' : 'parcial'}` : `sem ${rotulo.toLowerCase()}`); porClasse(valor, x > 0 || partes ? cor : 'sem'); } };
     };
     const stop = saida('stop', 'Stop'), alvo = saida('alvo', 'Alvo'), fechos = el('div.p-fechos');
     let postas = '';
@@ -53,17 +53,17 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
       el('div.p-cab', {}, el('button', { onclick: () => verMoeda(p.moeda), title: 'Ver no gráfico' }, el('b', {}, p.moeda), ' ', el(`span.${p.lado}`, {}, `${p.lado === 'long' ? 'Long' : 'Short'} ${num(p.alav, p.alav % 1 > 0.05 ? 1 : 0)}x`), el('span.s', {}, ` na ${nomeCorretora(p.corretora)}`)), ganho),
       r.el, nums,
       el('div.p-acoes', {}, el('div.p-saidas', {}, stop.el, alvo.el), fechos, el('button.mini.p-fechar', { type: 'button', onclick: () => fecharJanela(p) }, 'Fechar')));
-    const linha = (a, b, cls = '') => el('div', {}, el('dt', {}, a), el(`dd${cls}`, {}, b));
     return { el: c, atualizar(q) {
       p = q;
       const m = contas.marca(p), g = contas.ganho(p), liq = contas.liquidacao(p), parado = contas.parado(p);
       // Um ganho feito com um preço que já não é o de agora vê-se apagado, com o tempo que ele tem
       ganho.classList.toggle('parado', !!g && parado > 0);
-      ganho.replaceChildren(...(g ? [el(`b.${g.liquido >= 0 ? 'long' : 'short'}`, {}, dolarSinal(g.liquido)), el('span', {}, parado ? `preço de há ${parado < 120 ? `${parado}\u202fs` : duracao(parado * 1000)}` : `${pctSinal(g.liquido / p.margem, 1)} da margem`)] : [el('span', {}, 'à espera do preço')]));
+      quanto.hidden = !g; if (g) { por(quanto, dolarSinal(g.liquido)); porClasse(quanto, g.liquido >= 0 ? 'long' : 'short'); }
+      por(dePartida, !g ? 'à espera do preço' : parado ? `preço de há ${parado < 120 ? `${parado}\u202fs` : duracao(parado * 1000)}` : `${pctSinal(g.liquido / p.margem, 1)} da margem`);
       const os = [...contas.stops(p), ...contas.fechos(p)], partes = (t) => os.filter((o) => o.tipo === t), longe = (t) => partes(t).at(-1)?.preco;
       r.atualizar({ lado: p.lado, entrada: p.entrada, atual: m, stop: p.stop || longe('stop'), alvo: p.alvo || longe('fecho'), liq, casas });
-      nums.replaceChildren(...[linha('Valor', dolar(p.qtd * (m || p.entrada))), linha('Margem', dolar(p.margem)), linha('Moedas', quantidade(p.qtd)), p.aberta && linha('Aberta há', duracao(agora() - p.aberta)), Math.abs(fundingDe(p)) >= 0.005 && linha('Funding', `${p.funding.some((x) => x[2]) ? '≈\u202f' : ''}${dolarSinal(fundingDe(p))}`)].filter(Boolean));
-      stop.por(p.stop, partes('stop').length); alvo.por(p.alvo, partes('fecho').length);
+      porContas(nums, [['Valor', dolar(p.qtd * (m || p.entrada))], ['Margem', dolar(p.margem)], ['Moedas', quantidade(p.qtd)], p.aberta && ['Aberta há', duracao(agora() - p.aberta)], Math.abs(fundingDe(p)) >= 0.005 && ['Funding', `${p.funding.some((x) => x[2]) ? '≈\u202f' : ''}${dolarSinal(fundingDe(p))}`]].filter(Boolean));
+      stop.acertar(p.stop, partes('stop').length); alvo.acertar(p.alvo, partes('fecho').length);
       // Os stops e os alvos parciais. Só se refazem quando mudam, para um toque no x não se perder quando chega um preço.
       const marca = JSON.stringify(os.map((o) => [o.id, o.preco, o.qtd])) + p.qtd;
       if (marca !== postas) {
@@ -164,7 +164,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
     anotar();
     const ps = contas.posicoes(), os = contas.ordens();
     const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}` };
-    for (const b of seg.children) { b.textContent = nomes[b.dataset.a]; b.setAttribute('aria-checked', b.dataset.a === aba); }
+    for (const b of seg.children) { por(b, nomes[b.dataset.a]); porAtributo(b, 'aria-checked', b.dataset.a === aba); }
     // Só se refaz o que mudou: as contas reais leem-se de cinco em cinco segundos e um toque a meio disso perdia-se
     const marca = `${aba}|${contas.real()}|${servidor.erro}|${aba === 'abertas' ? ps.map(chave) : JSON.stringify(os)}`;
     if (marca === desenhado) return numeros();
@@ -185,7 +185,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
     const ps = contas.posicoes();
     for (const p of ps) cartoes.get(chave(p))?.atualizar(p);
     const gs = ps.map(contas.ganho).filter(Boolean);
-    total.textContent = !ps.length ? '' : gs.length < ps.length ? 'Em aberto: à espera dos preços' : `Em aberto: ${dolarSinal(gs.reduce((s, x) => s + x.liquido, 0))}`;
+    por(total, !ps.length ? '' : gs.length < ps.length ? 'Em aberto: à espera dos preços' : `Em aberto: ${dolarSinal(gs.reduce((s, x) => s + x.liquido, 0))}`);
   }
   mudou.ouvir(desenhar);
   servidor.mudou.ouvir(() => { if (contas.real()) desenhar(); });

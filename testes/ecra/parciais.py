@@ -45,7 +45,7 @@ async def prova(e, p, url):
     await janela('alvo'); await pg.fill(campo('alvo 1'), r(1.003)); await pg.fill(campo('alvo 2'), r(1.006)); await guardar(); await e.ir('grafico', 1200); await e.foto('parciais-grafico')
     et = '.pega.em-fecho:not([hidden])'; n = await pg.locator(et).count(); ok(T + 'uma etiqueta por alvo parcial, com a parte de cada um', n == 2 and '50' in await e.txt(et), n)
     a = await posto(); x, y, w, h = await e.caixa(et + ' .pega-corpo'); await e.arrastar(x + w / 2, y + h / 2, -14); d = await posto()
-    ok(T + 'arrastar uma muda só essa, e mantém a parte', sum(i[1] != j[1] for i, j in zip(a['partes'], d['partes'])) == 1 and [i[2] for i in d['partes']] == [.5, .5], (a, d))
+    ok(T + 'arrastar uma muda só essa, e mantém a parte', len({x[1] for x in a['partes']} & {x[1] for x in d['partes']}) == 1 and [i[2] for i in d['partes']] == [.5, .5], (a, d))
     await e.toque(et + ' .pega-tirar', 500); ok(T + 'o x da etiqueta tira-a', len((await posto())['partes']) == 1, await posto())
     # 7. Fechar metade a mercado: os parciais continuam a ser a mesma parte do que há
     await janela('alvo')

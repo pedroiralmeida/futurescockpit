@@ -7,7 +7,7 @@
 // Até onde se pode recuar: a API da Binance dá 30 dias e para trás há os ficheiros diários dela (ver oi-antigo.js), a Bybit guarda tudo
 // e a Gate 180 dias. O que tem mais de 30 dias só se vai buscar quando se recua no gráfico até lá.
 import { pedir, mediana } from './util.js';
-import { moedas } from './mercado.js';
+import { dadosDe } from './mercado.js';
 
 export const NOMES_OI = { binance: 'Binance', bybit: 'Bybit', gate: 'Gate' };
 const FAPI = 'https://fapi.binance.com', BYBIT = 'https://api.bybit.com/v5/market', GATE = 'https://api.gateio.ws/api/v4/futures/usdt';
@@ -43,7 +43,7 @@ const umLado = (x) => (x.singleOpenInterest ? Number(x.singleOpenInterest) : Num
 const FONTES = {
   binance: {
     async historico(moeda, p, de, ate, aberturas) {
-      const f = moedas.get(moeda)?.futuros;
+      const f = dadosDe(moeda)?.futuros;
       if (!f) return null;
       const corte = Math.ceil((Date.now() / 1000 - HISTORICO) / p) * p; // daqui para a frente responde a API
       const [antigos, ...r] = await Promise.all([
@@ -53,7 +53,7 @@ const FONTES = {
       return [...antigos, ...r.flat().map((x) => [x.timestamp / 1000, Number(x.sumOpenInterest) * f.e])];
     },
     async agora(moeda) {
-      const f = moedas.get(moeda)?.futuros;
+      const f = dadosDe(moeda)?.futuros;
       return f ? Number((await pedir(`${FAPI}/fapi/v1/openInterest?symbol=${f.s}`)).openInterest) * f.e : null;
     },
   },

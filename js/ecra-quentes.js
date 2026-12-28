@@ -1,8 +1,8 @@
 // Aba Hot coins: as moedas que estão a negociar muito mais do que o normal delas, da mais fora do normal para a menos. As contas e os pedidos às bolsas
 // estão em quentes.js; o que tem de igual à aba Em alta, em ecra-lista.js.
-import { el, preco, pctSinal, curto, num } from './util.js';
+import { el, por, preco, pctSinal, curto, num } from './util.js';
 import { onde } from './ecra-moedas.js';
-import { listaDeMoedas, por, semZeros } from './ecra-lista.js';
+import { listaDeMoedas, semZeros } from './ecra-lista.js';
 import { criarQuentes } from './quentes.js';
 
 const MODOS = [['dia', '24 horas'], ['hora', 'Última hora']];
@@ -26,7 +26,7 @@ export function ecraQuentes(raiz, { escolher, saldos, quentes = criarQuentes() }
       vezes: el('b'), barra: el('span.q-vezes'), outra: el('b'), deQue: el('small'), ao: el('span.q-outra'), largura: '' };
     p.barra.append(el('i'), p.vezes, el('small', {}, ' o normal')); p.ao.append(p.outra, p.deQue);
     // No telemóvel são duas linhas: em cima a moeda e o preço, em baixo o que a app mediu. No PC, cada coisa na sua coluna.
-    p.e = el('button.q-linha', { onclick: () => escolher(moeda) }, p.n, el('span.q-l1', {}, el('span.q-moeda', {}, el('b', {}, moeda), p.onde), p.px, p.var), el('span.q-l2', {}, p.barra, p.ao, p.vol, p.normal));
+    p.e = el('button.q-linha', { dataset: { abre: moeda }, onclick: () => escolher(moeda) }, p.n, el('span.q-l1', {}, el('span.q-moeda', {}, el('b', {}, moeda), p.onde), p.px, p.var), el('span.q-l2', {}, p.barra, p.ao, p.vol, p.normal));
     return p;
   }
   function acertar(p, l, i, ls) {

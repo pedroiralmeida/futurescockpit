@@ -64,7 +64,7 @@ localStorage.setItem = por; L.gravar(); certo('  e o aviso sai quando voltar a d
 abrir(); const parado = copia(), outro = copia(); outro.sim.posicoes.nova = { ...structuredClone(boa), id: 'nova', moeda: 'BTC' }; L.receberTudo(parado); localStorage.setItem('futurescockpit.estado.v1', JSON.stringify(outro)); L.gravar('visto');
 certo('um separador parado grava: a posição que o outro abriu não se perde', !!JSON.parse(localStorage.getItem('futurescockpit.estado.v1')).sim.posicoes.nova && C.posicoes().length === 2);
 
-limpar(); for (const [i, tipo] of [['a', undefined], ['b', 'limite']]) L.estado.sim.ordens[i] = { id: i, moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 90, valor: 100, alav: 3, estado: 'pendente', criada: 1, upd: 1, ...(tipo ? { tipo } : {}) }; certo('as ordens guardadas por versões antigas continuam a valer', C.ordens().length === 2, C.ordens().map((o) => o.id));
+limpar(); for (const [i, tipo] of [['a', undefined], ['b', 'limite']]) L.porRegisto('ordens', { id: i, moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 90, valor: 100, alav: 3, estado: 'pendente', criada: 1, upd: 1, ...(tipo ? { tipo } : {}) }); certo('as ordens guardadas por versões antigas continuam a valer', C.ordens().length === 2, C.ordens().map((o) => o.id));
 
 console.log('Dois dispositivos');
 const em = (e, faz, t) => { const g = Date.now; Date.now = () => t; try { L.receberTudo(structuredClone(e)); faz(); return copia(); } finally { Date.now = g; } }, T0 = Date.now();

@@ -1,5 +1,5 @@
 // Confirma que o sw.js guarda todos os ficheiros de que a app precisa, e só ficheiros que existem; que a versão é a mesma nos dois sítios; e que
-// o index.html pede de uma vez todos os módulos do arranque.
+// o index.html pede de uma vez todos os módulos do arranque; e que tudo o que um ficheiro importa de outro existe lá.
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 const raiz = new URL('..', import.meta.url), ler = (f) => readFileSync(new URL(f, raiz), 'utf8'), sw = ler('sw.js');
 const lista = new Set([...sw.matchAll(/'\.\/([^']*)'/g)].map((m) => m[1]).filter(Boolean));
@@ -13,5 +13,8 @@ const modulos = new Set(), seguir = (f) => { if (modulos.has(f)) return; modulos
 seguir('js/main.js');
 const pedidos = new Set([...ler('index.html').matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]));
 dizer('Faltam no index.html (modulepreload)', [...modulos].filter((f) => f !== 'js/main.js' && !pedidos.has(f))); dizer('Estão a mais no index.html', [...pedidos].filter((f) => !modulos.has(f)));
+// Aqui não há página, por isso quase todos param ao procurá-la. Só conta não haver o ficheiro, ou não haver nele o nome que se pede: isso vê-se antes.
+for (const m of precisos.filter((x) => /^js\/[^/]+\.js$/.test(x))) { const e = await import(new URL(m, raiz)).then(() => null, (x) => x); if (e instanceof SyntaxError || e?.code === 'ERR_MODULE_NOT_FOUND') erros.push(`${m}: ${e.message}`); }
 if (erros.length) { console.error(erros.join('\n')); process.exit(1); }
 console.log(`${precisos.length} ficheiros, todos guardados; ${modulos.size} módulos no arranque; versão ${v}`);
+process.exit(0); // alguns módulos deixam relógios a andar

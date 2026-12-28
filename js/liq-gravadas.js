@@ -9,7 +9,8 @@ let bd = null, arrumado = false;
 const abrir = () => (bd ||= new Promise((ok, mal) => {
   const r = indexedDB.open(BD, 1);
   r.onupgradeneeded = () => r.result.createObjectStore(LOJA, { keyPath: ['moeda', 'bolsa', 'dia'] });
-  r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  r.onsuccess = () => { r.result.onclose = () => { bd = null; }; ok(r.result); }; r.onerror = () => mal(r.error);
+  setTimeout(mal, 8000, new Error('a base de dados não responde')); // acontece em alguns browsers: as liquidações de agora não podem ficar à espera dela
 }).catch((e) => { bd = null; throw e; }));
 const espera = (r) => new Promise((ok, mal) => { r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
 export const podeGravar = () => { try { return !!globalThis.indexedDB; } catch { return false; } }; // há browsers que nem deixam olhar para ela

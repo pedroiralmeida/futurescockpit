@@ -1,6 +1,6 @@
 // Junta tudo: navegação, topo, gráfico, bilhete de ordem, posições e conta.
-import { $, $$, el, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone, dormir, duracao, diaHora } from './util.js';
-import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, tempo } from './mercado.js';
+import { $, $$, el, por, porClasse, porAtributo, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone, dormir, duracao, diaHora } from './util.js';
+import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, tempo, lembrar } from './mercado.js';
 import { carregarMercados, seguirMarcas, acordarCorretoras, nomeCorretora } from './corretoras.js';
 import { ler, estado, local, gravarLocal, mudou, mudarPrefs, juntarCopia, semGuardar } from './loja.js';
 import * as contas from './contas.js';
@@ -28,7 +28,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.10.1';
+const VERSAO = '1.10.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -228,28 +228,40 @@ addEventListener('keydown', (e) => {
 // ---------- Topo ----------
 let precoAtual = NaN, estadoGrafico = '';
 const tPreco = $('#t-preco'), tVar = $('#t-var'), tVol = $('#t-vol');
+tVar.title = 'Nas últimas 24 horas';
+// O pedido das velas sai logo que se carrega, sem esperar que o botão se levante. Numa lista, só com o rato: um dedo pode estar só a deslizar.
+document.addEventListener('pointerdown', (e) => {
+  if (e.button) return;
+  const tf = e.target.closest?.('#tempos [data-tf]')?.dataset.tf, moeda = e.pointerType === 'mouse' && e.target.closest?.('[data-abre]')?.dataset.abre;
+  if (tf) grafico.adiantar(local.moeda, tf); else if (moeda) grafico.adiantar(moeda, local.tf);
+}, { passive: true });
 for (const t of TEMPOS) $('#tempos').append(el('button', { role: 'radio', dataset: { tf: t.id }, onclick: () => mudarTempo(t.id) }, t.nome));
 
 function topo() {
-  $('#t-moeda').textContent = $('#g-moeda b').textContent = local.moeda;
+  por($('#t-moeda'), local.moeda); por($('#g-moeda b'), local.moeda);
   const m = moedas.get(local.moeda), px = Number.isFinite(precoAtual) ? precoAtual : m?.px;
-  tPreco.textContent = preco(px, grafico?.velas.length ? grafico.casas : undefined);
+  por(tPreco, preco(px, grafico?.velas.length ? grafico.casas : undefined));
   const parado = !(estadoGrafico === 'ligado' || !estadoGrafico);
-  tPreco.title = parado ? 'Preço parado: a ligação está a recompor-se' : '';
+  porAtributo(tPreco, 'title', parado ? 'Preço parado: a ligação está a recompor-se' : '');
   // A lista traz a variação de 24 h; com o preço de há 24 h acompanha-se em direto
   const v = m?.px ? px / (m.px / (1 + m.var24)) - 1 : NaN;
-  tVar.textContent = Number.isFinite(v) ? pctSinal(v) : ''; tVar.className = v >= 0 ? 'long' : 'short'; tVar.title = 'Nas últimas 24 horas';
-  tPreco.className = `${Number.isFinite(v) ? tVar.className : ''}${parado ? ' parado' : ''}`; // o preço tem a cor do dia, como nas corretoras
+  por(tVar, Number.isFinite(v) ? pctSinal(v) : ''); porClasse(tVar, v >= 0 ? 'long' : 'short');
+  porClasse(tPreco, `${Number.isFinite(v) ? tVar.className : ''}${parado ? ' parado' : ''}`); // o preço tem a cor do dia, como nas corretoras
   const vol = m?.vol > 0 ? `${curto(m.vol)}\u202f$` : '';
-  if (tVol.textContent !== vol) tVol.textContent = vol;
-  document.title = `${local.moeda} ${tPreco.textContent} | Futures Cockpit`;
-  for (const b of $$('#tempos button')) b.setAttribute('aria-checked', String(b.dataset.tf === local.tf));
+  por(tVol, vol);
+  const titulo = `${local.moeda} ${tPreco.textContent} | Futures Cockpit`;
+  if (document.title !== titulo) document.title = titulo;
+  for (const b of $('#tempos').children) porAtributo(b, 'aria-checked', b.dataset.tf === local.tf);
 }
 function modo() {
-  const real = contas.real(), ps = contas.posicoes();
-  for (const b of $$('.modo')) b.replaceChildren(el('b', {}, dolar(contas.total())), el(`span${!real ? '' : srv.servidor.erro ? '.alerta' : '.viva'}`, {}, !real ? 'Simulada' : srv.servidor.erro ? 'Servidor sem resposta' : 'Real'));
+  const real = contas.real(), ps = contas.posicoes(), { erro } = srv.servidor, total = dolar(contas.total());
+  for (const b of $$('.modo')) {
+    if (!b.firstElementChild) b.replaceChildren(el('b'), el('span'));
+    const [quanto, qual] = b.children;
+    por(quanto, total); por(qual, !real ? 'Simulada' : erro ? 'Servidor sem resposta' : 'Real'); porClasse(qual, !real ? '' : erro ? 'alerta' : 'viva');
+  }
   corpo.classList.toggle('real', real);
-  const n = $('#n-pos'); n.hidden = !ps.length; n.textContent = ps.length;
+  const n = $('#n-pos'); n.hidden = !ps.length; por(n, String(ps.length));
 }
 
 // ---------- Gráfico ----------
@@ -266,7 +278,8 @@ const grafico = new Grafico($('#tela'), {
   prefs: () => estado.prefs, vista,
   // Ao trocar de moeda, ainda pode chegar um último preço da anterior: não é o desta
   aoPreco: (p) => { if (grafico.moeda !== local.moeda) return; precoAtual = p; topo(); ordemLenta(); },
-  aoEstado: (e) => { estadoGrafico = e; avisoGrafico(); topo(); },
+  // Diz-se a cada preço que chega. Enquanto as velas não vêm, as que lá estão (da moeda ou do tempo de antes) apagam-se.
+  aoEstado: (e) => { if (e === estadoGrafico) return; estadoGrafico = e; $('#tela').classList.toggle('a-espera', e === 'a carregar' || e === 'erro'); avisoGrafico(); topo(); },
   aoAfastar: (x) => { $('#g-agora').hidden = !x; },
   ajustar: (q) => ajustarIndicador(q),
   aoMaximizar: () => { montarGrafico(); guardarVolta(); },
@@ -327,7 +340,7 @@ function linhas() {
   const l = [];
   if (ecra() !== 'indicadores') for (const p of contas.posicoes()) {
     if (p.moeda !== local.moeda) continue;
-    l.push({ preco: p.entrada, cor: 'texto-2', texto: `${p.lado === 'long' ? 'Long' : 'Short'} ${nomeCorretora(p.corretora)}` }, { preco: p.stop, cor: 'short', texto: 'Stop' }, { preco: p.alvo, cor: 'long', texto: 'Alvo' }, { preco: contas.liquidacao(p), cor: 'short', texto: 'Liquidação', tracejada: true });
+    l.push({ preco: p.entrada, cor: 'texto-2', texto: `${p.lado === 'long' ? 'Long' : 'Short'} ${nomeCorretora(p.corretora)}` }, { preco: p.stop, cor: 'short', texto: 'Stop' }, { preco: p.alvo, cor: 'long', texto: 'Alvo' }, { preco: contas.liquidacao(p), cor: 'short', texto: 'Liquidação', tracejada: true, solta: true });
   }
   if (ecra() !== 'indicadores') {
     const NOME = { fecho: ['Alvo parcial', 'long'], stop: ['Stop parcial', 'short'] };
@@ -417,13 +430,17 @@ function ligacaoTradingView() {
 }
 
 // ---------- Moeda e tempo ----------
+const deOnde = (m) => { const f = fonteDe(m); return f ? `${f.fonte}|${f.s}|${f.e}` : ''; };
+let abertaDe = null; // de que bolsa são as velas que se pediram
 async function mudarMoeda(m) {
   local.moeda = m; gravarLocal(); precoAtual = NaN; guardarVolta();
   topo(); ecras.moedas.desenhar(); linhas(); guardarLiquidacoes();
   await garantirMoeda(m);
   if (m !== local.moeda) return;
+  const f = fonteDe(m);
+  if (f) { local.fonte = { moeda: m, [f.fonte]: { s: f.s, e: f.e, passo: f.passo } }; gravarLocal(); }
   ordem.mudarMoeda(m); vigiarFunding();
-  grafico.abrir(m, local.tf);
+  abertaDe = m + deOnde(m); grafico.abrir(m, local.tf);
 }
 function mudarTempo(tf) { local.tf = tf; gravarLocal(); topo(); grafico.abrir(local.moeda, tf); }
 
@@ -579,8 +596,8 @@ async function comecar() {
     return;
   }
   avisoRede = ''; avisoGrafico();
-  await mudarMoeda(local.moeda);
-  tudo();
+  if (abertaDe !== local.moeda + deOnde(local.moeda)) await mudarMoeda(local.moeda); // o gráfico ainda não abriu, ou a moeda passou a vir de outra bolsa
+  vigiarFunding(); tudo();
 }
 
 // Ligação à mesma conta, vinda de outro dispositivo (#ligar=…). Sai logo do endereço, porque traz a chave do repositório.
@@ -595,6 +612,9 @@ addEventListener('hashchange', verLigacao);
 topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); verLigacao();
 (async () => {
   document.documentElement.dataset.pronta = '1'; // ver arranque.js: a app abriu
+  // Já se sabe de onde vem a moeda da última vez: pedem-se as velas dela antes de mais nada, sem esperar pela lista das moedas todas
+  lembrar(local.fonte);
+  if (deOnde(local.moeda)) { abertaDe = local.moeda + deOnde(local.moeda); grafico.abrir(local.moeda, local.tf); }
   // Sem a lista de mercados não se sabe pedir preços a nenhuma corretora: insiste-se até ela vir
   for (let n = 0; ; n++) { try { await carregarMercados(); break; } catch (e) { console.warn('mercados', e); await dormir(Math.min(10000, 1000 * 2 ** n)); } }
   await juntarCopia();
@@ -604,6 +624,7 @@ topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); verLigacao
   iniciarSync(aviso); // antes de se ver o que aconteceu às posições: os outros dispositivos podem ter feito alguma coisa
   vigia.voltar(); setTimeout(abriu, 3000); setTimeout(contarFunding, 12000);
   if (contas.posicoes().length || contas.ordens().length) navigator.storage?.persist?.().catch(() => {}); // que o browser não apague isto quando lhe faltar espaço
+  if (abertaDe) ordem.mudarMoeda(local.moeda);
   comecar();
   setInterval(() => { if (!document.hidden && ultimaLista) refrescarLista().catch(() => {}); }, 60000);
   setInterval(() => { if (!document.hidden && contas.real()) srv.lerContas(); }, 5000);

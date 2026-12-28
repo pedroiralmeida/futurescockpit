@@ -14,7 +14,7 @@
 // Por isso "todas" quer dizer "as bolsas que as publicam", nunca o mercado inteiro. E para trás do momento em que a app abriu, uma
 // vela só tem o que a Gate e a OKX guardam e o que esta app já tinha visto: essas velas saem marcadas como parciais.
 import { pedir } from './util.js';
-import { moedas } from './mercado.js';
+import { moedas, dadosDe } from './mercado.js';
 import { gravar, lerGravadas, podeGravar, unir, semBuracos } from './liq-gravadas.js';
 
 export const NOMES_LIQ = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', gate: 'Gate', bitget: 'Bitget' };
@@ -199,7 +199,7 @@ export class Liquidacoes {
   seguir_binance() {
     // Se a app leu a lista de futuros da Binance e a moeda não está lá, não existe. Se não a conseguiu ler (há redes onde a Binance
     // recusa esses pedidos), pergunta-se pelos nomes possíveis: a ligação em direto costuma passar na mesma.
-    const f = moedas.get(this.moeda)?.futuros, lista = [...moedas.values()].some((m) => m.futuros);
+    const f = dadosDe(this.moeda)?.futuros, lista = [...moedas.values()].some((m) => m.futuros);
     if (lista && !f) return this.naoTem('binance');
     // Junto com as liquidações pede-se o preço de referência ("markPrice"), que a Binance manda de 3 em 3 segundos por cada símbolo
     // que exista. Serve para duas coisas: saber que a ligação está viva (podem passar horas sem uma liquidação) e, sem a lista, saber

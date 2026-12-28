@@ -1,12 +1,13 @@
 # A mesma conta em todo o lado: um browser, a app do PC e o telemóvel ao mesmo tempo, com um GitHub a fingir pelo meio.
 # Corre uma vez só (mete os três). O código QR só se confere se houver opencv-python e zxing-cpp.
-import asyncio, base64, hashlib, json, os, re
+import asyncio, base64, gzip, hashlib, json, os, re
 from playwright.async_api import async_playwright
 import base
 from base import Ecra, FOTOS, URL, falhas, ok, servir
 
 TOKEN, REPO = 'github_pat_TESTE' + '0' * 60, 'alguem/dados'
-sha = lambda t: hashlib.sha1(t.encode()).hexdigest()
+bs = lambda t: t if isinstance(t, bytes) else t.encode() # o que está guardado, em bytes
+sha = lambda t: hashlib.sha1(bs(t)).hexdigest()
 CAB = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': 'ETag'}
 
 class GitHub:
@@ -29,7 +30,7 @@ class GitHub:
             self.ramos[n] = {'futurescockpit.json': self.commits[corpo['sha']]}; return await da(201, {'ref': corpo['ref']})
         if c.startswith('/git/blobs/'):
             t = next((t for f in self.ramos.values() for t in f.values() if sha(t) == c.split('/')[-1]), None)
-            return await (da(200, {'content': base64.b64encode(t.encode()).decode(), 'encoding': 'base64'}) if t else da(404))
+            return await (da(200, {'content': base64.b64encode(bs(t)).decode(), 'encoding': 'base64'}) if t else da(404))
         x = re.match(r'/contents/([^?]+)(?:\?ref=(\w+))?$', c); f, ref = x[1], x[2] or (corpo or {}).get('branch') or 'main'
         if ref not in self.ramos: return await da(404, {'message': 'No commit found for the ref'})
         R = self.ramos[ref]
@@ -37,9 +38,9 @@ class GitHub:
             if f not in R: return await da(404)
             t = R[f]; e = f'"{sha(t)}"'
             if r.headers.get('if-none-match') == e: return await rota.fulfill(status=304, headers={**CAB, 'etag': e})
-            return await da(200, {'sha': sha(t), 'size': len(t), 'encoding': 'none' if self.grande else 'base64', 'content': '' if self.grande else base64.encodebytes(t.encode()).decode()}, {'etag': e})
+            return await da(200, {'sha': sha(t), 'size': len(t), 'encoding': 'none' if self.grande else 'base64', 'content': '' if self.grande else base64.encodebytes(bs(t)).decode()}, {'etag': e})
         if f in R and corpo.get('sha') != sha(R[f]): return await da(409, {'message': 'does not match'})
-        R[f] = base64.b64decode(corpo['content']).decode(); await da(200, {'content': {'sha': sha(R[f])}, 'commit': {'sha': 'x'}})
+        R[f] = base64.b64decode(corpo['content']); await da(200, {'content': {'sha': sha(R[f])}, 'commit': {'sha': 'x'}})
 
 EST = "JSON.parse(localStorage['futurescockpit.estado.v1'] || '{}')"; SYNC = "JSON.parse(localStorage['futurescockpit.local.v1']).sync"
 ABERTAS = f"Object.values({EST}.sim?.posicoes || {{}}).filter(x => x.estado === 'aberta').map(x => [x.id, x.moeda, +x.qtd.toFixed(6), x.stop, x.eventos.length])"
@@ -81,6 +82,12 @@ async def tudo():
         # Sem GitHub, continua a funcionar e recupera
         gh.cai = True; await B.toque('.p-saida', 400); await b.fill('#caixa input[aria-label="Preço do stop"]', str(s - 10)); await B.toque('#caixa .d-fim .cta', 1500); gh.cai = False; v = await todos(ABERTAS, lambda v: v and v[0][3] == s - 10, (A, C), 45); ok('com o GitHub em baixo guarda aqui, e manda quando ele volta', all(x[0][3] == s - 10 for x in v), v)
         gh.grande = True; await a.reload(); await A.pronto(); ok('um ficheiro acima de 1 MB lê-se por outro caminho', await a.evaluate(SYNC + '.erro') == '' and any(x[1].startswith('/git/blobs') for x in gh.log)); gh.grande = False
+        # Muitos trades passados: o ficheiro segue comprimido, e os três ficam com tudo na mesma
+        o = lambda: gh.ramos['futurescockpit']['futurescockpit.json']; TRADES = f"Object.keys({EST}.sim?.posicoes || {{}}).length"; antes = await a.evaluate(TRADES); ok('com poucos trades, o ficheiro é texto simples', o()[:1] == b'{')
+        await a.evaluate(f"""() => {{ const e = {EST}, t0 = Date.now() - 90 * 864e5; for (let i = 0; i < 700; i++) {{ const t = t0 + i * 36e5; e.sim.posicoes['v' + i] = {{ id: 'v' + i, moeda: 'SOL', lado: i % 2 ? 'long' : 'short', corretora: 'kraken', alav: 5, qtd: 1, entrada: 100 + i % 9, margem: 20, stop: null, alvo: null, aberta: t, fechada: t + 18e5, saida: 101, motivo: 'manual', estado: 'fechada', comissoes: .1, realizado: 1, funding: [], eventos: [{{ t, tipo: 'abrir', qtd: 1, preco: 100, comissao: .05, margem: 20, k: 'a' + i }}, {{ t: t + 18e5, tipo: 'fechar', qtd: 1, preco: 101, comissao: .05, k: 'b' + i }}], razao: '', mm: .05, upd: t + 18e5 }}; }} localStorage['futurescockpit.estado.v1'] = JSON.stringify(e); }}""")
+        await a.reload(); await A.pronto(); v = await todos(TRADES, lambda v: v == antes + 700, s=40); ok('com 700 trades passados, os três ficam iguais', v == [antes + 700] * 3, v)
+        ok('  e o ficheiro segue comprimido', o()[:2] == b'\x1f\x8b' and len(o()) < 80000, (o()[:2], len(o()))); v = json.loads(gzip.decompress(o())); ok('  com tudo lá dentro', len(v['sim']['posicoes']) == antes + 700)
+        await B.toque('.p-saida', 400); await b.fill('#caixa input[aria-label="Preço do stop"]', str(s - 20)); await B.toque('#caixa .d-fim .cta'); v = await todos(ABERTAS, lambda v: v and v[0][3] == s - 20, (A, C), 30); ok('  e uma mudança continua a chegar aos outros', all(x and x[0][3] == s - 20 for x in v), v)
         # Desligar, e o que se recusa
         await C.ir('conta') if await c.locator('#barra [data-ir=conta]').count() else await C.toque('.ver-conta:visible'); await c.evaluate("[...document.querySelectorAll('#conta button')].find(b => b.textContent === 'Desligar').click()"); await c.reload(); await C.pronto(); ok('desligado por ti, não se volta a ligar sozinho', await c.evaluate(SYNC + '.token') == '', await c.evaluate(SYNC))
         await c.evaluate("location.hash = '#ligar=mau/repo:' + 'x'.repeat(40)"); await C.esperar(600); await C.toque('#caixa .d-fim .cta', 1000); ok('uma chave errada: diz porquê e fica como estava', 'token' in await C.txt('#caixa') + await C.txt('#avisos') and await c.evaluate(SYNC + '.token') == '')

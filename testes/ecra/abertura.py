@@ -32,11 +32,11 @@ async def prova(e, p, url):
 
     # ---------- Rede ----------
     q = Praca(); q.fora = {'tudo'}; await abrir(q); n = await e.pg.evaluate(POS); t = await e.txt('#posicoes'); ok(T + 'sem rede nenhuma: abre e mostra as posições', n == 2 and 'SOL' in t and not erros(), (n, t, erros())); await e.foto('sem-rede')
-    q.fora = set(); await e.pg.evaluate("dispatchEvent(new Event('online'))"); v = await e.ate("document.querySelector('#posicoes .p-ganho b')?.textContent", segundos=25); ok(T + 'quando a rede volta, os números aparecem sozinhos', bool(v), await e.txt('#posicoes')); await fim(q)
+    q.fora = set(); await e.pg.evaluate("dispatchEvent(new Event('online'))"); v = await e.ate("document.querySelector('#posicoes .p-ganho b:not([hidden])')?.textContent", segundos=25); ok(T + 'quando a rede volta, os números aparecem sozinhos', bool(v), await e.txt('#posicoes')); await fim(q)
     for s in ('binance', 'hyperliquid', 'kraken', 'vista'):
         for como in ('fora', 'lixo', 'calados'):
             q = Praca(); getattr(q, como).add(s); await abrir(q); outra = 'BTC' if s == 'kraken' else 'SOL'
-            v = await e.ate(f"[...document.querySelectorAll('#posicoes .pos')].find(x => x.textContent.includes('{outra}'))?.querySelector('.p-ganho b')?.textContent", segundos=20); r = await fecha('p2' if outra == 'BTC' else 'p1', outra)
+            v = await e.ate(f"[...document.querySelectorAll('#posicoes .pos')].find(x => x.textContent.includes('{outra}'))?.querySelector('.p-ganho b:not([hidden])')?.textContent", segundos=20); r = await fecha('p2' if outra == 'BTC' else 'p1', outra)
             ok(f'{T}{s} {"em baixo" if como == "fora" else "a responder disparates" if como == "lixo" else "sem responder"}: vê-se o ganho da outra posição e fecha-se', bool(v) and r == 'fechada' and not erros(), (v, r, erros(), await e.txt('#caixa .o-erro'))); await fim(q)
 
     # ---------- O que está guardado no browser ----------
@@ -44,11 +44,11 @@ async def prova(e, p, url):
     for nome, valor in (('cortado a meio', json.dumps(com_posicao())[:300]), ('vazio', ''), ('um número', '7'), ('uma lista', '[]'), ('partes trocadas', json.dumps({'v': 1, 'sim': {'posicoes': [], 'ordens': 5, 'saldos': None}, 'prefs': 3, 'desenhos': 'x'}))):
         q = Praca(); await abrir(q, antes=lambda c, valor=valor: estragar(c, valor)); v = await e.ate("/\\d/.test(document.querySelector('#t-preco').textContent)", segundos=15); ok(f'{T}estado {nome}: a app abre na mesma', v and not erros(), erros()); await fim(q)
     a = com_posicao(); boas = a['sim']['posicoes']; a['sim']['posicoes'] = {'nula': None, 'txt': 'abc', 'meia': {'id': 'meia', 'estado': 'aberta'}, 'nan': {**boas['p1'], 'id': 'nan', 'qtd': None}, 'nova': {**boas['p1'], 'id': 'nova', 'corretora': 'corretora-nova'}, **boas}; a['sim']['ordens'] = {'x': None, 'y': {'id': 'y', 'estado': 'pendente'}}
-    q = Praca(); await abrir(q, a); v = await e.ate("document.querySelector('#posicoes .p-ganho b')?.textContent", segundos=15); t = await e.txt('#posicoes'); q.px['SOL'] = 94; f = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 15)
+    q = Praca(); await abrir(q, a); v = await e.ate("document.querySelector('#posicoes .p-ganho b:not([hidden])')?.textContent", segundos=15); t = await e.txt('#posicoes'); q.px['SOL'] = 94; f = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 15)
     ok(T + 'registos estragados no meio: as posições boas aparecem e o stop delas funciona', bool(v) and 'SOL' in t and 'BTC' in t and f == 'fechada' and not erros(), (v, t, f, erros())); await fim(q)
     # Sem lugar para guardar: a app avisa, em vez de perder a posição calada
     q = Praca(); await abrir(q, antes=lambda c: c.add_init_script(f"const s = Storage.prototype.setItem; let cheio = false; globalThis.encher = (x) => (cheio = x); Storage.prototype.setItem = function (k, v) {{ if (cheio) throw new DOMException('cheio', 'QuotaExceededError'); return s.call(this, k, v); }};"))
-    await e.ate("document.querySelector('#posicoes .p-ganho b')?.textContent"); await e.pg.evaluate('encher(true)'); await e.toque('#posicoes .pos:has(b:text-is("SOL")) .p-fechar', 400); await e.toque('#caixa .d-fim .cta', 0); await e.ate("!document.querySelector('#caixa').open", segundos=20)
+    await e.ate("document.querySelector('#posicoes .p-ganho b:not([hidden])')?.textContent"); await e.pg.evaluate('encher(true)'); await e.toque('#posicoes .pos:has(b:text-is("SOL")) .p-fechar', 400); await e.toque('#caixa .d-fim .cta', 0); await e.ate("!document.querySelector('#caixa').open", segundos=20)
     v = await e.ate("/guardar/i.test(document.body.innerText) && document.querySelector('.alarme')?.innerText", segundos=6); ok(T + 'sem espaço para guardar: diz logo', bool(v), await e.txt('#avisos')); await e.foto('sem-espaco')
     await e.pg.evaluate('encher(false)'); v = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 40); ok(T + '  e guarda assim que puder', v == 'fechada', v); await fim(q)
     for nome, s in (('o browser não deixa guardar nada', "Object.defineProperty(globalThis, 'localStorage', { get() { throw new DOMException('negado', 'SecurityError'); } });"), ('sem base de dados do browser', "Object.defineProperty(globalThis, 'indexedDB', { get() { throw new DOMException('negado', 'SecurityError'); } });")):
@@ -61,7 +61,7 @@ async def prova(e, p, url):
             n[0] += 1
             await (r.abort('connectionfailed') if n[0] <= vezes else r.continue_())
         await c.route(f'**/{que}*', f)
-    q = Praca(); await abrir(q, antes=lambda c: falhar(c, 'dados/mercados.json', 2)); v = await e.ate("document.querySelector('#posicoes .p-ganho b')?.textContent", segundos=25); q.px['SOL'] = 94; f = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 15)
+    q = Praca(); await abrir(q, antes=lambda c: falhar(c, 'dados/mercados.json', 2)); v = await e.ate("document.querySelector('#posicoes .p-ganho b:not([hidden])')?.textContent", segundos=25); q.px['SOL'] = 94; f = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 15)
     ok(T + 'a lista de mercados falha duas vezes: a app insiste, e os stops ficam a ser vigiados', bool(v) and f == 'fechada' and not erros(), (v, f, erros())); await fim(q)
     for que in ('js/grafico.js', 'js/main.js', 'js/vendor/lightweight-charts.mjs', 'js/conta.js'):
         q = Praca(); await abrir(q, antes=lambda c, que=que: falhar(c, que, 999)); t = await e.ate("(() => { const a = document.querySelector('#avaria'); return a && !a.hidden && a.innerText; })()", segundos=25) or ''

@@ -1,6 +1,6 @@
 // Conta simulada: abre, gere e fecha posições com preços reais, mas sem dinheiro. As ordens a mercado executam-se
 // contra o livro de ordens verdadeiro da corretora escolhida e pagam a comissão dela. O funding também conta (ver funding-pago.js).
-import { estado, gravar, carimbo } from './loja.js';
+import { estado, gravar, carimbo, porRegisto, mexidas } from './loja.js';
 import { taxasDe, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd, meio } from './rota.js';
 import { sitio, eWallet, contaEnvio, validarEnvio } from './envios.js';
@@ -10,8 +10,16 @@ import { agora } from './hora.js';
 
 const sinal = (lado) => (lado === 'long' ? 1 : -1);
 const aberta = (p) => p.estado === 'aberta';
-// Só as inteiras entram nas contas: um registo estragado não pode deixar as outras posições sem ninguém a vigiá-las
-const todas = () => Object.values(estado.sim.posicoes).filter(posicaoBoa);
+// As posições arrumadas em abertas e fechadas, e o que cada corretora já ganhou ou perdeu com elas. Isto pergunta-se a cada preço que chega, e ao
+// fim de uns meses são milhares de trades: só se refaz quando se mexe nos registos. Por isso, mudar um é sempre pôr outro no lugar dele, com porRegisto().
+// Só as inteiras entram nas contas: um registo estragado não pode deixar as outras posições sem ninguém a vigiá-las.
+const lembrar = (grupo, fazer) => { let de = null, vez = -1, tem = null; return () => { const x = estado.sim[grupo]; if (x !== de || vez !== mexidas[grupo]) { tem = fazer(Object.values(x)); de = x; vez = mexidas[grupo]; } return tem; }; };
+const arrumadas = lembrar('posicoes', (ps) => {
+  const boas = ps.filter(posicaoBoa), deu = new Map(boas.map((p) => [p.corretora, []]));
+  for (const p of boas) deu.get(p.corretora).push(p.realizado - p.comissoes + fundingDe(p));
+  return { boas, abertas: boas.filter(aberta).sort((a, b) => b.aberta - a.aberta), fechadas: boas.filter((p) => p.estado === 'fechada').sort((a, b) => b.fechada - a.fechada), deu };
+});
+const todas = () => arrumadas().boas;
 
 // ---------- Contas ----------
 // Preço a que a corretora liquida a posição, com margem isolada: quando o que resta da margem chega à margem de
@@ -62,11 +70,11 @@ export function porFunding(pid, taxas, px) {
   lista.sort((a, b) => a[0] - b[0]);
   const funding = feito && lista.length ? [[lista.at(-1)[0], lista.reduce((s, x) => s + x[1], 0), lista.some((x) => x[2]) ? 1 : 0]] : lista;
   // A hora da última mudança quase não anda: é por ela que se sabe que velas é que contam para o stop, e aqui ninguém mexeu nele
-  estado.sim.posicoes[pid] = { ...p, funding, ...(feito ? { fundingFeito: true } : {}), upd: (p.upd || 0) + 1 };
+  porRegisto('posicoes', { ...p, funding, ...(feito ? { fundingFeito: true } : {}), upd: (p.upd || 0) + 1 });
   gravar('funding');
 }
 
-export const posicoes = () => todas().filter(aberta).sort((a, b) => b.aberta - a.aberta);
+export const posicoes = () => [...arrumadas().abertas];
 // Ordens à espera, de três géneros:
 //   de entrada: abrem ou reforçam uma posição;
 //   de fecho (tipo 'fecho'): uma ordem limite que fecha parte de uma posição a um preço melhor do que o atual. É um alvo parcial;
@@ -76,20 +84,22 @@ export const posicoes = () => todas().filter(aberta).sort((a, b) => b.aberta - a
 // posição com elas. Assim nem as veem. Só contam enquanto a posição delas estiver aberta.
 const deFecho = (o) => o.tipo === 'fecho', deSaida = (o) => deFecho(o) || o.tipo === 'stop';
 const pendente = (o) => (deSaida(o) ? o.estado === o.tipo && estado.sim.posicoes[o.pid]?.estado === 'aberta' : o.estado === 'pendente');
-export const ordens = () => Object.values(estado.sim.ordens).filter((o) => ordemBoa(o) && pendente(o)).sort((a, b) => b.criada - a.criada);
+const aEspera = lembrar('ordens', (os) => os.filter((o) => ['pendente', 'fecho', 'stop'].includes(o.estado) && ordemBoa(o)).sort((a, b) => b.criada - a.criada));
+export const ordens = () => aEspera().filter(pendente);
 const saidasDe = (tipo, pid) => ordens().filter((o) => o.tipo === tipo && (!pid || o.pid === pid));
 export const fechos = (pid) => saidasDe('fecho', pid);
 export const stops = (pid) => saidasDe('stop', pid);
-export const historico = () => todas().filter((p) => p.estado === 'fechada').sort((a, b) => b.fechada - a.fechada);
+export const historico = () => [...arrumadas().fechadas];
 
 // O dinheiro que se passou de uma conta para outra. Na simulação chega logo.
-export const transferencias = () => Object.values(estado.sim.transf).filter((t) => !t.anulada && Number.isFinite(t.valor) && Number.isFinite(t.taxa)).sort((a, b) => b.t - a.t);
-const entrouMenosSaiu = (id, moeda) => transferencias().reduce((s, t) => (moeda && t.moeda !== moeda ? s : s + (t.para === id ? t.valor - t.taxa : 0) - (t.de === id ? t.valor : 0)), 0);
+const feitas = lembrar('transf', (ts) => ts.filter((t) => !t.anulada && Number.isFinite(t.valor) && Number.isFinite(t.taxa)).sort((a, b) => b.t - a.t));
+export const transferencias = () => [...feitas()];
+const entrouMenosSaiu = (id, moeda) => feitas().reduce((s, t) => (moeda && t.moeda !== moeda ? s : s + (t.para === id ? t.valor - t.taxa : 0) - (t.de === id ? t.valor : 0)), 0);
 // Quanto há numa conta. O ponto de partida está em sim.saldos; o resto sai das posições e das transferências.
 export function saldo(idc) {
   if (eWallet(idc)) return saldoMoeda(idc, 'USDC') + saldoMoeda(idc, 'USDT');
   let s = Number(estado.sim.saldos[idc] || 0) + entrouMenosSaiu(idc);
-  for (const p of todas()) if (p.corretora === idc) s += p.realizado - p.comissoes + fundingDe(p);
+  for (const x of arrumadas().deu.get(idc) || []) s += x;
   return s;
 }
 // Numa wallet, o USDC e o USDT são coisas separadas ('w-1|USDC'). Numa corretora é tudo dólares, e saem na moeda com que ela trabalha.
@@ -102,7 +112,7 @@ export function transferir({ de, para, moeda, valor }, nome) {
   const erro = validarEnvio({ de, para, moeda, valor, livre: livreMoeda(de, moeda) }, nome);
   if (erro) throw new Error(erro);
   const t = { id: novoId(), de, para, moeda, valor, taxa: contaEnvio({ de, para, valor }).taxa, t: agora(), upd: agora() };
-  estado.sim.transf[t.id] = t; gravar();
+  porRegisto('transf', t); gravar();
   return t;
 }
 export function emUso(idc) {
@@ -113,7 +123,7 @@ export function emUso(idc) {
 }
 export const livre = (idc) => Math.max(0, saldo(idc) - emUso(idc));
 // As comissões das ordens pagas numa corretora nos últimos dias
-export const comissoesDe = (idc, dias = 30) => todas().reduce((s, p) => (p.corretora === idc ? s + p.eventos.reduce((x, e) => (e.t > agora() - dias * 864e5 ? x + (e.comissao || 0) : x), 0) : s), 0);
+export function comissoesDe(idc, dias = 30) { const desde = agora() - dias * 864e5; return todas().reduce((s, p) => (p.corretora === idc && !(p.fechada <= desde) ? s + p.eventos.reduce((x, e) => (e.t > desde ? x + (e.comissao || 0) : x), 0) : s), 0); }
 
 // ---------- Validar ----------
 export function validarSaidas(lado, ref, { stop, alvo }, liq) {
@@ -124,8 +134,8 @@ export function validarSaidas(lado, ref, { stop, alvo }, liq) {
   return '';
 }
 
-const mexer = (p) => { p.upd = carimbo(estado.sim.posicoes[p.id]); estado.sim.posicoes[p.id] = p; };
-const mexerOrdem = (o, muda) => (estado.sim.ordens[o.id] = { ...o, ...muda, upd: carimbo(o) });
+const mexer = (p) => { p.upd = carimbo(estado.sim.posicoes[p.id]); porRegisto('posicoes', p); };
+const mexerOrdem = (o, muda) => porRegisto('ordens', { ...o, ...muda, upd: carimbo(o) });
 
 function verificarContraria(moeda, corretora, lado) {
   const c = posicoes().find((p) => p.moeda === moeda && p.corretora === corretora && p.lado !== lado);
@@ -158,7 +168,7 @@ function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, partes, preco
 }
 const novaSaida = (p, que, px, qtd, id = novoId()) => {
   const tipo = que === 'alvo' ? 'fecho' : 'stop', t = agora();
-  return (estado.sim.ordens[id] = { id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, upd: t });
+  return porRegisto('ordens', { id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, upd: t });
 };
 function porPartes(p, partes, qtd, oid) { (partes || []).forEach((x, i) => novaSaida(p, x.que, x.preco, qtd * x.parte, oid ? `${oid}-${i}` : undefined)); }
 
@@ -208,7 +218,7 @@ export function abrirLimite(o, livro = null) {
   if (ja && sinal(o.lado) * (ja.preco - o.preco) <= 0) return entrar({ ...o, ...ja, taxa: taxasDe(o.corretora, o.moeda).taker });
   const x = { id: novoId(), moeda: o.moeda, lado: o.lado, corretora: o.corretora, preco: o.preco, valor: o.valor, alav: o.alav, stop: o.stop || null, alvo: o.alvo || null, ...(o.partes?.length ? { partes: o.partes } : {}),
     estado: 'pendente', criada: agora(), upd: agora(), razao: o.razao || '' };
-  estado.sim.ordens[x.id] = x; gravar();
+  porRegisto('ordens', x); gravar();
   return x;
 }
 export function cancelar(oid) {
@@ -218,13 +228,13 @@ export function cancelar(oid) {
 }
 
 // ---------- Fechar ----------
-function sair(p0, qtd, px, motivo, { t = agora(), taxa = taxasDe(p0.corretora, p0.moeda).taker, estimado, o } = {}) {
+function sair(p0, qtd, px, motivo, { t = agora(), taxa = taxasDe(p0.corretora, p0.moeda).taker, estimado, o, resto = 0 } = {}) {
   const p = structuredClone(p0);
   qtd = Math.min(qtd, p.qtd);
   const tudo = p.qtd - qtd <= p.qtd * 1e-9;
   const pnl = sinal(p.lado) * (px - p.entrada) * qtd, comissao = px * qtd * taxa;
-  p.realizado += pnl; p.comissoes += comissao;
-  p.eventos.push({ t, tipo: tudo ? 'fecho' : 'parcial', qtd, preco: px, comissao, pnl, motivo, ...(estimado ? { estimado } : {}), ...(o ? { o } : { k: novoId() }) }); // k: o nome deste acontecimento, para se reconhecer ao juntar dispositivos
+  p.realizado += pnl; p.comissoes += comissao + resto;
+  p.eventos.push({ t, tipo: tudo ? 'fecho' : 'parcial', qtd, preco: px, comissao, pnl, motivo, ...(estimado ? { estimado } : {}), ...(o ? { o } : { k: novoId() }), ...(resto ? { resto } : {}) }); // k: o nome deste acontecimento, para se reconhecer ao juntar dispositivos
   p.margem *= tudo ? 1 : 1 - qtd / p.qtd;
   p.qtd = tudo ? 0 : p.qtd - qtd;
   if (tudo) {
@@ -385,10 +395,7 @@ function executarLimite(o, t) {
 }
 // Numa liquidação perde-se a margem toda: o que ainda sobrava dela fica com a corretora
 function liquidar(p, liq, extra) {
-  const resto = p.margem + ganhoBruto(p, liq);
-  const q = sair(p, p.qtd, liq, 'liquidada', { ...extra, taxa: 0 });
-  if (resto > 0) { q.comissoes += resto; q.eventos.at(-1).resto = resto; mexer(q); gravar(); }
-  return q;
+  return sair(p, p.qtd, liq, 'liquidada', { ...extra, taxa: 0, resto: Math.max(0, p.margem + ganhoBruto(p, liq)) });
 }
 
 // Enquanto a app esteve fechada, os stops e alvos simulados não estavam a ser vigiados. Ao voltar, percorrem-se as

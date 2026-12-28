@@ -97,4 +97,17 @@ const deB = (v) => v.map((x) => [(b0 + x.t) * 1000, x.o, x.h, x.l, x.c, 1, 0, 0,
 r = await velasDaPosicao('bitstamp', 'SOL', b0, b0 + 170, NaN); certo('  com os pedidos verdadeiros também: as da Bitstamp cortadas pelas da Binance', r.length === 3 && r[0].l > 99.3 && r[2].l > 96.7, r.map((x) => x.l));
 r = await velasDaPosicao('kraken', 'SOL', b0, b0 + 170, 100.05, b0 + 5); certo('Kraken com o preço parado desde antes da queda: não se puxa a queda para cima por causa dele', r[2].l === 97 && r[2].c === 97.5, r.map((x) => [x.l, x.c])); r = await velasDaPosicao('kraken', 'SOL', b0, b0 + 170, 97.5 * 1.0008); certo('  com o preço de agora, encosta-se a ele', perto(r[2].l, 97 * 1.0008)); r = await velasDaPosicao('kraken', 'SOL', b0, b0 + 170, 100.05, b0 + 5); certo('  e lembra-se da diferença para a próxima', perto(r[2].l, 97 * 1.0008), r[2].l);
 certo('a Kraken não dá velas a páginas web', K.loteDeVelas('kraken', 'SOL') === 0 && K.loteDeVelas('bitstamp', 'SOL') === 1000 && K.loteDeVelas('aster', 'NADA') === 0);
+console.log('Uma bolsa que só guarda as últimas velas');
+// A Hyperliquid só tem as últimas 5000 de cada tamanho. O preço está sempre a 100, menos num minuto, em que desce a 90.
+const D = 86400, fimDe = 1798400040 + 13; let furo = 0; const minimo = (a, s) => (furo >= a && furo < a + s ? 90 : 99.9), SEG = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400 };
+const comHL = (u, b) => { if (b) { const s = SEG[b.req.interval], de = Math.max(Math.ceil(b.req.startTime / 1000 / s) * s, Math.floor(fimDe / s) * s - 4999 * s), l = []; for (let t = de; t * 1000 <= b.req.endTime && l.length < 5000; t += s) l.push({ t: t * 1000, o: 100, h: 100.1, l: minimo(t, s), c: 100 }); return l; }
+  const q = new URL(u).searchParams, s = SEG[q.get('interval')], l = []; for (let t = Math.ceil(Number(q.get('startTime')) / 1000 / s) * s; t * 1000 <= Number(q.get('endTime')) && l.length < 1000; t += s) l.push([t * 1000, 100.1, 100.2, minimo(t, s) * 1.001, 100.1, 1, 0, 0, 0, 1]); return l; };
+K.usarMercados({ corretoras: { hyperliquid: { SOL: { s: 'SOL', lev: 20, mm: 0.025 }, HYPE: { s: 'HYPE', lev: 10, mm: 0.05 } } } }); moedas.set('HYPE', { moeda: 'HYPE', px: 100, t: Infinity, hyperliquid: { s: 'HYPE', e: 1 } }); resposta = comHL; agora = fimDe * 1000;
+let furos = [], tortas = []; for (const dias of [0.1, 3, 3.6, 4.1, 10, 19, 30, 55, 100, 230]) for (const depois of [70, 7000, dias * D / 2, dias * D - 200]) {
+  const de = fimDe - Math.round(dias * D) + 17; furo = de + depois; const x = await velasDaPosicao('hyperliquid', 'SOL', de, fimDe, 100);
+  if (!x.some((y) => y.t >= de && y.l < 95)) furos.push([dias, depois]); if (x.some((y, i) => i && y.t <= x[i - 1].t) || x[0].t > de + 60) tortas.push([dias, x[0].t - de]);
+}
+certo('ausências de 2 horas a 8 meses: uma descida de um minuto vê-se sempre, calhe onde calhar', !furos.length, furos); certo('  e as velas vêm por ordem, a começar na altura certa', !tortas.length, tortas);
+furos = []; for (const dias of [3.6, 4.1, 19, 55, 230]) for (const depois of [7000, dias * D / 2]) { const de = fimDe - Math.round(dias * D) + 17; furo = de + Math.max(depois, 4 * 3600); const x = await velasDaPosicao('hyperliquid', 'HYPE', de, fimDe, 100); if (!x.some((y) => y.l < 95) || x[0].t > de) furos.push([dias, depois, x[0].t - de]); }
+certo('  mesmo quando a moeda só existe lá', !furos.length, furos);
 fim();

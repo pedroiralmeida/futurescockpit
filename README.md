@@ -105,6 +105,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 - **Servidor 1.4**, para a conta real (ainda ninguém o usou com dinheiro). Milhares de operações ao acaso contra corretoras a fingir que falham mostraram:
   - Com uma ordem limite à espera, abrir a mercado ficava com o stop dessa ordem, que ainda nem tinha executado, em vez do que se pediu.
   - Uma posição nova podia ficar com o alvo de outra que já tinha saído no stop.
+  - Se uma ordem a mercado não chegasse a entrar e, a seguir, uma ordem limite executasse, a posição ficava com o stop da que não entrou.
   - Um stop que a corretora ainda não tinha aceitado perdia-se se, entretanto, se reforçasse a posição, se fechasse uma parte ou se pusesse outra ordem.
 - **Quedas e subidas bruscas** (1.10.3), na conta simulada. O que conta é sempre a ordem por que o preço encontra as coisas, em direto e pelas velas:
   - Um salto por cima de um reforço (uma ordem limite à espera) e do stop ao mesmo tempo podia deixar aberta uma posição nova, sem stop.

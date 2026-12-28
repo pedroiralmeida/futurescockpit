@@ -97,8 +97,8 @@ async def correr(i, semente, sessoes):
                 e, j = await p("POST", "/ordens", {"corretora": i, "moeda": "SOL", "lado": lado, "tipo": "limite", "preco": pr, "valor": 300, "alav": 3, "stop": st, "alvo": None}); passos.append(f"limite {lado} a {pr} stop {st} {e}"); limites.add(st)
             elif x < 0.5:
                 parte = R.choice([0.4, 1.0]); f.executar_limite(parte); passos.append(f"executa limites {parte}")
-                if limites and len(entradas) > antes: aceita = set(limites) if not tinha else aceita | limites
-                if limites and len(entradas) > antes and not tinha: alvos = {None}
+                nova = not tinha or tinha * qtd() < 0  # uma posição que passa de short a long é outra
+                if limites and len(entradas) > antes: aceita, alvos = (set(limites), {None}) if nova else (aceita | limites, alvos)
                 if parte == 1: limites = set()
             elif x < 0.62 and tinha:
                 fr = R.choice([0.5, 1]); f.parcial = R.choice([1.0, 1.0, 1.0, 0.6]); e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": fr}); f.parcial = 1.0; passos.append(f"fecha {fr} {e} {j.get('resta', j.get('detail', ''))}")

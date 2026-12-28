@@ -601,13 +601,25 @@ class Servidor:
             outra = e.get("tipo") != "mercado" and falta(e) and e["id"] not in abertas and not e.get("cancelada") and abs(tem - e.get("base", e["qtd"])) > tem * 1e-6
             return tem if outra else 0
         mudou, limites = False, [e for e in es if e.get("tipo") != "mercado"]
+        mais = [e for e in limites if cresceu(e)]
+        quanto = max(map(cresceu, mais), default=0)
+
+        def levou(e):  # o que a lista das ordens mostra que esta executou, desde a última vez que se viu
+            o = abertas.get(e["id"])
+            antes = e.get("resta") or (e.get("quer") if o else 0) or 0
+            return 0 if e.get("cancelada") and not o else max(0, min(antes - (o["valor"] / o["preco"] if o else 0), (e.get("quer") or math.inf) - e.get("feito", 0)))
+        sem_resposta = [e for e in es if e.get("tipo") == "mercado" and not e.get("falhas") and cresceu(e)]
+        if sem_resposta and quanto and sum(map(levou, mais)) > quanto * 0.98 and self.quem_executou(mais, quanto, abertas, False)[0]:
+            # Uma ordem a mercado de que não veio resposta pode ter entrado ou não. Se foi uma ordem limite que executou, o stop é o dela: a outra
+            # só conta se a posição ainda crescer mais
+            for e in sem_resposta:
+                e["qtd"], mudou = tem, True
         # Se já se tentou e falhou, a ordem entrou de certeza: insiste-se, mesmo que a posição entretanto tenha encolhido
         quem, levam = next((e for e in reversed(es) if e.get("tipo") == "mercado" and p and (cresceu(e) or e.get("falhas"))), None) or next((e for e in limites if p and e.get("falhas")), None), []
         if quem in limites and quem["id"] not in abertas:
             levam = [(quem, quem.get("quer") or tem)]
-        mais = [e for e in limites if cresceu(e)]
         if not quem and mais:
-            quem, levam = self.quem_executou(mais, max(map(cresceu, mais)), abertas, c.ATRASO and any(map(falta, mais)))
+            quem, levam = self.quem_executou(mais, quanto, abertas, c.ATRASO and any(map(falta, mais)))
             if not quem:
                 # Não foi nenhuma destas (abriu-se no site da corretora), ou a lista das ordens foi lida um instante antes de ela executar
                 for e in mais:

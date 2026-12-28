@@ -149,7 +149,7 @@ export function sincronizar() {
     } catch (e) {
       console.warn('sincronizar', e);
       if (e.status === 401 && trocarToken()) outraVez = true;
-      else { local.sync.erro = e.message; tentarDepoisDe = Date.now() + Math.min(300000, CADA * 2 ** Math.min(5, falhas++)); }
+      else { local.sync.erro = e.message; tentarDepoisDe = Date.now() + Math.min(60000, CADA * 2 ** Math.min(5, falhas++)); }
     } finally {
       gravarLocal(); aCorrer = null; mudouSync.emitir();
       if (outraVez) { outraVez = false; depois(); }

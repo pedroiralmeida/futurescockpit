@@ -31,7 +31,7 @@ export const OPCOES = {
   dias: 30, diasMin: 14, // dias que contam para o dia normal; com menos história do que o mínimo, a moeda não se classifica
   vizinhasMin: 12, // das 21 horas com que se compara a última, quantas têm de existir
   candidatas: 120, // em quantas moedas se vê a última hora
-  aoMesmoTempo: 6, // pedidos em simultâneo
+  aoMesmoTempo: 12, // pedidos em simultâneo (a Binance fala HTTP/2: vão todos pela mesma ligação)
   esperaHl: 2, // segundos entre pedidos à Hyperliquid, que deixa fazer poucos por minuto
   max: 50, // linhas da lista
   // Raramente há 50 moedas a passar dos mínimos. A lista completa-se até ao máximo com as seguintes mais acima do normal que tenham

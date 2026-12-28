@@ -342,4 +342,55 @@ console.log('Contas guardadas entre dois preços');
   const { readdirSync, readFileSync } = await import('node:fs'), pasta = new URL('../js/', import.meta.url), diretos = readdirSync(pasta).filter((n) => n.endsWith('.js') && /sim\.(posicoes|ordens|transf)\[[^\]]*\]\s*=[^=]/.test(readFileSync(new URL(n, pasta), 'utf8')));
   certo('no código, só se mexe nos registos com porRegisto()', !diretos.length, diretos);
 }
+
+console.log('Um salto do preço por cima de um reforço e do stop');
+{
+  // O que conta é a ordem por que o preço os encontra. Um reforço antes do stop entra na posição e sai com ela; um depois do stop abre outra.
+  const livroDe = (m) => ({ compras: [[m * 0.99999, 1e7]], vendas: [[m * 1.00001, 1e7]] }), V = (t, o, h, l, c) => ({ t, o, h, l, c });
+  const caso = (lado, reforco, seuStop) => { const s = lado === 'long' ? 1 : -1, px = (d) => 100 + s * d; L.receberTudo(null); L.mudarSaldos({ kraken: 1000 }); C.abrirMercado({ moeda: 'SOL', lado, corretora: 'kraken', valor: 1000, alav: 3, stop: px(-3), alvo: px(20) }, livroDe(100)); C.abrirLimite({ moeda: 'SOL', lado, corretora: 'kraken', valor: 500, alav: 3, preco: px(reforco), stop: seuStop ? px(seuStop) : null }, livroDe(100)); return px; };
+  const ver = () => ({ abertas: C.posicoes().map((p) => [+p.entrada.toFixed(3), +(p.qtd * p.entrada).toFixed(1), p.stop]), fechadas: C.historico().map((p) => [p.motivo, +p.realizado.toFixed(1), p.eventos.length]), ordens: C.ordens().length });
+  for (const lado of ['long', 'short']) for (const [como, anda] of [['num preço só', (px) => C.avaliar('kraken', 'SOL', px(-6))], ['numa vela', (px) => { const t = Math.floor(Date.now() / 60000) * 60 + 120; C.recuperar('SOL', [V(t, 100, Math.max(100, px(-6)), Math.min(100, px(-6)), px(-6))], 'kraken'); }]]) {
+    let px = caso(lado, -2, null); anda(px); let r = ver(); certo(`${lado}, ${como}: reforço antes do stop: entra e sai tudo no stop, não fica nada aberto sem stop`, !r.abertas.length && r.fechadas.length === 1 && r.fechadas[0][0] === 'stop' && r.fechadas[0][2] === 3 && r.fechadas[0][1] < 0 && !r.ordens, r);
+    px = caso(lado, -5, null); anda(px); r = ver(); certo(`${lado}, ${como}: reforço depois do stop: a primeira perdeu o que tinha a perder, e abre-se outra no preço da ordem`, r.fechadas.length === 1 && r.fechadas[0][0] === 'stop' && r.fechadas[0][1] <= -29.9 && r.fechadas[0][2] === 2 && r.abertas.length === 1 && Math.abs(r.abertas[0][0] - px(-5)) < 1e-6 && Math.abs(r.abertas[0][1] - 500) < 0.1, r);
+    px = caso(lado, -5, -5.5); anda(px); r = ver(); certo(`${lado}, ${como}: e se a nova já traz um stop que também foi tocado, sai logo`, !r.abertas.length && r.fechadas.length === 2 && r.fechadas.every((x) => x[0] === 'stop' && x[1] < 0), r);
+  }
+}
+
+console.log('Uma ordem com stops e alvos parciais que entra com a app fechada');
+{
+  const V = (t, h, l) => ({ t, o: 100, h, l, c: 100 }), t0 = Math.floor(Date.now() / 60000) * 60 - 36000, agoraMesmo = Date.now; Date.now = () => (t0 - 60) * 1000;
+  const por = () => { L.receberTudo(null); L.mudarSaldos({ kraken: 1000 }); C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 3, preco: 98, stop: 90, alvo: 120, partes: [{ que: 'alvo', preco: 104, parte: 0.5 }, { que: 'stop', preco: 95, parte: 0.5 }] }, livro(100)); Date.now = agoraMesmo; };
+  por(); C.recuperar('SOL', [V(t0, 101, 99), V(t0 + 60, 100, 97.5), V(t0 + 120, 101, 98), V(t0 + 180, 105, 100), V(t0 + 240, 101, 99)], 'kraken');
+  let p = C.posicoes()[0]; certo('o alvo parcial tocado horas depois de ela entrar conta', p?.eventos.map((e) => e.tipo).join() === 'abrir,parcial' && perto(p.eventos[1].preco, 104) && p.eventos[1].t === (t0 + 180) * 1000 && perto(p.qtd, 1000 / 98 / 2), p?.eventos);
+  Date.now = () => (t0 - 60) * 1000; por(); C.recuperar('SOL', [V(t0 + 60, 100, 97.5), V(t0 + 120, 101, 94.5)], 'kraken'); p = C.posicoes()[0]; certo('e o stop parcial também', p?.eventos.length === 2 && perto(p.eventos[1].preco, 95) && p.eventos[1].motivo === 'stop parcial', p?.eventos);
+  Date.now = () => (t0 - 60) * 1000; por(); C.recuperar('SOL', [V(t0 + 60, 105, 97.5)], 'kraken'); p = C.posicoes()[0]; certo('na vela em que se entrou, um alvo que pode ter sido antes não conta', p?.eventos.length === 1, p?.eventos);
+}
+
+console.log('Reforçar uma posição');
+{
+  const com = (alav, valor, stop, px, x) => { L.receberTudo(null); L.mudarSaldos({ kraken: 1e5 }); const l = (m) => ({ compras: [[m * 0.9999, 1e7]], vendas: [[m, 1e7]] }), p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor, alav, stop }, l(100)), fica = C.comReforco(p, { valor: x.valor, alav: x.alav }, px); return { fica, vai: () => C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', stop: null, ...x }, l(px)), p }; };
+  let r = com(10, 1000, null, 97, { valor: 100, alav: 2 }), q = r.vai(); certo('a liquidação que se diz antes é a que fica depois', perto(C.precoLiquidacao(r.fica), C.precoLiquidacao(q)) && perto(r.fica.entrada, q.entrada) && C.precoLiquidacao(q) > 85, [C.precoLiquidacao(r.fica), C.precoLiquidacao(q)]);
+  certo('  sem posição nenhuma, é a da ordem', perto(C.precoLiquidacao(C.comReforco(undefined, { lado: 'long', corretora: 'kraken', moeda: 'SOL', valor: 500, alav: 10 }, 100)), 90 / 0.95));
+  r = com(3, 1000, 75, 98, { valor: 20000, alav: 10 }); let diz = ''; try { r.vai(); } catch (e) { diz = e.message; } certo('um reforço que traz a liquidação para antes do stop que já lá está: não segue, e diz porquê', /antes do stop/.test(diz) && C.posicoes()[0].eventos.length === 1, diz);
+  r = com(3, 1000, 75, 98, { valor: 20000, alav: 10, stop: 95 }); r.vai(); certo('  com um stop novo mais perto, segue, e passa a valer para a posição toda', C.posicoes()[0].stop === 95 && C.posicoes()[0].eventos.length === 2);
+}
+
+console.log('A mesma moeda aberta em dois dispositivos ao mesmo tempo');
+{
+  // Cada um abriu a sua sem saber da outra: ficam duas posições iguais, e as duas têm de ser vigiadas
+  const duas = (ao = false, dt = 0) => { const g = Date.now, um = (stop, alvo) => { L.receberTudo(null); L.mudarSaldos({ kraken: 5000 }); C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 3, stop, alvo, partes: [{ que: 'stop', preco: stop + 1, parte: 0.5 }] }, l100); return structuredClone(L.estado); }; const a = um(95, 110), t = g() + dt; Date.now = () => t; const b = um(94, 112); Date.now = g; L.receberTudo(ao ? L.juntar(b, a) : L.juntar(a, b)); };
+  const V = (o, h, l, c) => [{ t: Math.floor(Date.now() / 60000) * 60 + 120, o, h, l, c }];
+  duas(); certo('ficam as duas', C.posicoes().length === 2); let f; for (const [ao, dt] of [[false, 0], [true, 0], [false, 5], [true, 5], [false, -5]]) { duas(ao, dt); f = C.avaliar('kraken', 'SOL', 93); certo('  o preço passa os dois stops: saem as duas', !C.posicoes().length && f.map((x) => x.que).join() === 'stop,stop', f.map((x) => x.que)); }
+  for (const ao of [false, true]) { duas(ao); f = C.avaliar('kraken', 'SOL', 94.5); certo('  só passa um: sai essa, esteja em que ordem estiver', C.posicoes().length === 1 && C.posicoes()[0].stop === 94, f.map((x) => x.que)); duas(ao); C.recuperar('SOL', V(100, 100, 94.5, 95), 'kraken'); certo('  e pelas velas', C.posicoes().length === 1 && C.posicoes()[0].stop === 94); } duas(); C.avaliar('kraken', 'SOL', 113); certo('  e os dois alvos', !C.posicoes().length);
+  duas(); f = C.recuperar('SOL', V(100, 100, 93, 93), 'kraken'); certo('  pelas velas também, com os stops parciais pelo caminho', !C.posicoes().length && f.map((x) => x.que).sort().join() === 'stop,stop,stopParte,stopParte', f.map((x) => x.que)); duas(); C.recuperar('SOL', V(100, 113, 100, 113), 'kraken'); certo('  e os alvos', !C.posicoes().length);
+}
+// Num salto do preço, carrega-se em Fechar antes de a app saber que ele já passou a liquidação: perde-se a margem, e não mais do que ela
+{
+  for (const [lado, px] of [['long', 60], ['short', 140]]) for (const parte of [1, 0.5]) {
+    L.receberTudo(null); L.mudarSaldos({ kraken: 1000 }); const l100 = { vendas: [[100, 1e6]], compras: [[100, 1e6]] };
+    C.abrirMercado({ moeda: 'SOL', lado, corretora: 'kraken', valor: 1000, alav: 5 }, l100); const p = C.posicoes()[0], antes = C.saldo('kraken');
+    const q = C.fechar(p.id, parte, { vendas: [[px, 1e6]], compras: [[px, 1e6]] });
+    certo(`${lado}: fechar ${parte === 1 ? 'tudo' : 'metade'} para lá da liquidação perde só a margem`, q.motivo === 'liquidada' && Math.abs(antes - C.saldo('kraken') - 200) < 1e-6, [q.motivo, antes - C.saldo('kraken')]);
+  }
+}
 fim();

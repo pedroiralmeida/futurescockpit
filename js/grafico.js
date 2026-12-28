@@ -10,7 +10,8 @@ import { el, num, comSinal, curto, eixoCurto, preco, casasDoPreco, adiar, limita
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' });
-const DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
+// Os dias, os meses e os anos marcados no eixo começam à meia-noite UTC, como as velas: fora de Portugal, na hora local calhavam na véspera
+const DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short', timeZone: 'UTC' }), MES = new Intl.DateTimeFormat('pt-PT', { month: 'long', timeZone: 'UTC' });
 const COMPLETA = new Intl.DateTimeFormat('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 // Open interest: com casas que cheguem para se ver mexer
 const grande = (x) => (Math.abs(x) >= 1e12 ? num(x / 1e12, 3) + ' biliões' : Math.abs(x) >= 1e9 ? num(x / 1e9, 3) + ' mil M' : Math.abs(x) >= 1e6 ? num(x / 1e6, 2) + ' M' : num(x, Math.abs(x) >= 1000 ? 0 : 1));
@@ -23,11 +24,15 @@ export const LETRA = "Inter, 'Segoe UI', system-ui, sans-serif";
 const COM_ANO = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); // para velas de outro ano
 const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 
+// A biblioteca refaz todas as velas carregadas por cada uma que muda. Quando se anda muito para trás chegam a ser dezenas de milhares, e cada preço
+// prendia o telemóvel: acima de MUITAS desenha-se uma vez por segundo e, de volta ao presente, largam-se as antigas (ver aliviar).
+const MUITAS = 3000, SOBRAM = 4000;
+
 export class Grafico {
   // ajustar(q): se vier, cada indicador ganha uma roda dentada na legenda, que chama isto com o nome do painel ('rsi', 'cvd', 'oi', 'liq')
   // aoMaximizar(): chamado quando um painel passa a ocupar o gráfico todo, ou deixa de o ocupar
   constructor(tela, { prefs, vista, aoPreco = () => {}, aoEstado = () => {}, aoAfastar = () => {}, ajustar = null, aoMaximizar = () => {} }) {
-    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, aoMaximizar, maximo: null, alturas: null, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [], vistas: new Map(), vivas: false, adiantado: null });
+    Object.assign(this, { tela, prefs, vista, aoPreco, aoEstado, aoAfastar, ajustar, aoMaximizar, maximo: null, alturas: null, velas: [], versao: 0, pedido: 0, linhas: [], casas: 2, series: {}, paineis: [], vistas: new Map(), vivas: false, adiantado: null, porDesenhar: null, relogioVelas: null });
     this.chart = createChart(tela, {
       autoSize: true,
       // O crédito que a licença da biblioteca pede está na aba Conta, em vez do símbolo em cima do gráfico
@@ -37,7 +42,7 @@ export class Grafico {
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: css('--texto-3'), labelBackgroundColor: css('--aceso') }, horzLine: { color: css('--texto-3'), labelBackgroundColor: css('--aceso') } },
       rightPriceScale: { borderColor: css('--linha'), minimumWidth: 66 },
       timeScale: { borderColor: css('--linha'), timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 7, minBarSpacing: 1.2,
-        tickMarkFormatter: (t, tipo) => (tipo >= 3 ? HORA.format(t * 1000) : tipo === 2 ? DIA.format(t * 1000) : tipo === 1 ? new Date(t * 1000).toLocaleDateString('pt-PT', { month: 'long' }) : String(new Date(t * 1000).getUTCFullYear())) },
+        tickMarkFormatter: (t, tipo) => (tipo >= 3 ? HORA.format(t * 1000) : tipo === 2 ? DIA.format(t * 1000) : tipo === 1 ? MES.format(t * 1000) : String(new Date(t * 1000).getUTCFullYear())) },
       localization: { timeFormatter: (t) => (tempo(this.tf).s >= 86400 ? SO_DIA : new Date(t * 1000).getFullYear() === new Date().getFullYear() ? COMPLETA : COM_ANO).format(t * 1000) },
       handleScale: { axisPressedMouseMove: { time: true, price: true } },
       kineticScroll: { touch: true, mouse: false },
@@ -49,11 +54,12 @@ export class Grafico {
     this.chart.timeScale().subscribeSizeChange(() => this.arrumarBotoes()); // a escala dos preços alargou ou encolheu
     this.chart.subscribeDblClick((p) => { const q = p.point && this.paineis[p.paneIndex ?? 0]; if (q && q !== 'preco') this.maximizar(q); }); // nas velas, os toques são para desenhar
     this.recuarOi = adiar(() => this.oiParaTras(), 200);
+    this.aliviarLogo = adiar(() => this.aliviar(), 4000);
     this.recalcular(); this.montar();
     this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
       if (!r) return;
       if (r.from < 60) this.maisAntigas();
-      this.recuarOi();
+      this.recuarOi(); if (this.velas.length > SOBRAM) this.aliviarLogo();
       this.aoAfastar(r.to < this.velas.length - 3);
     });
     this.chart.subscribeCrosshairMove((p) => { this.cursor = p.time && p.point ? p.time : null; this.legendar(); });
@@ -298,6 +304,7 @@ export class Grafico {
       ? divergencias(this.velas, this.rsi.valores, { esq: d.esq, dir: d.dir, min: d.min, max: d.max, bull: d.bull, bear: d.bear, bullEscondida: d.bullEscondida, bearEscondida: d.bearEscondida, fim: n }).divs : [];
   }
   pintar() {
+    clearTimeout(this.relogioVelas); this.relogioVelas = this.porDesenhar = null; // vai tudo
     const linha = (vals) => this.velas.map((v, i) => (vals[i] === null || vals[i] === undefined ? { time: v.t } : { time: v.t, value: vals[i] }));
     this.series.preco?.setData(this.velas.map((v) => ({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c })));
     this.series.rsi?.setData(linha(this.rsi.valores));
@@ -320,18 +327,38 @@ export class Grafico {
     const i = v.t === u.t ? this.velas.length - 1 : this.velas.length;
     const nova = i === this.velas.length;
     this.velas[i] = v; this.versao++;
-    const x = this.fonteRsi()(v), r = nova ? this.rsi.novaVela(x) : this.rsi.atualizar(x);
+    const x = this.fonteRsi()(v); if (nova) this.rsi.novaVela(x); else this.rsi.atualizar(x);
     if (nova) this.calcularDivs(); // fechou uma vela: pode ter ficado confirmado um pivot
     if (this.temCvd) {
       const dia = this.prefs().cvd === 'dia' && Math.floor(v.t / 86400) !== Math.floor((this.velas[i - 1]?.t ?? 0) / 86400);
       this.cvd[i] = (dia ? 0 : this.cvd[i - 1] ?? 0) + (delta(v) ?? 0);
-      this.series.cvd?.update({ time: v.t, value: this.cvd[i] });
     }
-    this.series.preco?.update({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c });
-    if (r !== null) this.series.rsi?.update({ time: v.t, value: r });
-    if (nova) { this.pintarOi(); this.pintarLiq(); }
+    this.porDesenhar = Math.min(this.porDesenhar ?? i, i);
+    if (this.velas.length <= MUITAS) this.pintarUltimas(); else this.relogioVelas ??= setTimeout(() => this.pintarUltimas(), 1000);
+    if (nova) { this.pintarOi(); this.pintarLiq(); if (this.velas.length > SOBRAM) this.aliviarLogo(); }
     this.legendar();
     this.aoPreco(v.c);
+  }
+  // As velas que mudaram desde a última vez que se desenhou
+  pintarUltimas() {
+    const { velas, cvd: soma, rsi: { valores }, series } = this;
+    for (let i = this.porDesenhar ?? velas.length; i < velas.length; i++) {
+      const v = velas[i], x = valores[i];
+      if (this.temCvd) series.cvd?.update({ time: v.t, value: soma[i] });
+      series.preco?.update({ time: v.t, open: v.o, high: v.h, low: v.l, close: v.c });
+      if (x !== null && x !== undefined) series.rsi?.update({ time: v.t, value: x });
+    }
+    clearTimeout(this.relogioVelas); this.relogioVelas = this.porDesenhar = null;
+  }
+  // De volta ao presente, as velas antigas que se foram buscar já não fazem falta: ficam as que se veem e umas centenas para trás
+  aliviar() {
+    const r = this.chart.timeScale().getVisibleLogicalRange(), n = this.velas.length;
+    if (n <= SOBRAM || !r || r.to < n - 3 || this.aCarregar || this.aTapar || this.trade) return;
+    const i = Math.min(n - 1500, Math.floor(r.from) - 500);
+    if (i < 1000) return;
+    this.velas = this.velas.slice(i); this.semMais = false;
+    if (this.ancora < this.velas[0].t) this.ancora = this.velas[0].t; // o CVD tem de contar de um sítio que ainda cá esteja
+    this.recalcular(); this.pintar(); this.abrirOi(); this.abrirLiq();
   }
 
   // Faltam velas (a ligação esteve em baixo ou o telemóvel adormeceu): vão-se buscar e refaz-se a conta

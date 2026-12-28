@@ -104,17 +104,20 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   }
 
   // ---------- Preços em que não se pode confiar ----------
-  // Um preço que salta muito de uma vez pode ser um engano da corretora, e um stop disparado por ele era dinheiro perdido por nada. Espera-se
-  // que o seguinte diga o mesmo; se o salto for enorme, também se pergunta a outra bolsa. Numa queda a sério isto atrasa uns segundos.
+  // Um preço que salta muito de uma vez pode ser um engano da corretora, e um stop disparado por ele era dinheiro perdido por nada. Pergunta-se a
+  // outra bolsa e espera-se pelo preço seguinte: se ela confirmar, conta logo. Se disser que não, um salto médio só conta ao fim de uns segundos a
+  // repetir-se (às vezes o preço de uma corretora afasta-se mesmo do das outras) e um enorme não conta. Numa queda a sério isto atrasa um ou dois segundos.
   // O preço com que se compara é o último da corretora; se já for antigo, o da última vela ou o da lista de moedas.
   function comparar(k, agora) { return [contas.marcas.get(k), daVela.get(k)].filter((m) => m && agora - m.t < 600000).sort((a, b) => b.t - a.t)[0]?.px ?? precoDaLista(partes(k)[1], 600000); }
   function duvidoso(k, px, agora) {
     const [, moeda] = partes(k), salto = Math.abs(px / comparar(k, agora) - 1);
     if (!(salto > SALTO)) { suspeitos.delete(k); estranhos.delete(k); return false; }
     let s = suspeitos.get(k);
-    if (!s || Math.abs(px / s.px - 1) > 0.03) { s = { px, n: 1, t: agora, fora: undefined }; suspeitos.set(k, s); if (salto > SALTO_GRANDE) deFora(moeda).then((x) => { s.fora = x; }); return true; }
+    const concorda = s?.fora > 0 && Math.abs(px / s.fora - 1) < 0.1; // a outra bolsa também lá está: numa queda aos degraus não se fica à espera que pare
+    if (!concorda && (!s || Math.abs(px / s.px - 1) > 0.03)) { s = { px, n: 1, t: agora, fora: undefined }; suspeitos.set(k, s); deFora(moeda).then((x) => { s.fora = x; }); return true; }
     s.n++;
-    const bate = salto <= SALTO_GRANDE ? s.n >= 2 : s.fora === undefined ? false : s.fora === null ? s.n >= 4 && agora - s.t > 10000 : Math.abs(px / s.fora - 1) < 0.1;
+    const ha = agora - s.t, dura = s.n >= 4 && ha > 10000;
+    const bate = concorda || (salto > SALTO_GRANDE ? s.fora === null && dura : s.fora === null || (s.fora === undefined ? ha > 3000 : dura));
     if (bate) { suspeitos.delete(k); estranhos.delete(k); return false; }
     if (agora - s.t > 15000 && s.fora) estranhos.set(k, { px, fora: s.fora });
     if (agora - s.t > 60000) suspeitos.delete(k); // volta a perguntar-se

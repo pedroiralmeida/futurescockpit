@@ -45,14 +45,14 @@ class Praca:
         p = self.preco(sitio, moeda); return [[p * (1 - passo * (i + 1)), q / (p or 1)] for i in range(20)], [[p * (1 + passo * (i + 1)), q / (p or 1)] for i in range(20)]
 
     async def http(self, r):
-        u = U.urlparse(r.request.url); s = SITIOS.get(u.hostname, u.hostname); q = dict(U.parse_qsl(u.query)); self.pedidos.append((time.time(), s, u.path, q))
+        u = U.urlparse(r.request.url); s = SITIOS.get(u.hostname, u.hostname); q = dict(U.parse_qsl(u.query)); corpo = r.request.post_data_json if r.request.method != 'GET' and r.request.post_data else None
+        self.pedidos.append((time.time(), s, u.path, q, corpo))
         try:
             if s.endswith('.github.io'): return await r.continue_() # a app publicada: o que falha aqui são as bolsas, e não ela
             if self.morto(s): return await r.abort('connectionfailed')
             if s in self.calados: return
             if self.atraso: await asyncio.sleep(self.atraso)
             if s in self.lixo: return await r.fulfill(status=200, headers=CAB, body='<html>Em manutenção</html>')
-            corpo = r.request.post_data_json if r.request.method != 'GET' and r.request.post_data else None
             f = getattr(self, 'de_' + re.sub(r'\W', '_', s), None); d = f(u.path, q, corpo) if f else None
             if s == 'github' and self.github: st, d = self.github(u.path, r.request.method, corpo); return await r.fulfill(status=st, headers=CAB, body=json.dumps(d))
             if d is None: return await r.fulfill(status=404, headers=CAB, body='{}')
@@ -130,7 +130,7 @@ class Praca:
     def tique(self, moeda=None):
         """Manda já os preços de agora a quem está ligado"""
         for x in self.kraken:
-            for feed, p in list(x['quer']):
+            for feed, p in sorted(x['quer']): # o livro antes do preço mark, como numa bolsa a sério
                 if not moeda or p in ('', KRAKEN[moeda]): self._kraken(x, feed, p)
         for s, w in self.fluxos:
             if self.morto(s): continue

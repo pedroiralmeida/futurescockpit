@@ -1,6 +1,6 @@
 // O que pode estragar o ganho ou a perda de uma posição: preços sem sentido, a app fechada, registos estragados e dois dispositivos a mexer
 // ao mesmo tempo. A segunda metade faz milhares de operações ao acaso e confere que o dinheiro bate certo no fim.
-import { certo, perto, fim } from './base.mjs';
+import { certo, perto, fim, ouvem } from './base.mjs';
 const { usarMercados } = await import('../js/corretoras.js');
 const M = { corretoras: { kraken: { SOL: { s: 'PF_SOLUSD', lev: 10, mm: 0.05 }, BTC: { s: 'PF_XBTUSD', lev: 10, mm: 0.05 } }, hyperliquid: { SOL: { s: 'SOL', lev: 20, mm: 0.025 }, BTC: { s: 'BTC', lev: 40, mm: 0.0125 } } } };
 usarMercados(M);
@@ -63,6 +63,14 @@ localStorage.setItem = por; L.gravar(); certo('  e o aviso sai quando voltar a d
 // Dois separadores do mesmo browser: o que esteve parado não pode apagar o que o outro escreveu
 abrir(); const parado = copia(), outro = copia(); outro.sim.posicoes.nova = { ...structuredClone(boa), id: 'nova', moeda: 'BTC' }; L.receberTudo(parado); localStorage.setItem('futurescockpit.estado.v1', JSON.stringify(outro)); L.gravar('visto');
 certo('um separador parado grava: a posição que o outro abriu não se perde', !!JSON.parse(localStorage.getItem('futurescockpit.estado.v1')).sim.posicoes.nova && C.posicoes().length === 2);
+// Os dois gravam no mesmo instante, sem verem o que o outro escreveu: o segundo passa por cima, e o primeiro, quando recebe o aviso, volta a pôr o que falta
+{
+  const K = 'futurescockpit.estado.v1', la = () => JSON.parse(localStorage.getItem(K)); abrir(); L.gravar(); const p1 = C.posicoes()[0].id, comum = copia(), dele = structuredClone(comum); dele.sim.posicoes.dele = { ...structuredClone(boa), id: 'dele', moeda: 'BTC' };
+  C.ajustar(p1, { stop: 97 }, 100); let vezes = 0; const por2 = localStorage.setItem; localStorage.setItem = function (k, v) { if (k === K) vezes++; por2.call(this, k, v); };
+  const texto = JSON.stringify(dele); por2.call(localStorage, K, texto); ouvem.storage({ key: K, newValue: texto }); certo('dois separadores a gravar ao mesmo tempo: na memória ficam as duas coisas', C.posicoes().length === 2 && L.estado.sim.posicoes[p1].stop === 97);
+  await new Promise((ok) => setTimeout(ok, 300)); certo('  e no que está guardado também', la().sim.posicoes.dele && la().sim.posicoes[p1].stop === 97 && vezes === 1, [vezes, la().sim.posicoes[p1].stop]);
+  const igual = JSON.stringify(la()); ouvem.storage({ key: K, newValue: igual.replace('{"v":1', '{"v":1,"x":1') }); await new Promise((ok) => setTimeout(ok, 300)); certo('  o que já lá está não se grava outra vez', vezes === 1, vezes); localStorage.setItem = por2;
+}
 
 limpar(); for (const [i, tipo] of [['a', undefined], ['b', 'limite']]) L.porRegisto('ordens', { id: i, moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 90, valor: 100, alav: 3, estado: 'pendente', criada: 1, upd: 1, ...(tipo ? { tipo } : {}) }); certo('as ordens guardadas por versões antigas continuam a valer', C.ordens().length === 2, C.ordens().map((o) => o.id));
 
@@ -77,9 +85,16 @@ A = em(b0, () => C.recuperar('SOL', [vela(95, 95.5, 94, 95)]), T0 + 9000); B = e
 A = em(b0, () => L.recomecarSimulacao({ kraken: 500 }), T0 + 1000); B = em(b0, () => C.ajustar(id, { stop: 96 }, 104), T0 + 5000); certo('simulação recomeçada num: a posição não volta por o outro lhe ter mexido', junta(A, B).sim.posicoes[id].anulada === true);
 limpar(); const o = C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5, preco: 98 }), o0 = copia(); A = em(o0, () => C.cancelar(o.id), T0 + 1000); B = structuredClone(o0); B.sim.ordens[o.id].preco = 97; B.sim.ordens[o.id].upd = T0 + 5000; certo('ordem cancelada num e mexida no outro: fica cancelada', L.juntar(A, B).sim.ordens[o.id].estado === 'cancelada' && L.juntar(B, A).sim.ordens[o.id].estado === 'cancelada');
 A = em(o0, () => C.avaliar('kraken', 'SOL', 97.9), T0 + 1000); B = em(o0, () => C.avaliar('kraken', 'SOL', 97.5), T0 + 1500); j = L.juntar(A, B); certo('os dois executam a mesma ordem limite: uma posição só', Object.values(j.sim.posicoes).length === 1 && Object.values(j.sim.posicoes)[0].eventos.length === 1);
+// Num fecha-se a posição, e no outro, que ainda não sabe, a mesma ordem limite reforça-a em vez de abrir uma nova
+abrir(); const antiga = C.posicoes()[0].id, r1 = C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 600, alav: 3, preco: 99, partes: [{ que: 'alvo', preco: 108, parte: 0.5 }] }), nova = `p${r1.id}`, c0 = copia();
+A = em(c0, () => { C.fechar(antiga, 1, livro(104)); C.avaliar('kraken', 'SOL', 98.9, T0 + 2000); }, T0 + 1000); B = em(c0, () => C.avaliar('kraken', 'SOL', 98.95, T0 + 1500), T0 + 1500);
+certo('  (num abre-se outra posição, no outro reforça-se a antiga)', A.sim.posicoes[nova] && !B.sim.posicoes[nova] && B.sim.posicoes[antiga].eventos.length === 2); j = junta(A, B);
+certo('a mesma ordem numa posição em cada dispositivo: conta uma vez só', j.sim.posicoes[antiga].estado === 'fechada' && j.sim.posicoes[antiga].eventos.length === 2 && perto(j.sim.posicoes[antiga].realizado, A.sim.posicoes[antiga].realizado) && perto(j.sim.posicoes[nova].qtd, 600 / 99), j.sim.posicoes[antiga]);
+certo('  o alvo parcial dela fica na posição certa', j.sim.ordens[`${r1.id}-0`].pid === nova && L.juntar(B, A).sim.ordens[`${r1.id}-0`].pid === nova);
+const outraVez = (x, y) => JSON.stringify(L.juntar(x, y).sim) === JSON.stringify(x.sim); certo('  e juntar outra vez não muda nada', outraVez(j, j) && outraVez(j, L.juntar(B, A))); let vai = j; for (let i = 0; i < 6; i++) vai = L.juntar(vai, i % 2 ? A : B); certo('  nem com um dispositivo atrasado a mandar o antigo', vai.sim.posicoes[antiga].estado === 'fechada' && vai.sim.posicoes[antiga].eventos.length === 2 && (vai.sim.posicoes[antiga].upd || 0) <= (j.sim.posicoes[antiga].upd || 0) + 1, [vai.sim.posicoes[antiga].upd, j.sim.posicoes[antiga].upd]);
 
 // ---------- Ao acaso ----------
-let semente = 7; const acaso = () => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; }, um = (v) => v[Math.floor(acaso() * v.length)];
+let semente = Number(process.env.SEMENTE) || 7; const acaso = () => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; }, um = (v) => v[Math.floor(acaso() * v.length)];
 // O que tem de ser verdade em qualquer altura. Devolve o que estiver errado, ou ''.
 function conferir(e) {
   let soma = 0;
@@ -121,7 +136,7 @@ for (let volta = 0; volta < 400 && !erros.length; volta++) {
 certo(`400 contas ao acaso, ${fechadas} posições fechadas: o dinheiro bate sempre certo com o que aconteceu`, !erros.length && fechadas > 500, erros.slice(0, 3));
 
 // Três dispositivos a mexer na mesma conta, a sincronizar quando calha. No fim têm todos o mesmo, e nenhuma saída de uma posição se perdeu.
-erros = []; let perdidas = 0, juntas = 0;
+erros = []; let perdidas = 0, juntas = 0, dobradas = 0;
 for (let volta = 0; volta < 250 && !erros.length; volta++) {
   limpar(); let t = T0, px = 100, la = null; const g = Date.now; Date.now = () => t; const ds = [copia(), copia(), copia()], relogio = [0, 45000, -30000], fechou = new Map(), entradas = (x) => x.eventos.filter((e) => e.pnl === undefined).length;
   const sincronizar = (i) => { const x = la ? L.juntar(la, ds[i]) : ds[i]; ds[i] = structuredClone(L.juntar(ds[i], x)); la = structuredClone(x); juntas++; };
@@ -139,9 +154,10 @@ for (let volta = 0; volta < 250 && !erros.length; volta++) {
   }
   for (let k = 0; k < 4; k++) for (const i of [0, 1, 2]) sincronizar(i);
   const s = ds.map((d) => JSON.stringify([Object.entries(d.sim.posicoes).sort(), Object.entries(d.sim.ordens).sort()])); if (s[0] !== s[1] || s[1] !== s[2]) erros.push(`volta ${volta}: não ficaram iguais`);
+  const vezes = {}; for (const q of Object.values(ds[0].sim.posicoes)) for (const e of q.eventos || []) if (e.o && e.pnl === undefined) vezes[e.o] = (vezes[e.o] || 0) + 1; dobradas += Object.values(vezes).filter((n) => n > 1).length;
   const e = conferir(ds[0]); if (e) erros.push(`volta ${volta}, no fim: ${e}`); for (const [n, k] of fechou) { const x = ds[0].sim.posicoes[n]; if (x.estado !== 'fechada' && entradas(x) <= k) perdidas++; } // se outro dispositivo a reforçou sem este saber, o reforço fica aberto Date.now = g;
 }
-certo(`250 vezes três dispositivos ao mesmo tempo (${juntas} sincronizações): ficam iguais, com o dinheiro certo`, !erros.length, erros.slice(0, 3)); certo('  e nenhuma posição fechada voltou a abrir', perdidas === 0, perdidas);
+certo(`250 vezes três dispositivos ao mesmo tempo (${juntas} sincronizações): ficam iguais, com o dinheiro certo`, !erros.length, erros.slice(0, 3)); certo('  e nenhuma posição fechada voltou a abrir', perdidas === 0, perdidas); certo('  e nenhuma ordem contou em duas posições', dobradas === 0, dobradas);
 
 // O mesmo caminho do preço, visto em direto ou pelas velas com a app fechada: tem de acabar da mesma maneira
 let iguais = 0, casos = 0; const diferentes = [];

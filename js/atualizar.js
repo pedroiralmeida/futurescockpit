@@ -16,11 +16,10 @@ function tentar() {
 }
 
 // O service worker é que tem os ficheiros guardados: pergunta-se-lhe de que versão são. Se já não forem os desta página, falta recarregar.
+const perguntar = (o) => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = (e) => ok(String(e.data)); setTimeout(ok, 2000, ''); sw.controller.postMessage(o, [c.port2]); });
 async function comparar() {
-  const w = sw?.controller;
-  if (!w || ha) return;
-  const c = new MessageChannel();
-  const la = await new Promise((ok) => { c.port1.onmessage = (e) => ok(String(e.data)); setTimeout(ok, 2000, ''); w.postMessage('versao', [c.port2]); });
+  if (!sw?.controller || ha) return;
+  const la = await perguntar('versao');
   if (!la || la === minha) return;
   // Só se recarrega uma vez por cada versão: se não resolver, não se fica a recarregar para sempre
   try { if (sessionStorage.getItem('fc.versao') === la) return; sessionStorage.setItem('fc.versao', la); } catch { return; }
@@ -28,16 +27,18 @@ async function comparar() {
 }
 
 // Procura agora. Devolve 'nova', 'igual', 'erro' (sem rede) ou 'sem' (este browser não guarda a app, basta recarregar).
-export async function procurar() {
+// aMao: foi quem usa a app que carregou no botão. Se a mais nova não tinha aberto e se está na anterior, experimenta-se outra vez.
+export async function procurar(aMao = false) {
   if (!reg) return 'sem';
   ultima = Date.now();
   try { await reg.update(); } catch { return 'erro'; }
   vista = Date.now();
   const w = reg.installing || reg.waiting;
-  if (!w) return ha ? 'nova' : 'igual';
-  // Está a guardar os ficheiros novos
-  await new Promise((ok) => { const ver = () => { if (['activated', 'redundant'].includes(w.state)) ok(); }; w.addEventListener('statechange', ver); setTimeout(ok, 60000); ver(); });
-  return w.state === 'activated' ? 'nova' : 'erro';
+  if (!w) return ha || (aMao && sw.controller && (await perguntar('insistir')) === 'sim') ? 'nova' : 'igual';
+  // Está a guardar os ficheiros novos. Já guardados, o browser às vezes demora a passar para eles, se o service worker antigo ainda estiver ocupado: ao
+  // recarregar, passa.
+  await new Promise((ok) => { const ver = () => { if (['activated', 'redundant'].includes(w.state)) ok(); else if (w.state === 'installed') setTimeout(ok, 5000); }; w.addEventListener('statechange', ver); setTimeout(ok, 60000); ver(); });
+  return ['installed', 'activating', 'activated'].includes(w.state) ? 'nova' : 'erro';
 }
 
 // Esta versão abriu e já está a vigiar as posições: se a próxima não abrir, é a esta que se volta (ver sw.js)

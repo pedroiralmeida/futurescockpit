@@ -3,7 +3,7 @@
 // servidor e afins.
 import { emissor, adiar, dormir } from './util.js';
 import { NIVEIS } from './calculos.js';
-import { objeto, maisNovo, juntarPosicao, juntarOrdem } from './registos.js';
+import { objeto, maisNovo, juntarPosicao, juntarOrdem, umaVezSo } from './registos.js';
 import { guardarCopia, lerCopia } from './copia.js';
 import { relogio, agora } from './hora.js';
 
@@ -135,9 +135,11 @@ export function juntar(a, b) {
     for (const [k, v] of Object.entries(y)) out[k] = !out[k] ? v : JSON.stringify(out[k]) === JSON.stringify(v) ? out[k] : escolher(out[k], v); // quase todos são iguais nos dois lados
     return out;
   };
+  const posicoes = mapa(a.sim.posicoes, b.sim.posicoes, juntarPosicao), ordens = mapa(a.sim.ordens, b.sim.ordens, juntarOrdem);
+  umaVezSo(posicoes, ordens);
   return {
     v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos), wallets: mapa(a.wallets, b.wallets),
-    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes: mapa(a.sim.posicoes, b.sim.posicoes, juntarPosicao), ordens: mapa(a.sim.ordens, b.sim.ordens, juntarOrdem), transf: mapa(a.sim.transf, b.sim.transf),
+    sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes, ordens, transf: mapa(a.sim.transf, b.sim.transf),
       visto: Math.max(a.sim.visto, b.sim.visto), vistos: mapa(a.sim.vistos, b.sim.vistos, Math.max) },
   };
 }
@@ -149,12 +151,18 @@ export function receber(outro) {
   if (semHora(estado) !== antes) gravar('sync'); else guardar(); // se só mudou a hora, não há nada para redesenhar
 }
 
-// Outro separador deste browser mudou os dados
+// Outro separador deste browser mudou os dados. Se os dois gravaram no mesmo instante, o segundo passou por cima do que o primeiro tinha mudado: quem
+// ainda o sabe volta a gravar. (Fica a ordem do que lá está, para dois textos com o mesmo se poderem comparar.)
+const repor = adiar(guardar, 50 + Math.random() * 150);
 function doOutro(t) {
   if (!t || t === escrito) return;
   const antes = semHora(estado);
-  try { estado = juntar(estado, JSON.parse(t)); escrito = t; } catch { return; }
-  if (semHora(estado) !== antes) mudou.emitir('sync');
+  let la;
+  try { la = completar(JSON.parse(t)); } catch { return; }
+  estado = juntar(la, estado); escrito = t;
+  const ficou = semHora(estado);
+  if (ficou !== antes) mudou.emitir('sync');
+  if (ficou !== semHora(la)) repor();
 }
 globalThis.addEventListener?.('storage', (e) => { if (e.key === CHAVE) doOutro(e.newValue); });
 globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) doOutro(tirar(CHAVE)); }); // parado, este pode não ter recebido o aviso

@@ -39,6 +39,7 @@ serve cada ficheiro: lê-o antes de mexer.
 - `testes/vigia.test.mjs` compara centenas de sessões com avarias ao acaso com uma em que nunca se deixou de olhar: têm de acabar iguais.
   `SEMENTE=5 VOLTAS=500 node testes/vigia.test.mjs` corre outras.
 - `testes/ausencia.test.mjs` faz o mesmo com ausências de dias e meses, com os limites de velas de cada corretora (`SEMENTE=5 CASOS=500`).
+- `testes/saltos.test.mjs` tem um simulador à parte que anda pelo caminho do preço: a app tem de acabar no mesmo sítio, em direto e pelas velas.
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
   `servidor/requirements.txt`; sem isso, passa à frente.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
@@ -68,8 +69,11 @@ serve cada ficheiro: lê-o antes de mexer.
   antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
 - Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o
   outro, e só se refazem quando se passa por ali.
+- Num salto do preço, faz-se uma coisa de cada vez, da mais perto para a mais longe (`contra` e `aFavor`, em `js/conta.js`). O direto e as velas passam
+  pelo mesmo sítio, e pode haver duas posições iguais, se dois dispositivos abriram a mesma moeda ao mesmo tempo.
 - Cada coisa que acontece a uma posição é um acontecimento em `eventos`, com nome próprio (`o` ou `k`). Juntar dois dispositivos é juntar os
-  acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras.
+  acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras. Uma ordem de entrada conta numa posição só, mesmo que dois dispositivos a
+  tenham posto em posições diferentes (`umaVezSo`).
 - As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
 - No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. O que está a meio fica escrito no ficheiro antes de a ordem seguir.
 - Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave

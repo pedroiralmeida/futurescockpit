@@ -111,12 +111,14 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
           aviso(`Ordem posta: fechar ${fr === 1 ? 'tudo' : dizerFr} de ${p.moeda} a ${preco(px, casas)}.`, 'bom');
         } else {
           const x = await contas.fechar(p, fr);
-          if (!contas.real()) { const u = x.eventos.at(-1); aviso(`${p.moeda}: fechaste ${dizerFr} a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau'); } else aviso(`Ordem para fechar ${dizerFr} enviada.`);
+          if (!contas.real()) { const u = x.eventos.at(-1); if (u.motivo === 'liquidada') aviso(`${p.moeda}: o preço já tinha passado a liquidação. A posição foi liquidada e a margem perdeu-se.`, 'mau'); else aviso(`${p.moeda}: fechaste ${dizerFr} a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau'); } else aviso(`Ordem para fechar ${dizerFr} enviada.`);
         }
       } catch (e) { erro.textContent = e.message; return false; }
       return true;
     }]]);
     botao = d.querySelector('.d-fim .cta');
+    d.addEventListener('close', contas.preparar(p.corretora, p.moeda), { once: true });
+    botao.addEventListener('pointerdown', () => { if (como.valor === 'mercado') contas.adiantar(p.corretora, p.moeda); });
     dizer();
   }
 

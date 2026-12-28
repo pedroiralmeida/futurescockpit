@@ -254,10 +254,22 @@ function arrumar(livro, m) {
   return { compras: porUnidade(compras, e), vendas: porUnidade(vendas, e), t: Date.now() };
 }
 
+// Para uma ordem que está quase a ser dada. O livro da Kraken vem em direto: segue-se enquanto a janela da ordem está aberta (devolve quem o larga). Às
+// outras pergunta-se quando o dedo toca no botão: ao levantar-se, a resposta já vem a caminho. Passado um segundo já não serve, e pergunta-se outra vez.
+export function prepararLivro(idc, moeda) { const m = idc === 'kraken' && mercadoEm(idc, moeda); return m ? kraken.pedirCanal('book', m.s) : () => {}; }
+const adiantados = new Map();
+export function adiantarLivro(idc, moeda) {
+  if (idc === 'kraken' || !mercadoEm(idc, moeda)) return;
+  const livro = livroAgora(idc, moeda); livro.catch(() => { /* diz-se a quem o vier buscar */ });
+  adiantados.set(`${idc}|${moeda}`, { t: performance.now(), livro });
+}
+
 // Livro de uma moeda numa corretora, neste instante
 export async function livroAgora(idc, moeda) {
-  const m = mercadoEm(idc, moeda);
+  const m = mercadoEm(idc, moeda), k = `${idc}|${moeda}`, x = adiantados.get(k);
   if (!m) throw new Error(`${moeda} não existe na ${nomeCorretora(idc)}`);
+  adiantados.delete(k);
+  if (x && performance.now() - x.t < 1000) return x.livro;
   if (idc !== 'kraken') {
     // Uma falha passageira não pode impedir de fechar uma posição: tenta três vezes
     for (let i = 0; ; i++) {
@@ -271,10 +283,10 @@ export async function livroAgora(idc, moeda) {
   const largar = kraken.pedirCanal('book', m.s);
   kraken.acordar();
   try {
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 120; i++) {
       const l = kraken.livro(m.s);
       if (l) return arrumar(l, m);
-      await new Promise((r) => setTimeout(r, 100));
+      await dormir(i < 50 ? 20 : 100);
     }
     throw new Error('A Kraken não respondeu. Tenta outra vez daqui a uns segundos.');
   } finally { setTimeout(largar, 1500); }
@@ -286,14 +298,15 @@ export function seguirLivro(idc, moeda, cb) {
   if (!m) return () => {};
   let parado = false, relogio;
   if (idc === 'kraken') {
-    const largar = kraken.pedirCanal('book', m.s);
-    const inicio = Date.now();
-    relogio = setInterval(() => {
-      if (document.hidden) return;
-      const l = kraken.livro(m.s);
-      if (l) cb(arrumar(l, m)); else if (Date.now() - inicio > 8000) cb(null, new Error('sem resposta'));
-    }, 700);
-    return () => { parado = true; clearInterval(relogio); largar(); };
+    const largar = kraken.pedirCanal('book', m.s), inicio = Date.now();
+    let teve = false;
+    const volta = () => {
+      const l = !document.hidden && kraken.livro(m.s), ha = Date.now() - inicio;
+      if (l) { teve = true; cb(arrumar(l, m)); } else if (!document.hidden && ha > 8000) cb(null, new Error('sem resposta'));
+      if (!parado) relogio = setTimeout(volta, teve || ha > 3000 ? 700 : 40); // o primeiro mostra-se mal chega
+    };
+    relogio = setTimeout(volta, 0);
+    return () => { parado = true; clearTimeout(relogio); largar(); };
   }
   // A Lighter só deixa fazer 60 pedidos por minuto
   const intervalo = idc === 'lighter' ? 4000 : 2500;

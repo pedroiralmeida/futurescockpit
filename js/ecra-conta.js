@@ -155,7 +155,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   function blocoVersao() {
     const b = el('button.simples', { onclick: async () => {
       b.disabled = true; b.textContent = 'A procurar…';
-      const r = await procurar();
+      const r = await procurar(true);
       if (r === 'nova' || r === 'sem') return location.reload();
       b.disabled = false; b.textContent = 'Atualizar';
       if (r === 'erro') aviso('Não consegui procurar uma versão nova. Vê se tens internet.', 'erro'); else aviso(`Já tens a versão mais recente, a ${versao}.`, 'bom');

@@ -3,7 +3,7 @@
 import { estado, local } from './loja.js';
 import * as sim from './conta.js';
 import * as srv from './servidor.js';
-import { IDS, livroAgora } from './corretoras.js';
+import { IDS, livroAgora, prepararLivro, adiantarLivro } from './corretoras.js';
 import { precoDaLista } from './mercado.js';
 import { wallets, eWallet } from './wallets.js';
 import { agora } from './hora.js';
@@ -62,6 +62,11 @@ export const emAberto = (id) => posicoes().filter((p) => p.corretora === id).red
 export const todas = () => { const a = ativas(); return [...a, ...IDS.filter((id) => !a.includes(id) && saldo(id) > 0.5), ...wallets().map((w) => w.id)]; };
 // Tudo o que há nelas, com o que as posições abertas estão a ganhar ou a perder
 export const total = () => todas().reduce((s, id) => s + saldo(id) + (eWallet(id) ? 0 : emAberto(id)), 0);
+
+// Para a ordem sair mais depressa: preparar, ao abrir a janela dela (devolve quem larga o que se pediu); adiantar, quando o dedo toca no botão. Na conta
+// real não é preciso, é o servidor que fala com a corretora.
+export const preparar = (idc, moeda) => (real() ? () => {} : prepararLivro(idc, moeda));
+export const adiantar = (idc, moeda) => { if (idc && !real()) adiantarLivro(idc, moeda); };
 
 export async function abrir(o) {
   if (real()) return srv.abrir(o);

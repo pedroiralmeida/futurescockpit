@@ -30,6 +30,14 @@ export function precoLiquidacao({ lado, entrada, alav, corretora, moeda, mm: ant
   const p = lado === 'long' ? (entrada * (1 - 1 / alav)) / (1 - mm) : (entrada * (1 + 1 / alav)) / (1 + mm);
   return p > 0 ? p : 0;
 }
+// Com que entrada e com que alavancagem fica uma posição (ja) depois de uma ordem do mesmo lado. A corretora junta as duas, e a liquidação é a da soma.
+export function comReforco(ja, { lado, corretora, moeda, valor, alav }, px) {
+  if (!ja) return { lado, corretora, moeda, entrada: px, alav };
+  const v = valor > 0 ? valor : 0, qtd = ja.qtd + v / px, entrada = (ja.entrada * ja.qtd + v) / qtd;
+  return { ...ja, qtd, entrada, alav: (entrada * qtd) / (ja.margem + v / alav) };
+}
+// O stop que já lá está, se depois da ordem a liquidação passar para antes dele
+export const stopTarde = (ja, liq) => (ja?.stop && liq > 0 && sinal(ja.lado) * (ja.stop - liq) <= 0 ? `Com esta ordem, a liquidação da posição (${preco(liq)}) fica antes do stop que ela tem (${preco(ja.stop)}): ele nunca chegaria a disparar. Baixa a alavancagem ou põe um stop mais perto.` : '');
 // Preço em que a posição sai a zero depois de pagas as duas comissões
 export function precoSemPerda(p) {
   const t = taxasDe(p.corretora, p.moeda).taker, s = sinal(p.lado);
@@ -151,31 +159,31 @@ function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, partes, preco
   const ja = posicoes().find((p) => p.moeda === moeda && p.corretora === corretora && p.lado === lado);
   const ev = { t, tipo: ja ? 'reforço' : 'abrir', qtd, preco: px, comissao, margem: ja ? valor / alav : (px * qtd) / alav, ...(oid ? { o: oid } : { k: novoId() }) };
   if (ja) {
-    const p = structuredClone(ja);
-    p.entrada = (p.entrada * p.qtd + px * qtd) / (p.qtd + qtd);
+    const p = structuredClone(ja), { entrada, alav: media } = comReforco(ja, { valor, alav }, px);
     p.qtd += qtd; p.margem += valor / alav; p.comissoes += comissao;
-    p.alav = (p.entrada * p.qtd) / p.margem;
+    p.entrada = entrada; p.alav = media;
     if (stop) p.stop = stop;
     if (alvo) p.alvo = alvo;
     p.eventos.push(ev);
-    mexer(p); porPartes(p, partes, qtd, oid); gravar();
+    mexer(p); porPartes(p, partes, qtd, oid, t); gravar();
     return p;
   }
   const p = { id: oid ? `p${oid}` : novoId(), moeda, lado, corretora, alav, qtd, entrada: px, margem: (px * qtd) / alav, stop: stop || null, alvo: alvo || null,
     aberta: t, estado: 'aberta', comissoes: comissao, realizado: 0, funding: [], eventos: [ev], razao: razao || '', mm: mercadoEm(corretora, moeda)?.mm ?? null };
-  mexer(p); porPartes(p, partes, qtd, oid); gravar();
+  mexer(p); porPartes(p, partes, qtd, oid, t); gravar();
   return p;
 }
-const novaSaida = (p, que, px, qtd, id = novoId()) => {
-  const tipo = que === 'alvo' ? 'fecho' : 'stop', t = agora();
-  return porRegisto('ordens', { id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, upd: t });
+// t: quando começou a valer. Numa ordem que entrou com a app fechada é a hora a que ela entrou, e não a de agora: o preço pode já ter lá passado.
+const novaSaida = (p, que, px, qtd, id = novoId(), t = agora()) => {
+  const tipo = que === 'alvo' ? 'fecho' : 'stop';
+  return porRegisto('ordens', { id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, upd: agora() });
 };
-function porPartes(p, partes, qtd, oid) { (partes || []).forEach((x, i) => novaSaida(p, x.que, x.preco, qtd * x.parte, oid ? `${oid}-${i}` : undefined)); }
+function porPartes(p, partes, qtd, oid, t) { (partes || []).forEach((x, i) => novaSaida(p, x.que, x.preco, qtd * x.parte, oid ? `${oid}-${i}` : undefined, t)); }
 
 // Os stops e alvos com que se abre: os que fecham tudo e os que fecham uma parte
 function validarTudo(o, ref) {
-  const liq = precoLiquidacao({ ...o, entrada: ref }), partes = o.partes || [];
-  return validarSaidas(o.lado, ref, o, liq) || partes.map((x) => validarSaidas(o.lado, ref, { [x.que]: x.preco }, liq)).find(Boolean) || somaDemais(partes, 1);
+  const ja = posicoes().find((p) => p.moeda === o.moeda && p.corretora === o.corretora && p.lado === o.lado), liq = precoLiquidacao(comReforco(ja, o, ref)), partes = o.partes || [];
+  return validarSaidas(o.lado, ref, o, liq) || partes.map((x) => validarSaidas(o.lado, ref, { [x.que]: x.preco }, liq)).find(Boolean) || (!o.stop && stopTarde(ja, liq)) || somaDemais(partes, 1);
 }
 // Dos stops parciais, e dos alvos parciais, não se pode fechar mais do que a posição. 'tudo' é o tamanho dela, na mesma unidade das partes.
 export function somaDemais(partes, tudo) {
@@ -260,6 +268,9 @@ export function fechar(pid, fracao, livro, estimado) {
   const qtd = p.qtd * fracao;
   const x = executarQtd(p.lado === 'long' ? livro.compras : livro.vendas, qtd);
   if (!x) throw new Error(`Na ${nomeCorretora(p.corretora)} não há ordens que cheguem para fechar isto agora.`);
+  // Num salto do preço pode-se carregar em Fechar antes de chegar o preço que a liquida. Com margem isolada nunca se perde mais do que ela.
+  const liq = precoLiquidacao(p);
+  if (liq > 0 && sinal(p.lado) * (x.preco - liq) <= 0) return liquidar(p, liq, { estimado });
   return sair(p, qtd, x.preco, 'fechada por ti', { estimado });
 }
 
@@ -356,36 +367,58 @@ export function avaliar(corretora, moeda, marca, t = agora(), livro = null) {
   if (!precoBom(marca)) return feito;
   // Fora destes limites, o livro não é deste preço (é mais antigo, ou de outra coisa): conta o mark
   const aMercado = (p, qtd) => { const x = livro && executarQtd(p.lado === 'long' ? livro.compras : livro.vendas, qtd)?.preco; return x > 0 && Math.abs(x / marca - 1) < 0.03 ? x : marca; };
-  for (const p of posicoes()) {
-    if (p.corretora !== corretora || p.moeda !== moeda) continue;
-    const s = sinal(p.lado), liq = precoLiquidacao(p), passouLiq = liq > 0 && s * (marca - liq) <= 0;
-    // O stop fica sempre antes da liquidação. Se o preço deu um salto por cima dos dois, a corretora tinha saído no stop: não se perde a
-    // margem toda, mas conta-se o pior preço a que ele podia ter executado.
-    if (p.stop && s * (marca - p.stop) <= 0) feito.push({ p: sair(p, p.qtd, passouLiq ? liq : aMercado(p, p.qtd), 'stop', { t }), que: 'stop' });
-    else if (passouLiq) feito.push({ p: liquidar(p, liq, { t }), que: 'liquidada' });
-    else {
-      // Os stops parciais por que o preço já passou, do primeiro que encontrou para o último
-      for (const o of stops(p.id).sort((a, b) => s * (b.preco - a.preco))) {
-        if (s * (marca - o.preco) > 0) break;
-        const q = executarSaida(o, t, { px: aMercado(p, Math.min(o.qtd, estado.sim.posicoes[p.id].qtd)) });
-        if (q) feito.push({ p: q, que: 'stopParte' });
-      }
-      // Do lado do lucro o preço passa pelos alvos parciais pela ordem em que os encontra, e pelo alvo quando lá chega.
-      // Um alvo parcial para lá do alvo já não executa: o alvo fecha tudo antes.
-      for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
-        if (s * (marca - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) break;
-        const q = executarSaida(o, t);
-        if (q) feito.push({ p: q, que: 'fecho' });
-      }
-      const q = estado.sim.posicoes[p.id];
-      if (aberta(q) && q.alvo && s * (marca - q.alvo) >= 0) feito.push({ p: sair(q, q.qtd, q.alvo, 'alvo', { t }), que: 'alvo' });
-    }
-  }
-  for (const o of ordens()) {
-    if (o.corretora !== corretora || o.moeda !== moeda || deSaida(o)) continue;
-    if (sinal(o.lado) * (marca - o.preco) <= 0) { const p = executarLimite(o, t); if (p) feito.push({ p, que: 'limite' }); }
-  }
+  // O stop fica sempre antes da liquidação. Se o preço deu um salto por cima dos dois, a corretora tinha saído no stop: não se perde a
+  // margem toda, mas conta-se o pior preço a que ele podia ter executado.
+  const saida = (p, px, qtd) => { const liq = precoLiquidacao(p); return liq > 0 && sinal(p.lado) * (marca - liq) <= 0 ? liq : aMercado(p, qtd); };
+  const como = { serve: (x) => x.corretora === corretora && x.moeda === moeda, saida, t, feito, entrou: new Set(), deUmaVez: true };
+  for (const lado of ['long', 'short']) { contra(lado, marca, como); aFavor(lado, marca, como); }
   return feito;
+}
+
+// O que o preço encontra quando anda contra um dos lados, do mais perto para o mais longe: as ordens de entrada desse lado, os stops parciais, o
+// stop e a liquidação. A ordem conta: um reforço que fica antes do stop entra na posição e sai com ela; um que fica depois abre outra, que até pode
+// sair logo no stop dela. Por isso faz-se uma coisa de cada vez, e volta-se a ver o que há.
+//   ate               até onde o preço foi
+//   serve(x)          se esta posição ou esta ordem entra na conta
+//   saida(p, px, qtd) a que preço sai um stop posto em px
+//   feito, entrou     o que aconteceu, e as posições em que se entrou agora
+//   extra             o que se junta a cada acontecimento
+//   deUmaVez          em direto, tudo sai ao preço desse instante: os stops parciais logo antes do stop fecham-se com ele, numa vez só
+function contra(lado, ate, { serve, saida, t, feito, entrou, extra = {}, deUmaVez = false }) {
+  const s = sinal(lado), chegou = (px) => px > 0 && s * (ate - px) <= 0;
+  for (;;) {
+    const passos = [];
+    for (const o of ordens()) if (o.lado === lado && !deSaida(o) && serve(o) && chegou(o.preco)) passos.push({ px: o.preco, faz() { const q = executarLimite(o, t); if (q) { entrou.add(q.id); feito.push({ p: q, que: 'limite' }); } } });
+    // Quase sempre há só uma. Podem ser duas, se dois dispositivos abriram a mesma moeda ao mesmo tempo.
+    for (const p of posicoes()) {
+      if (p.lado !== lado || !serve(p)) continue;
+      for (const o of stops(p.id)) if (serve(o) && chegou(o.preco) && !(p.stop && s * (o.preco - p.stop) <= 0)) passos.push({ px: o.preco, de: p.id, parte: true, faz() { const q = executarSaida(o, t, { px: saida(p, o.preco, Math.min(o.qtd, p.qtd)), ...extra }); if (q) feito.push({ p: q, que: 'stopParte' }); } });
+      if (chegou(p.stop)) passos.push({ px: p.stop, de: p.id, tudo: true, faz() { feito.push({ p: sair(p, p.qtd, saida(p, p.stop, p.qtd), 'stop', { t, ...extra }), que: 'stop' }); } });
+      const liq = precoLiquidacao(p); // um reforço pode trazê-la para antes do stop
+      if (chegou(liq)) passos.push({ px: liq, de: p.id, faz() { feito.push({ p: liquidar(p, liq, { t, ...extra }), que: 'liquidada' }); } });
+    }
+    if (!passos.length) return;
+    passos.sort((a, b) => s * (b.px - a.px));
+    // O que vem a seguir para a mesma posição: as saídas de outra não contam, mas uma ordem de entrada sim, porque pode reforçá-la
+    const [x] = passos, y = deUmaVez && x.parte && passos.find((z) => !z.de || (z.de === x.de && !z.parte));
+    (y?.tudo ? y : x).faz();
+  }
+}
+// Do lado do lucro, o preço passa pelos alvos parciais pela ordem em que os encontra, e pelo alvo quando lá chega. Um alvo parcial para lá do alvo
+// já não executa: o alvo fecha tudo antes. Numa posição em que se entrou agora, não se sabe se o topo foi antes ou depois: um ganho que pode não ter
+// existido não conta.
+function aFavor(lado, ate, { serve, t, feito, entrou, extra = {} }) {
+  const s = sinal(lado);
+  for (const p of posicoes()) {
+    if (p.lado !== lado || !serve(p) || entrou.has(p.id)) continue;
+    for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
+      if (!serve(o) || s * (ate - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) continue;
+      const q = executarSaida(o, t, extra);
+      if (q) feito.push({ p: q, que: 'fecho' });
+    }
+    const q = estado.sim.posicoes[p.id];
+    if (aberta(q) && q.alvo && s * (ate - q.alvo) >= 0) feito.push({ p: sair(q, q.qtd, q.alvo, 'alvo', { t, ...extra }), que: 'alvo' });
+  }
 }
 function executarLimite(o, t) {
   mexerOrdem(o, { estado: 'feita' });
@@ -408,37 +441,11 @@ export function recuperar(moeda, velas, corretora = null) {
   const feito = [], desde = new Map([...posicoes(), ...ordens()].map((x) => [x.id, x.upd || 0])), cedo = (x, t) => t < Math.max(x.aberta || x.criada || 0, desde.get(x.id) || 0);
   for (const v of velas) {
     if (![v.o, v.h, v.l].every(precoBom)) continue;
-    const t = v.t * 1000, entrou = new Set(); // as posições em que se entrou nesta mesma vela
-    for (const o of ordens()) {
-      if (!daqui(o) || cedo(o, t) || deSaida(o)) continue;
-      if (o.lado === 'long' ? v.l <= o.preco : v.h >= o.preco) { const p = executarLimite(o, t); if (p) { entrou.add(p.id); feito.push({ p, que: 'limite' }); } }
-    }
-    for (const p of posicoes()) {
-      if (!daqui(p) || cedo(p, t)) continue;
-      const longo = p.lado === 'long', liq = precoLiquidacao(p);
-      const contra = longo ? v.l : v.h, favor = longo ? v.h : v.l, s = sinal(p.lado);
-      const extra = { t, estimado: true }, saiu = (px) => { const q = s * (v.o - px) < 0 ? v.o : px; return liq > 0 && s * (q - liq) < 0 ? liq : q; }; // a vela pode já abrir para lá do stop, mas nunca se perde mais do que a margem
-      // A cair para o stop, o preço passa primeiro pelos stops parciais que ficam antes dele
-      for (const o of stops(p.id).sort((a, b) => s * (b.preco - a.preco))) {
-        if (cedo(o, t) || s * (contra - o.preco) > 0 || (p.stop && s * (o.preco - p.stop) <= 0)) continue;
-        const q = executarSaida(o, t, { px: saiu(o.preco), estimado: true });
-        if (q) feito.push({ p: q, que: 'stopParte' });
-      }
-      const r = estado.sim.posicoes[p.id];
-      if (!aberta(r)) continue;
-      if (r.stop && s * (contra - r.stop) <= 0) feito.push({ p: sair(r, r.qtd, saiu(r.stop), 'stop', extra), que: 'stop' });
-      else if (liq > 0 && s * (contra - liq) <= 0) feito.push({ p: liquidar(r, liq, extra), que: 'liquidada' });
-      else if (!entrou.has(p.id)) { // na vela em que se entrou, não se sabe se o topo foi antes ou depois: um ganho que pode não ter existido não conta
-        // Do lado do lucro, o preço passa primeiro pelas ordens de fecho que ficam antes do alvo, e só depois pelo alvo
-        for (const o of fechos(p.id).sort((a, b) => s * (a.preco - b.preco))) {
-          if (cedo(o, t) || s * (favor - o.preco) < 0 || (p.alvo && s * (o.preco - p.alvo) > 0)) continue;
-          const q = executarSaida(o, t, { estimado: true });
-          if (q) feito.push({ p: q, que: 'fecho' });
-        }
-        const q = estado.sim.posicoes[p.id];
-        if (aberta(q) && q.alvo && s * (favor - q.alvo) >= 0) feito.push({ p: sair(q, q.qtd, q.alvo, 'alvo', extra), que: 'alvo' });
-      }
-    }
+    const t = v.t * 1000, entrou = new Set(), serve = (x) => daqui(x) && !cedo(x, t);
+    // A vela pode já abrir para lá do stop, mas nunca se perde mais do que a margem
+    const saida = (p, px) => { const s = sinal(p.lado), liq = precoLiquidacao(p), q = s * (v.o - px) < 0 ? v.o : px; return liq > 0 && s * (q - liq) < 0 ? liq : q; };
+    const como = { serve, saida, t, feito, entrou, extra: { estimado: true } };
+    for (const [lado, mau, bom] of [['long', v.l, v.h], ['short', v.h, v.l]]) { contra(lado, mau, como); aFavor(lado, bom, como); }
   }
   return feito;
 }

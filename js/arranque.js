@@ -15,7 +15,11 @@
     tratado = true; console.error('A app não abriu:', motivo);
     // A primeira vez pode ter sido só a rede. Sem a app guardada e sem rede, recarregar deixava o ecrã de erro do browser.
     if (!nota('fc.arranque') && (sw() || navigator.onLine)) { nota('fc.arranque', '1'); return setTimeout(() => location.reload(), 1200); }
-    if (sw() && nota('fc.arranque') === '1' && (await perguntar('recuar')) === 'sim') { nota('fc.arranque', '2'); return location.reload(); }
+    if (sw() && nota('fc.arranque') === '1') {
+      const r = await perguntar(nota('fc.outra') ? 'recuar mesmo' : 'recuar');
+      if (r === 'outra') { nota('fc.outra', '1'); return location.reload(); } // entretanto entrou outra versão, talvez a que corrige esta: experimenta-se
+      if (r === 'sim') { nota('fc.arranque', '2'); return location.reload(); }
+    }
     mostrar(motivo);
   }
 
@@ -49,8 +53,9 @@
   }
 
   // Um ficheiro que não chega (ou um que ele pede) dá erro no próprio <script>. Um erro no código chega aqui sem alvo, mas também chegam os de
-  // coisas que não são da app (extensões do browser): só contam se, ao fim de uns segundos, ela não tiver mesmo aberto.
-  addEventListener('error', (e) => { if (e.target === window) setTimeout(falhou, 4000, e.message); else if (e.target.tagName === 'SCRIPT') falhou(e.target.src); }, true);
+  // coisas que não são da app (extensões do browser): só contam os dela, e se ao fim de uns segundos não tiver mesmo aberto.
+  const nosso = (f) => String(f || '').startsWith(new URL('./', location.href).href);
+  addEventListener('error', (e) => { if (e.target !== window) { if (e.target.tagName === 'SCRIPT') falhou(e.target.src); } else if (nosso(e.filename)) setTimeout(falhou, 4000, e.message); }, true);
   setTimeout(() => { if (!pronta() && !tratado) mostrar('demora'); }, DEMORA);
-  new MutationObserver((_, o) => { if (!pronta()) return; o.disconnect(); nota('fc.arranque', ''); const a = document.getElementById('avaria'); if (a) a.remove(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-pronta'] });
+  new MutationObserver((_, o) => { if (!pronta()) return; o.disconnect(); nota('fc.arranque', ''); nota('fc.outra', ''); const a = document.getElementById('avaria'); if (a) a.remove(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-pronta'] });
 })();

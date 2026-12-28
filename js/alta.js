@@ -21,7 +21,7 @@ export const OPCOES = {
   capDura: 12, // de quantas em quantas horas se volta a perguntar pelas moedas em circulação
   desenho: 4, // cada ponto do desenho são 4 horas
   dias: 14, diasMin: 5, // dias que contam para o que a moeda mexe; com menos do que o mínimo, não se diz
-  aoMesmoTempo: 6, esperaHl: 2, // ver fila.js
+  aoMesmoTempo: 12, esperaHl: 2, // ver fila.js
 };
 
 // Quanto o preço anda por dia, em média. velas: diárias, da mais antiga para a mais nova. A de hoje, que ainda está a formar-se, não conta.

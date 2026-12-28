@@ -3,7 +3,7 @@ import { el, por, porClasse, porAtributo, porFilhos, porContas, mira, num, preco
 import { CORRETORAS, corretorasDe, mercadoEm, nomeCorretora, seguirLivro, taxasDe } from './corretoras.js';
 import { escolher as escolherCorretora, meio } from './rota.js';
 import { estado } from './loja.js';
-import { precoLiquidacao, validarSaidas, paraLa } from './conta.js';
+import { precoLiquidacao, comReforco, stopTarde, validarSaidas, paraLa } from './conta.js';
 import * as contas from './contas.js';
 import { regua } from './regua.js';
 import { grupoSaidas, repartir, NOMES } from './saidas.js';
@@ -44,7 +44,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
   const vAlav = el('output', {}, '');
   const lCorretoras = el('div.corretoras', { role: 'radiogroup', 'aria-label': 'Corretora' });
   const razao = el('p.o-razao'), erro = el('p.o-erro', { role: 'status' }), resolver = el('button.simples', { type: 'button', hidden: true }), dl = el('dl.contas'), r = regua();
-  const botao = el('button.cta', { onclick: enviar });
+  const botao = el('button.cta', { onclick: enviar, onpointerdown: () => contas.adiantar(escolha?.id, f.moeda) });
   const titulo = el('h2');
 
   raiz.append(
@@ -114,9 +114,11 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     const id = escolha.id || manual || ids[0], m = id && mercadoEm(id, f.moeda), x = escolha.lista.find((y) => y.id === id), v = x?.valor ?? pedido, alav = x?.alav ?? f.alav;
     por(vAlav, escolha.id && x?.menos ? `${f.alav}x, mas ${alav}x na ${nomeCorretora(id)}` : `${f.alav}x`);
     const entradaPx = f.tipo === 'limite' ? p : x?.custo?.preco || p;
-    const liq = m && p ? precoLiquidacao({ lado: f.lado, entrada: entradaPx, alav, corretora: id, moeda: f.moeda }) : 0;
+    // Num reforço as duas passam a ser uma só, e a liquidação é a da posição toda. Na conta real fica com a alavancagem que ela já tem.
+    const ja = m && contas.posicoes().find((q) => q.moeda === f.moeda && q.lado === f.lado && q.corretora === id);
+    const liq = m && p ? precoLiquidacao(comReforco(ja, { lado: f.lado, corretora: id, moeda: f.moeda, valor: v, alav: ja && contas.real() ? ja.alav : alav }, entradaPx)) : 0;
     const S = sai.stop.ler(), A = sai.alvo.ler(), rS = repartir(S), rA = repartir(A), ultimo = (rs, s) => (rs.length ? rs.map((x) => x[0]).sort((a, b) => s * sinal() * (a - b))[0] : null);
-    r.atualizar({ lado: f.lado, entrada: entradaPx, atual: p, stop: ultimo(rS, 1), alvo: ultimo(rA, -1), liq, casas: casas() });
+    r.atualizar({ lado: f.lado, entrada: entradaPx, atual: p, stop: ultimo(rS, 1) ?? ja?.stop, alvo: ultimo(rA, -1) ?? ja?.alvo, liq, casas: casas() });
 
     const taxas = id ? taxasDe(id, f.moeda) : { maker: 0, taker: 0 }, tAbrir = f.tipo === 'limite' ? taxas.maker : taxas.taker;
     // O que dá fechar uma parte da posição a esse preço, já com a comissão de a abrir e a de a fechar
@@ -124,14 +126,15 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     const somar = (rs) => (rs.length && v ? rs.reduce((s, [px, parte]) => s + em(px, parte), 0) : null), perde = somar(rS), ganha = somar(rA);
     const quantos = (rs, um, varios) => `${rs.length > 1 ? varios : um}${cobre(rs) < 0.9995 ? ` (${pct(cobre(rs), 0)} da posição)` : ''}`;
     resultado = v > 0 ? em : () => null;
+    const doJa = ja?.stop > 0 && !(S.cheio > 0) && !stopTarde(ja, liq); // sem outro stop, vale o da posição que já lá está
     const { custo } = x || {};
     porContas(dl, [
       v > 0 && ['Posição', `${dolar(v)} com ${dolar(v / alav)} de margem`],
       custo && ['Custo de abrir e fechar', `${dolar(custo.total)} (${pct(custo.total / v, 3)})`],
-      perde !== null ? [quantos(rS, 'Se bater no stop', 'Se bater nos stops todos'), dolarSinal(perde), 'short'] : v > 0 && ['Sem stop, podes perder até', dolar(v / alav), 'short'],
+      perde !== null ? [quantos(rS, 'Se bater no stop', 'Se bater nos stops todos'), dolarSinal(perde), 'short'] : v > 0 && (doJa ? [`Se bater no stop que já tens (${preco(ja.stop, casas())})`, dolarSinal(em(ja.stop)), 'short'] : ['Sem stop, podes perder até', dolar(v / alav), 'short']),
       ganha !== null && [quantos(rA, 'Se chegar ao alvo', 'Se chegar aos alvos todos'), dolarSinal(ganha), 'long'],
       perde < 0 && ganha > 0 && ['Ganho por dólar arriscado', num(ganha / -perde, 2) + ' $'],
-      liq > 0 && ['Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`],
+      liq > 0 && [ja ? 'Liquidação da posição toda' : 'Liquidação aproximada', `${preco(liq, casas())} (${pctSinal(liq / entradaPx - 1, 1)})`],
     ].filter(Boolean));
 
     // Porque é que nenhuma corretora serve: o motivo de cada uma
@@ -152,7 +155,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       else if (onde.length) e += ' Por agora, a app só negoceia lá na conta simulada.';
     }
     else if (mau || S.erro || A.erro) e = mau || S.erro || A.erro;
-    else if (v > 0 && p) e = (f.tipo === 'limite' && paraLa(f.lado, p, precoLivre())) || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!escolha.id && (manual ? escolha.razao : porque()));
+    else if (v > 0 && p) e = (f.tipo === 'limite' && paraLa(f.lado, p, precoLivre())) || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!(S.cheio > 0) && stopTarde(ja, liq)) || (!escolha.id && (manual ? escolha.razao : porque()));
     else if (f.tam === 'risco' && f.quanto > 0 && cobre(rS) < 0.9995) e = rS.length ? 'Para calcular o tamanho pelo risco, os stops têm de fechar a posição toda.' : 'Para calcular o tamanho pelo risco, define o stop.';
     if (!faz && haFora && !S.erro && !A.erro) faz = [`Passar dinheiro para a ${nomeCorretora(curta.id)}`, () => transferir({ para: curta.id, valor: Math.ceil(curta.falta + 1) })];
     por(erro, e || ''); erro.hidden = !e;

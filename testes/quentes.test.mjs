@@ -196,7 +196,7 @@ m.q.comecar();
 await dormir(20); e = m.q.estado();
 certo('a meio: diz quantas já viu', e.aCarregar && e.total === 40 && e.feitas > 0 && e.feitas < 40, JSON.stringify(e));
 await m.quieto();
-certo('40 moedas: nunca mais de 6 pedidos ao mesmo tempo', m.maximo === 6 && de(m, '1d').split(',').length === 40, m.maximo);
+certo('40 moedas: nunca mais de 12 pedidos ao mesmo tempo', m.maximo === 12 && de(m, '1d').split(',').length === 40, m.maximo);
 certo('todas as linhas da lista de 24 horas têm a última hora ao lado', m.q.lista().length === 40 && m.q.lista().every((l) => l.vezesHora !== null));
 m.q.parar(); limpar();
 m = mundo({ dados: muitas, lento: 8, aoMesmoTempo: 2, candidatas: 5, max: 3 });

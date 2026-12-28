@@ -24,7 +24,7 @@ export function regua() {
   // O que já lá está escrito não se volta a escrever
   const postos = new Map(), estilo = (no, novo) => { const v = postos.get(no) || {}; for (const k in novo) if (v[k] !== novo[k]) no.style[k] = v[k] = novo[k]; postos.set(no, v); };
   const pc = (x) => `${x.toFixed(1)}%`, esconder = (no, sim) => { if (no.hidden !== sim) no.hidden = sim; };
-  let largura = 0, ultima = null;
+  let largura = 0, ultima = null, apertada = false; // apertada: as três legendas de cima não cabem lado a lado, e a da entrada fica só com o preço
   function atualizar(x) {
     ultima = x;
     const { lado, entrada, atual, stop, alvo, casas } = x, pontos = [stop, alvo, entrada, atual].filter((y) => y > 0);
@@ -58,7 +58,10 @@ export function regua() {
       estilo(m, { left: pc(pos(y)) }); por(t, texto);
       return { t, x: pos(y) };
     };
-    const cima = [marcar('stop', stop, `Stop ${f(stop)}`), marcar('entrada', mesmo ? 0 : entrada, `Entrada ${f(entrada)}`), marcar('alvo', alvo, `Alvo ${f(alvo)}`)].filter(Boolean);
+    const porCima = () => [marcar('stop', stop, `Stop ${f(stop)}`), marcar('entrada', mesmo ? 0 : entrada, apertada ? f(entrada) : `Entrada ${f(entrada)}`), marcar('alvo', alvo, `Alvo ${f(alvo)}`)].filter(Boolean);
+    let cima = porCima();
+    const sobra = (largura || 340) - cima.reduce((s, y) => s + larguraDe(y.t) + 10, 0);
+    if (apertada ? sobra > 56 : sobra < 0) { apertada = !apertada; cima = porCima(); } // 56: o que ocupa a palavra "Entrada"
     const baixo = [marcar('atual', atual || entrada, f(atual || entrada))].filter(Boolean);
     esconder(tLiq, !(liq > 0));
     if (liq > 0) { por(tLiq, `Liq. ${f(liq)}`); baixo.push({ t: tLiq, x: perto ? pos(liq) : longo ? 0 : 100 }); }

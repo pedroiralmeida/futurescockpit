@@ -88,7 +88,7 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 
 | O que falha | O que acontece | Prova |
 | --- | --- | --- |
-| Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir; acima de 30 %, só se outra bolsa disser o mesmo | `vigia` |
+| Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir e outra bolsa disser o mesmo. Se ela disser que não, até 30 % conta se durar mais de dez segundos, e acima disso não conta | `vigia` |
 | Os preços deixam de chegar | A posição diz de há quanto tempo é o preço. Ao fim de 45 segundos veem-se as velas de um minuto dessa corretora (ou as da Binance, se ela não as der), e os stops e os alvos contam na mesma. Na Kraken há duas ligações: se uma falhar, usa-se a outra | `vigia`, `kraken` |
 | A app esteve fechada, ou o telemóvel no bolso | Ao voltar, veem-se as velas desse tempo, a começar no segundo em que se deixou de olhar. Se a mesma vela tocou no stop e no alvo, conta o stop. Numa ausência de dias as velas são mais largas, menos as do princípio, que são as de um minuto da Binance se a corretora já não as tiver | `vigia` |
 | Dois dispositivos ou dois separadores mexem ao mesmo tempo | Juntam-se os acontecimentos dos dois, e cada um conta uma vez | `avarias` |
@@ -102,6 +102,23 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 ## O que mudou na versão 1.10
 
+- **Quedas e subidas bruscas** (1.10.3), na conta simulada. O que conta é sempre a ordem por que o preço encontra as coisas, em direto e pelas velas:
+  - Um salto por cima de um reforço (uma ordem limite à espera) e do stop ao mesmo tempo podia deixar aberta uma posição nova, sem stop.
+  - Os stops e os alvos parciais de uma ordem que entrou com a app fechada não contavam para o resto da ausência.
+  - Um reforço com mais alavancagem pode trazer a liquidação para antes do stop: contava como se tivesse saído no stop.
+- **Reforçar uma posição** (1.10.3): o bilhete diz a liquidação da posição toda, já com o reforço, e não a da ordem sozinha. Sem um stop novo, vale o que
+  a posição já tem. Se a liquidação ficasse antes do stop, a ordem não segue.
+- **Fechar uma posição** (1.10.3) demora menos de metade do tempo: o livro de ordens já vem a caminho quando se carrega no botão. No bilhete, os custos das
+  corretoras também aparecem mais cedo. Fechar num salto do preço, já para lá da liquidação, perde a margem e mais nada.
+- **Dois dispositivos ou dois separadores ao mesmo tempo** (1.10.3):
+  - A mesma ordem limite podia contar em duas posições, se num deles a posição antiga já estivesse fechada e o outro ainda não soubesse.
+  - Dois separadores a gravar no mesmo instante: a mudança do primeiro perdia-se, se a app se fechasse logo a seguir.
+  - Depois de o GitHub falhar, volta-se a tentar no máximo um minuto depois. Eram cinco.
+- **Atualizar a app** (1.10.3): se uma versão não abrir e a correção chegar enquanto ela ainda está a falhar, fica-se com a correção. Dantes, a culpa caía em
+  cima da nova, e o dispositivo ficava na antiga até sair outra. O botão Atualizar, em Conta, dá sempre outra oportunidade à versão mais nova.
+- **Hot coins e Em alta** (1.10.3) enchem em metade do tempo.
+- **Recuar muito no gráfico** (1.10.3) já não o deixa lento: com 25 000 velas, cada preço novo custa dez vezes menos, e ao voltar ao presente a memória liberta-se.
+- **Janelas mais estreitas** (1.10.3): o bilhete e a régua cabem sem cortar nada.
 - **Uma noite de provas** (1.10.2): a app aberta horas seguidas, milhares de toques ao acaso com bolsas a falhar, e as contas do dinheiro repetidas em
   sessões inventadas.
   - **Mais rápida.** O primeiro preço aparece em menos de metade do tempo depois de se abrir a app; o gráfico já não espera pela lista das moedas

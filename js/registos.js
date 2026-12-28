@@ -30,6 +30,9 @@ export const maisNovo = (x, y) => { const d = (y?.upd || 0) - (x?.upd || 0); ret
 // A hora do que resulta de juntar dois: a seguir às duas, e igual em todos os dispositivos que façam a mesma conta
 const depois = (a, b) => Math.max(a.upd || 0, b.upd || 0) + 1;
 
+// Pela ordem em que aconteceram. No mesmo instante, as entradas vêm primeiro: num salto do preço, um reforço e o stop que fecha tudo têm a mesma hora.
+const porOrdem = (es) => { const abre = (e) => (e.tipo === 'abrir' ? 0 : 1), sai = (e) => (entra(e) ? 0 : 1); return es.sort((e, f) => abre(e) - abre(f) || e.t - f.t || sai(e) - sai(f) || (chave(e) < chave(f) ? -1 : 1)); };
+
 // Refaz uma posição a partir do que lhe aconteceu, por ordem. O que se tentou fechar a mais do que havia não conta, mas fica anotado (em quer,
 // quanto se queria fechar; em sobras, o que não chegou a contar): pode vir a contar quando se souber de um reforço feito noutro dispositivo.
 export function refazer(p0, eventos) {
@@ -39,6 +42,7 @@ export function refazer(p0, eventos) {
   const deTodo = (e) => !entra(e) && (e.tipo === 'fecho' || e.todo), haVivo = eventos.some((e) => deTodo(e) && !e.estimado);
   for (const e0 of eventos) {
     const { quer, resto: _, ...e } = e0;
+    if (e.noutra) { p.sobras.push(e0); continue; } // uma ordem que contou noutra posição (ver umaVezSo)
     if (entra(e)) {
       const valor = e.preco * e.qtd;
       if (!(p.qtd > 0)) p.margem = 0; // a que lá está é a da parte que já fechou
@@ -84,10 +88,35 @@ function juntarAcontecimentos(a, b) {
     // Do mesmo acontecimento nas duas, fica o que foi visto em direto, o primeiro e o que queria fechar mais
     const todos = new Map(), melhor = (e, f) => (!!e.estimado !== !!f.estimado ? !e.estimado : e.t !== f.t ? e.t < f.t : (e.quer ?? e.qtd) !== (f.quer ?? f.qtd) ? (e.quer ?? e.qtd) > (f.quer ?? f.qtd) : JSON.stringify(e) < JSON.stringify(f));
     for (const e of [...ea, ...eb]) { const k = chave(e), t = todos.get(k); if (!t || melhor(e, t)) todos.set(k, e); }
-    const abre = (e) => (e.tipo === 'abrir' ? 0 : 1);
-    x = refazer(novo, [...todos.values()].sort((e, f) => abre(e) - abre(f) || e.t - f.t || (chave(e) < chave(f) ? -1 : 1)));
+    x = refazer(novo, porOrdem([...todos.values()]));
   }
   return x === novo ? novo : { ...x, ...(x.estado === 'aberta' ? { stop: novo.stop, alvo: novo.alvo } : {}), upd: depois(a, b) };
+}
+
+// Uma ordem de entrada só entra numa posição. Dois dispositivos que a executem sem saberem um do outro podem pô-la em duas: num reforçou a que lá
+// estava, e no outro essa já tinha fechado e abriu-se uma nova. Fica a que a ordem abriu (se nenhuma abriu, a primeira em que entrou); nas outras, a
+// entrada passa para as sobras, marcada, e a posição refaz-se sem ela. Só depende do que aconteceu, para dar o mesmo em todos os dispositivos.
+export function umaVezSo(posicoes, ordens) {
+  const onde = new Map(), repetidas = new Map();
+  for (const p of Object.values(posicoes)) {
+    if (p.anulada || !posicaoBoa(p)) continue;
+    for (const e of p.sobras ? [...p.eventos, ...p.sobras] : p.eventos) {
+      if (!e.o || !entra(e)) continue;
+      const x = { p, t: e.t }, antes = onde.get(e.o);
+      if (!antes) onde.set(e.o, x); else if (repetidas.has(e.o)) repetidas.get(e.o).push(x); else repetidas.set(e.o, [antes, x]);
+    }
+  }
+  for (const [o, xs] of repetidas) {
+    const dona = (xs.find((x) => x.p.id === `p${o}`) || xs.sort((a, b) => a.t - b.t || (a.p.id < b.p.id ? -1 : 1))[0]).p.id, dela = (e) => e.o === o && entra(e);
+    for (const { p: { id } } of xs) {
+      const p = posicoes[id], conta = id === dona; // pode já ter mudado aqui, por causa de outra ordem
+      if (p.eventos.some(dela) === conta) continue;
+      const todos = [...p.eventos, ...(p.sobras || [])].map((e) => { if (!dela(e)) return e; const { noutra: _, ...x } = e; return conta ? x : { ...x, noutra: true }; });
+      posicoes[id] = { ...refazer(p, porOrdem(todos)), upd: (p.upd || 0) + 1 };
+    }
+    // Os stops e alvos parciais que vinham com a ordem são da posição em que ela ficou
+    for (let i = 0, x; (x = ordens[`${o}-${i}`]); i++) if (x.pid !== dona && !x.anulada) ordens[x.id] = { ...x, pid: dona, upd: (x.upd || 0) + 1 };
+  }
 }
 
 // Uma ordem que já executou ou que se cancelou não volta a ficar à espera

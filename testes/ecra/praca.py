@@ -48,7 +48,7 @@ class Praca:
         u = U.urlparse(r.request.url); s = SITIOS.get(u.hostname, u.hostname); q = dict(U.parse_qsl(u.query)); corpo = r.request.post_data_json if r.request.method != 'GET' and r.request.post_data else None
         self.pedidos.append((time.time(), s, u.path, q, corpo))
         try:
-            if s.endswith('.github.io'): return await r.continue_() # a app publicada: o que falha aqui são as bolsas, e não ela
+            if s.endswith('.github.io'): return await r.fallback() # a app publicada: o que falha aqui são as bolsas, e não ela
             if self.morto(s): return await r.abort('connectionfailed')
             if s in self.calados: return
             if self.atraso: await asyncio.sleep(self.atraso)

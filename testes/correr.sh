@@ -12,6 +12,7 @@ for f in testes/*.test.mjs; do correr "$(basename "$f" .test.mjs)" node "$f"; do
 python3 -c 'import talib' 2>/dev/null && correr indicadores.py python3 testes/indicadores.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor python3 servidor/testes/teste_servidor.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/avarias python3 servidor/testes/teste_avarias.py
+python3 -c 'import aiohttp' 2>/dev/null && correr servidor/acaso python3 servidor/testes/teste_acaso.py todas 1 8
 if [ "$1" = ecra ]; then for f in testes/ecra/*.py; do n=$(basename "$f" .py); case $n in base|bolsas|praca) ;; *) correr "ecra/$n" python3 "$f" "${@:2}" ;; esac; done; fi
 if [ ${#maus[@]} -gt 0 ]; then echo "FALHARAM: ${maus[*]}"; exit 1; fi
 echo "Tudo certo."

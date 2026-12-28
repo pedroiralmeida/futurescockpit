@@ -15,7 +15,7 @@ async def prova(e, p, url):
     agora = int(time.time() * 1000); T = e.nome + ': '; sol = posicao('a1', 'SOL', 'short', 'hyperliquid', 3, 300, 60, agora, stop=110, alvo=20)
     await e.abrir(p, url, estado={'sim': {'saldos': {'kraken': 9000, 'bitstamp': 9000, 'hyperliquid': 9000}, 'posicoes': {**passado(agora), 'a1': sol}, 'ordens': {}, 'visto': agora}}); pg = e.pg
     # Cada preço que chega não pode custar mais por haver muitos trades para trás
-    ms = await pg.evaluate("""async () => { const C = await import('/js/conta.js'), T = await import('/js/contas.js'); T.total(); C.avaliar('hyperliquid', 'SOL', 60.1); const a = performance.now(); for (let i = 0; i < 300; i++) { C.posicoes(); C.avaliar('hyperliquid', 'SOL', 60 + i / 1e4); T.total(); } return (performance.now() - a) / 300; }""")
+    ms = await pg.evaluate("""async () => { const C = await import('./js/conta.js'), T = await import('./js/contas.js'); T.total(); C.avaliar('hyperliquid', 'SOL', 60.1); const a = performance.now(); for (let i = 0; i < 300; i++) { C.posicoes(); C.avaliar('hyperliquid', 'SOL', 60 + i / 1e4); T.total(); } return (performance.now() - a) / 300; }""")
     ok(T + f'um preço custa menos de 1 ms, com {N} trades para trás', ms < 1, f'{ms:.2f} ms')
     await e.ir('resultados', 1500); L = '#resultados .r-lista'; conta = lambda: pg.locator(f'{L} button.fechada').count(); n = await conta()
     ok(T + 'os trades contam todos', (await e.txt('#resultados .r-nums dd')) == str(N), await e.txt('#resultados .r-nums dd')); ok(T + '  mas a lista começa só com os mais recentes', 40 <= n <= 200, n)
@@ -23,7 +23,7 @@ async def prova(e, p, url):
     for _ in range(4): onde = await pg.evaluate(descer); await e.esperar(400)
     m = await conta(); ok(T + '  e cresce ao descer', m >= n + 100, (n, m, onde))
     # Uma mudança a meio da leitura (o funding de uma posição, outro dispositivo) não pode mandar quem lê para o princípio
-    antes = await pg.evaluate("Math.max(document.querySelector('#resultados .r-lista').scrollTop, document.querySelector('#resultados').scrollTop)"); await pg.evaluate("import('/js/loja.js').then((L) => { const p = L.estado.sim.posicoes.h0001; L.porRegisto('posicoes', { ...p, realizado: p.realizado + 1 }); L.gravar('funding'); })"); await e.esperar(500)
+    antes = await pg.evaluate("Math.max(document.querySelector('#resultados .r-lista').scrollTop, document.querySelector('#resultados').scrollTop)"); await pg.evaluate("import('./js/loja.js').then((L) => { const p = L.estado.sim.posicoes.h0001; L.porRegisto('posicoes', { ...p, realizado: p.realizado + 1 }); L.gravar('funding'); })"); await e.esperar(500)
     depois = await pg.evaluate("Math.max(document.querySelector('#resultados .r-lista').scrollTop, document.querySelector('#resultados').scrollTop)"); ok(T + '  sem perder o sítio quando alguma coisa muda', abs(depois - antes) < 3 and await conta() >= m, (antes, depois, await conta()))
     # Escolher um trade antigo, que ainda não está na lista: aparece nela
     await pg.evaluate("document.querySelectorAll('#resultados button.fechada')[0].click()"); await e.esperar(600)

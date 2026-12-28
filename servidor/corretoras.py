@@ -35,6 +35,10 @@ class Erro(Exception):
     """Erro que se pode mostrar tal e qual a quem usa a app."""
 
 
+class Sobrou(Erro):
+    """O stop (ou o alvo) novo ficou, mas o antigo ainda lá está: enquanto não sair, a posição pode fechar onde já não se quer."""
+
+
 class SemResposta(Erro):
     """Não se sabe se a ordem chegou a entrar: a ligação falhou depois de ela ter seguido."""
 
@@ -90,6 +94,7 @@ MARCA, MARCA_HL = "fcp-", "0xfc57097a"  # a Hyperliquid só aceita 16 bytes em h
 class Corretora:
     id = nome = ""
     teste = False  # há contas de teste?
+    ATRASO = 0  # segundos de atraso com que vem a lista das ordens
     DESVIO = 0.01  # até quanto é que o preço pode ter fugido do que se estava a ver, e o pior que se aceita numa ordem a mercado
 
     def __init__(self, http, cred):
@@ -112,6 +117,12 @@ class Corretora:
         if simbolo not in self._regras:
             raise Erro(f"A {self.nome} não tem este mercado aberto neste momento.")
         return self._regras[simbolo]
+
+    @staticmethod
+    def sobras(saidas, posicoes):
+        """Quantos stops e alvos há de moedas em que já não há posição"""
+        ha = {p["moeda"] for p in posicoes}
+        return {moeda: len(x) for moeda, x in saidas.items() if moeda not in ha}
 
     async def posicao(self, moeda):
         return next((p for p in (await self.conta())["posicoes"] if p["moeda"] == moeda), None)
@@ -160,13 +171,16 @@ class Corretora:
         if o["tipo"] == "limite" and s * (o["preco"] / px - 1) > self.DESVIO:
             raise Erro(f"Com esse preço a ordem executava já, a mercado: o preço está em {agora}. Muda o preço da ordem, ou abre a mercado.")
 
-    async def abrir(self, o, registar=lambda antes, tinha: None):
+    async def abrir(self, o, registar=lambda antes, tinha, quer=None: None):
         """registar chama-se mesmo antes de a ordem seguir, com o tamanho da posição que já havia e se ela já tinha stop ou alvo: é com isso que o
-        servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr."""
-        ja = await self.posicao(o["moeda"])
+        servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr. quer: quantas moedas leva uma ordem limite."""
+        conta = await self.conta()
+        ja = next((p for p in conta["posicoes"] if p["moeda"] == o["moeda"]), None)
         if ja and ja["lado"] != o["lado"]:
             raise Erro(f"Já tens um {ja['lado']} em {o['moeda']} na {self.nome}. Fecha-o antes de abrir um {o['lado']}.")
         await self.conferir_preco(o)
+        if not ja:
+            await self.tirar_sobras(o["moeda"], conta)
         if not ja:
             await self.alavancagem(o["moeda"], o["alav"])
         elif o["alav"] != round(ja["alav"]):
@@ -174,9 +188,13 @@ class Corretora:
         # Num reforço, o stop e o alvo que lá estavam têm o tamanho da posição antiga: também se trocam
         antes, tinha, perdida = ja["qtd"] if ja else 0, bool(ja and (ja.get("stop") or ja.get("alvo"))), False
         if o["tipo"] == "limite":
-            registar(antes, tinha)
+            e = self.mercado(o["moeda"]).get("e", 1)
+            registar(antes, tinha, float(await self.quantidade(o, o["preco"] * e)) * e)
             try:
-                return {"ordem": await self.limite(o), "antes": antes}
+                r = {"ordem": await self.limite(o), "antes": antes}
+                if o.get("recusou"):
+                    r["aviso"] = f"A ordem ficou posta, mas sem o stop ou o alvo que ia com ela. {o['recusou']} O servidor põe-no assim que ela executar."
+                return r
             except (SemResposta, *REDE):
                 return {"ordem": await self.procurar(o, antes), "antes": antes}
         registar(antes, tinha)
@@ -188,21 +206,32 @@ class Corretora:
         if not mudou or not p:
             raise SemResposta(f"A {self.nome} {'não respondeu' if perdida else 'aceitou a ordem'}, mas a posição não aparece. Vê em Posições antes de repetires." + (" Se ela ainda entrar, ponho-lhe o stop e o alvo." if o.get("stop") or o.get("alvo") else ""))
         saida = {"entrada": p["entrada"], "posicao": p, "antes": antes}
-        if o.get("stop") or o.get("alvo") or tinha:
+        if o.get("stop") or o.get("alvo") or tinha or p["saidas"]:
             for tentativa in range(2):
                 try:
-                    await self.proteger(o["moeda"], o.get("stop") or p.get("stop"), o.get("alvo") or p.get("alvo"), p)
+                    # Num reforço fica o que a posição já tinha. Numa posição nova, o que lá estiver é de outra que já fechou, e sai
+                    await self.proteger(o["moeda"], o.get("stop") or (ja and p.get("stop")), o.get("alvo") or (ja and p.get("alvo")), p)
                     saida["protegida"] = True
                     break
                 except (Erro, *REDE) as e:
                     if tentativa:
-                        saida["aviso"] = f"A posição abriu, mas o stop ou o alvo ainda não ficou na {self.nome}: {str(e) or 'não respondeu a tempo.'} O servidor vai continuar a tentar."
+                        saida["aviso"] = f"A posição abriu, mas o stop ou o alvo ainda não ficou {'certo ' if isinstance(e, Sobrou) else ''}na {self.nome}: {str(e) or 'não respondeu a tempo.'} O servidor vai continuar a tentar."
                     await asyncio.sleep(0.8)
                     try:  # o que já tiver ficado não se põe outra vez
                         p = await self.posicao(o["moeda"]) or p
                     except (Erro, *REDE):
                         pass
         return saida
+
+    async def tirar_sobras(self, moeda, conta):
+        """Sem posição, um stop ou um alvo que ainda lá esteja é de uma que já fechou (saiu no stop, e ficou o alvo). Se não se tirasse antes de abrir
+        outra, passava a ser dela. Na Hyperliquid, com uma ordem à espera, não se mexe: o stop dela vai agarrado, e as sobras ela própria as tira."""
+        ha = conta["sobras"].get(moeda) or any(x["moeda"] == moeda and x.get("tipo") in ("fecho", "stop") for x in conta["ordens"])
+        if ha and not (self.id == "hyperliquid" and any(x["moeda"] == moeda and x.get("tipo") not in ("fecho", "stop") for x in conta["ordens"])):
+            try:
+                await self.limpar(moeda)
+            except (Erro, *REDE):
+                pass  # tenta-se outra vez ao pôr o stop da nova
 
     async def procurar(self, o, antes):
         """Uma ordem limite de que não veio resposta: vê se ela ficou lá, pela identificação que se lhe deu."""
@@ -254,7 +283,7 @@ class Corretora:
             if not tudo and not mudou:
                 raise SemResposta(f"A {self.nome} {'não respondeu' if erro else 'aceitou a ordem'}, mas a posição está na mesma. Vê em Posições antes de repetires.")
             depois, q = x, Decimal(str(x["qtd_mercado"]))
-        saida = {"resta": depois["qtd"] if depois else 0, "fechou": 1 - (depois["qtd"] if depois else 0) / tinha}
+        saida = {"lado": p["lado"], "resta": depois["qtd"] if depois else 0, "fechou": 1 - (depois["qtd"] if depois else 0) / tinha}
         # Daqui para a frente a ordem de fechar já está feita: o que falhar arruma-se depois, e não pode parecer que não fechou
         try:
             if not depois:
@@ -350,20 +379,26 @@ class Corretora:
     async def proteger(self, moeda, stop, alvo, p, so=("stop", "alvo")):
         """Põe ou troca o stop e o alvo. Primeiro entra o novo e só depois sai o antigo, para a posição nunca ficar sem ele. Se um não entrar, o
         antigo fica onde estava, e o outro põe-se na mesma. so: mexer só num deles."""
-        erro = None
+        erro = sobrou = None
         for que, px in (("stop", stop), ("alvo", alvo)):
             if que not in so:
                 continue
             try:
                 if px:
                     await self.por_saida(moeda, que, px, p)
-                for s in p["saidas"]:
-                    if s["que"] == que:
-                        await self.cancelar(moeda, s["id"])
             except (Erro, *REDE) as e:
                 erro = erro or e
+                continue
+            for s in p["saidas"]:
+                if s["que"] == que:
+                    try:
+                        await self.cancelar(moeda, s["id"])
+                    except (Erro, *REDE) as e:
+                        sobrou = sobrou or e
         if erro:
             raise erro
+        if sobrou:
+            raise Sobrou(f"o que lá estava antes ainda não saiu ({sobrou or 'não respondeu a tempo'}).")
 
     async def _preco_fecho(self, simbolo, lado):
         """O melhor preço do lado onde a ordem de fecho ia executar já: as compras para fechar um long, as vendas para um short."""
@@ -441,7 +476,7 @@ class Kraken(Corretora):
                 continue
             e, alav = self.mercados[moeda].get("e", 1), numero(p.get("maxFixedLeverage") or p.get("crossMaxLeverage"), 0) or float(self.mercados[moeda]["lev"])
             posicoes.append(self._pos(moeda, p["side"], q, p["price"], e, alav, q * p["price"] / alav, saidas.get(moeda, [])))
-        return {"saldo": {"total": numero(flex.get("portfolioValue")), "livre": max(0.0, numero(flex.get("availableMargin")))}, "posicoes": posicoes, "ordens": ordens}
+        return {"saldo": {"total": numero(flex.get("portfolioValue")), "livre": max(0.0, numero(flex.get("availableMargin")))}, "posicoes": posicoes, "ordens": ordens, "sobras": self.sobras(saidas, posicoes)}
 
     def _pos(self, moeda, lado, q, px, e, alav, margem, saidas, **extra):
         def ultimo(que):
@@ -609,7 +644,7 @@ class Bitstamp(Corretora):
             posicoes.append(Kraken._pos(self, moeda, p["side"].lower(), q, numero(p["entry_price"]), 1, numero(p["leverage"]) or 1.0,
                                         numero(p.get("collateral_reserved") or p.get("initial_margin")), saidas.get(moeda, []),
                                         liq=liq or None, marca=numero(p.get("mark_price")) or None))
-        return {"saldo": {"total": numero(info.get("account_margin")), "livre": max(0.0, numero(info.get("account_margin_available")))}, "posicoes": posicoes, "ordens": ordens}
+        return {"saldo": {"total": numero(info.get("account_margin")), "livre": max(0.0, numero(info.get("account_margin_available")))}, "posicoes": posicoes, "ordens": ordens, "sobras": self.sobras(saidas, posicoes)}
 
     async def alavancagem(self, moeda, alav):
         r = await self.regras(self.mercado(moeda)["s"])
@@ -724,7 +759,9 @@ class Hyperliquid(Corretora):
         estados = dados.get("statuses") or []
         for s in estados:
             if isinstance(s, dict) and s.get("error"):
-                raise Erro(f"A Hyperliquid recusou a ordem: {s['error']}")
+                erro = Erro(f"A Hyperliquid recusou a ordem: {s['error']}")
+                erro.estados = estados
+                raise erro
         return estados
 
     async def _ler_regras(self):
@@ -781,7 +818,7 @@ class Hyperliquid(Corretora):
             e = self.mercados[moeda].get("e", 1)
             posicoes.append(Kraken._pos(self, moeda, "long" if q > 0 else "short", abs(q), numero(p["entryPx"]), e, float(p["leverage"]["value"]), numero(p["marginUsed"]),
                                         saidas.get(moeda, []), liq=numero(p.get("liquidationPx")) / e or None, marca=numero(p["positionValue"]) / abs(q) / e))
-        return {"saldo": {"total": total, "livre": max(0.0, livre)}, "posicoes": posicoes, "ordens": ordens}
+        return {"saldo": {"total": total, "livre": max(0.0, livre)}, "posicoes": posicoes, "ordens": ordens, "sobras": self.sobras(saidas, posicoes)}
 
     async def _fazer(self, nome, *a, **k):
         ex = await self.ex()
@@ -833,7 +870,14 @@ class Hyperliquid(Corretora):
         ordens = [{"coin": s, "is_buy": o["lado"] == "long", "sz": q, "limit_px": px, "reduce_only": False, "order_type": {"limit": {"tif": "Gtc"}}, "cloid": Cloid.from_str(self.identificar(o["pedido"]))}]
         # Aqui o stop e o alvo vão agarrados à ordem: a própria Hyperliquid ativa-os quando ela executar
         ordens += [self._saida(s, o["lado"], q, que, o[k] * e, r["casas"]) for que, k in (("tp", "alvo"), ("sl", "stop")) if o.get(k)]
-        est = await self._fazer("bulk_orders", ordens, None, "normalTpsl" if len(ordens) > 1 else "na")
+        try:
+            est = await self._fazer("bulk_orders", ordens, None, "normalTpsl" if len(ordens) > 1 else "na")
+        except Erro as erro:
+            # Pode ter recusado só o stop que ia agarrado, e a ordem ter ficado lá. Dizer que não entrou era deixá-la à espera sem ninguém saber
+            est = getattr(erro, "estados", None) or [{}]
+            if not isinstance(est[0], dict) or not (est[0].get("resting") or est[0].get("filled")):
+                raise
+            o["recusou"] = str(erro)
         x = est[0] if est and isinstance(est[0], dict) else {}
         return str((x.get("resting") or x.get("filled") or {}).get("oid", ""))
 

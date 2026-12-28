@@ -22,11 +22,12 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
-from corretoras import CORRETORAS, REDE, Erro, SemResposta
+from corretoras import CORRETORAS, REDE, Erro, SemResposta, Sobrou
 
 # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial). 1.3: não se perde o que
-# estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar
-VERSAO = "1.3"
+# estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar. 1.4: o stop de uma ordem limite só
+# vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou
+VERSAO = "1.4"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -79,6 +80,7 @@ def resumo(senha):
 class Servidor:
     ESPERA = 30  # segundos
     DESISTE = 90  # segundos à espera de que apareça a posição de uma ordem a mercado de que não veio resposta
+    DUVIDA = 14  # segundos à espera de saber que ordem limite fez crescer a posição, até se dar por certo que não foi nenhuma
     SUMIU = 20  # segundos seguidos sem ver um stop que lá estava, até se dizer que ele desapareceu
     ORFA = 10  # segundos seguidos sem posição até se cancelar uma ordem de fecho
     RONDA = 15  # de quantos em quantos segundos se vão ver as ordens de fecho, enquanto as houver
@@ -283,7 +285,7 @@ class Servidor:
         ou no alvo, foi liquidada, ou fechada no site da corretora) não pode ficar à espera: mais tarde reduzia uma posição
         nova. Não se mostra à app, e cancela-se depois de a ver assim durante uns segundos seguidos, para uma leitura atrasada
         da corretora não deitar fora uma ordem boa. Aqui contam as ordens limite de fecho e os stops parciais; no stop e no alvo da posição
-        toda ninguém mexe."""
+        toda ninguém mexe: se fosse a corretora a falhar, ela ficava sem eles. Esses saem quando se abre outra (ver tirar_sobras, em corretoras.py)."""
         abertas, agora = {(p["moeda"], p["lado"]) for p in conta["posicoes"]}, time.time()
         todas = [o for o in conta["ordens"] if o.get("tipo") in SO_FECHAM]
         # Solta: foi posta por aqui para só fechar e a corretora não a mostra assim. Não se espera: cancela-se já
@@ -358,17 +360,20 @@ class Servidor:
 
         guarda = None
 
-        def registar(antes, tinha):
+        def registar(antes, tinha, quer=None):
             # Fica escrito antes de a ordem seguir. Se a resposta se perder, ou o servidor for abaixo, ainda se sabe que há um stop por pôr
             nonlocal guarda
             self.d["limpar"] = [x for x in self.d["limpar"] if x != [c.id, o["moeda"]]]
             if o["stop"] or o["alvo"] or tinha:
-                guarda = self.guardar(c.id, o["moeda"], o["lado"], o["stop"], o["alvo"], antes, o["tipo"], alav=o["alav"])
+                guarda = self.guardar(c.id, o["moeda"], o["lado"], o["stop"], o["alvo"], antes, o["tipo"], alav=o["alav"], **({"preco": o["preco"], "quer": quer, "pedido": o["pedido"]} if quer else {}))
             self.dados.gravar()
 
         async def fazer():
             async with self.trincos[c.id]:
                 log.info("abrir %s %s %s %.2f$ %sx %s", c.id, o["moeda"], o["lado"], o["valor"], o["alav"], o["tipo"])
+                await self.em_dia(c, o["moeda"])
+                if o["tipo"] == "mercado":  # um reforço fica com o stop da posição, mesmo que ele ainda esteja por pôr
+                    o["stop"], o["alvo"] = [o[que] or self.por_por(c.id, o["moeda"], o["lado"], que) for que in ("stop", "alvo")]
                 try:
                     r = await c.abrir(o, registar)
                 except SemResposta:
@@ -376,10 +381,13 @@ class Servidor:
                 except Erro:
                     self.largar(guarda)
                     raise
+                if o["tipo"] == "mercado":
+                    # Cresceu por causa desta: as ordens limite que lá estão à espera não têm nada a ver com isso
+                    self.vista(c.id, o["moeda"], o["lado"], r["posicao"]["qtd"], bool(r.get("protegida")))
                 if guarda and o["tipo"] == "limite":
                     guarda["id"] = r["ordem"]
-                elif guarda and r.get("protegida"):
-                    self.largar(guarda)
+                elif r.get("protegida"):
+                    self.so_limites(c.id, o["moeda"])
                 elif guarda:
                     guarda.update(falhas=1, erro=r.get("aviso", ""))
                 self.dados.gravar()
@@ -389,11 +397,38 @@ class Servidor:
     def guardar(self, i, moeda, lado, stop, alvo, antes, tipo, **mais):
         """Um stop e um alvo que têm de ficar na corretora assim que a posição passar deste tamanho (antes). Só conta o último pedido para cada
         posição, menos nas ordens limite, que podem ser várias."""
-        self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (i, moeda)]
+        if tipo == "mercado":  # num reforço, o que ainda se está a tentar pôr só sai quando ele entrar
+            self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (i, moeda) or (antes and e.get("falhas"))]
         e = {"id": "", "corretora": i, "moeda": moeda, "lado": lado, "stop": stop, "alvo": alvo, "qtd": antes, "base": antes, "tipo": tipo, "sumiu": 0, "t": time.time(), **mais}
         self.d["espera"].append(e)
         self.acorda.set()
         return e
+
+    def vista(self, i, moeda, lado, qtd, certa=False):
+        """O tamanho que a posição tem agora, para as ordens limite à espera saberem a partir de quando é que ela cresceu por causa delas.
+        certa: já tem o stop e o alvo que se quer (ou já não há posição), e o que se estivesse a tentar pôr por causa delas deixa de interessar."""
+        for e in self.d["espera"]:
+            if (e["corretora"], e["moeda"], e["lado"]) == (i, moeda, lado) and e.get("tipo") != "mercado":
+                e["qtd"] = e["base"] = qtd
+                for k in ("duvida", "falhas", "erro", "depois", "passou") if certa else ("duvida",):
+                    e.pop(k, None)
+
+    def so_limites(self, i, moeda):
+        """A posição já tem o stop e o alvo que se quer, ou já não existe: das ordens a mercado não fica nada por fazer."""
+        self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (i, moeda)]
+
+    def por_por(self, i, moeda, lado, que):
+        """O stop (ou o alvo) que se pediu para esta posição e ainda não se conseguiu pôr"""
+        return next((e[que] for e in reversed(self.d["espera"]) if e.get("falhas") and (e["corretora"], e["moeda"], e["lado"]) == (i, moeda, lado)), None)
+
+    async def em_dia(self, c, moeda):
+        """Antes de mexer numa posição, trata-se do que estiver por tratar nela: uma ordem limite que acabou de executar, por exemplo. Senão, o que se vai
+        fazer agora escondia que ela tinha crescido."""
+        if any((e["corretora"], e["moeda"]) == (c.id, moeda) for e in self.d["espera"]):
+            try:
+                await self.tratar(c)
+            except (Erro, *REDE) as e:
+                log.warning("a pôr %s em dia na %s: %s", moeda, c.id, e)
 
     def largar(self, e):
         if e in self.d["espera"]:
@@ -407,7 +442,12 @@ class Servidor:
         async def fazer():
             async with self.trincos[c.id]:
                 log.info("fechar %s %s %.0f%%", c.id, moeda, fracao * 100)
+                if fracao < 0.999:  # para fechar tudo não se perde tempo com isso
+                    await self.em_dia(c, moeda)
                 r = await c.fechar(moeda, fracao)
+                self.vista(c.id, moeda, r.pop("lado"), r["resta"], not r["resta"])  # se uma ordem limite executar já a seguir, sabe-se que cresceu
+                if not r["resta"]:  # o stop que ainda se estava a tentar pôr já não tem posição
+                    self.so_limites(c.id, moeda)
                 falta = r.pop("arrumar", None)
                 if falta:
                     log.warning("a arrumar os stops de %s na %s: %s", moeda, c.id, falta)
@@ -447,22 +487,30 @@ class Servidor:
         stop, alvo = (self.num(j, k, opcional=True) if k in j else ... for k in ("stop", "alvo"))
         async with self.trincos[c.id]:
             log.info("ajustar %s %s stop=%s alvo=%s", c.id, moeda, stop, alvo)
+            await self.em_dia(c, moeda)
             p = await c.posicao(moeda)
             if not p:
                 raise Erro("Essa posição já não está aberta.")
             if stop is None:
                 self.d["stops"].pop(f"{c.id}|{moeda}|{p['lado']}", None)  # foi a app a tirá-lo
-            stop, alvo = p.get("stop") if stop is ... else stop, p.get("alvo") if alvo is ... else alvo
+            # No que não se mexe fica o que ainda se está a tentar pôr, que é o mais recente, ou o que lá está
+            stop, alvo = [(self.por_por(c.id, moeda, p["lado"], que) or p.get(que)) if x is ... else x for que, x in (("stop", stop), ("alvo", alvo))]
             # O que se pede agora é que vale: o que estivesse por pôr de um pedido anterior já não interessa
-            self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or (e["corretora"], e["moeda"]) != (c.id, moeda)]
+            antigos = [e for e in self.d["espera"] if e.get("tipo") == "mercado" and (e["corretora"], e["moeda"]) == (c.id, moeda)]
+            self.d["espera"] = [e for e in self.d["espera"] if e not in antigos]
             try:
                 await c.proteger(moeda, stop, alvo, p)
-            except (SemResposta, *REDE):
-                if not stop and not alvo:
+            except (SemResposta, Sobrou, *REDE) as x:
+                sobrou = isinstance(x, Sobrou)
+                if not stop and not alvo and not sobrou:
                     raise
-                self.guardar(c.id, moeda, p["lado"], stop, alvo, 0, "mercado", falhas=1, erro="não respondeu a tempo.")
+                self.guardar(c.id, moeda, p["lado"], stop, alvo, 0, "mercado", falhas=1, erro=str(x) if sobrou else "não respondeu a tempo.")
                 self.dados.gravar()
-                raise Erro(f"A {c.nome} não respondeu. O servidor vai continuar a tentar pôr o stop e o alvo que pediste.")
+                raise Erro(f"A {c.nome} ainda não tirou o que lá estava antes. O servidor vai continuar a tentar." if sobrou else f"A {c.nome} não respondeu. O servidor vai continuar a tentar pôr o stop e o alvo que pediste.")
+            except Erro:
+                self.d["espera"] += antigos  # recusado: o que se estava a tentar pôr antes continua a tentar-se
+                raise
+            self.vista(c.id, moeda, p["lado"], p["qtd"], True)
             self.dados.gravar()
         return web.json_response({"feito": True})
 
@@ -501,44 +549,23 @@ class Servidor:
                         log.exception("à espera de ordens na %s", i)
 
     async def tratar(self, c):
-        conta, agora = await c.conta(), time.time()
-        abertas, mudou = {o["id"] for o in conta["ordens"]}, False
+        conta, agora, mudou = await c.conta(), time.time(), False
+        abertas = {o["id"]: o for o in conta["ordens"] if o.get("tipo") not in SO_FECHAM}
+        minhas = [e for e in self.d["espera"] if e["corretora"] == c.id]
+        for e in minhas:
+            # O servidor foi abaixo sem chegar a saber que número deram à ordem: reconhece-se pela identificação que se lhe deu
+            o = not e["id"] and e.get("pedido") and next((o for o in abertas.values() if o.get("pedido") == c.identificar(e["pedido"])), None)
+            if o:
+                e["id"], mudou = o["id"], True
+        for moeda, lado in dict.fromkeys((e["moeda"], e["lado"]) for e in minhas):
+            p = next((p for p in conta["posicoes"] if p["moeda"] == moeda and p["lado"] == lado), None)
+            mudou |= await self.proteger_o_que_entrou(c, [e for e in minhas if (e["moeda"], e["lado"]) == (moeda, lado)], p, abertas, agora)
         for e in [e for e in self.d["espera"] if e["corretora"] == c.id]:
-            p = next((p for p in conta["posicoes"] if p["moeda"] == e["moeda"] and p["lado"] == e["lado"]), None)
-            mercado, tem = e.get("tipo") == "mercado", p["qtd"] if p else 0
-            # A posição cresceu: a ordem executou, ou executou mais um bocado. Mas também pode ter encolhido: numa queda, a que havia sai no stop
-            # dela e, logo a seguir, esta ordem executa. Aí, vê-se se a ordem já não está à espera e se à posição de agora falta o stop.
-            sem = p and ((e["stop"] and (not p.get("stop") or p.get("cobre", 1) < 0.999)) or (e["alvo"] and not p.get("alvo")))
-            outra = sem and not mercado and e["id"] not in abertas and not e.get("cancelada") and abs(tem - e.get("base", e["qtd"])) > tem * 1e-6
-            if p and (tem > e["qtd"] * 1.000001 or outra):
-                if agora < e.get("depois", 0):
-                    continue
-                mudou = True
-                # Se já se tentou, ou se o stop acompanha o tamanho da posição, só se põe o que falta: o que lá está não se troca por outro igual
-                ficou = lambda que: (e.get("falhas") or c.id == "hyperliquid") and p.get(que) and abs(p[que] / (e[que] or p[que]) - 1) < 0.002 and (que == "alvo" or p.get("cobre", 1) > 0.999)
-                so = [que for que in ("stop", "alvo") if not ficou(que)]
-                try:
-                    await c.proteger(e["moeda"], e["stop"] or p.get("stop"), e["alvo"] or p.get("alvo"), p, so)
-                except (Erro, *REDE) as x:
-                    e["falhas"], e["erro"] = e.get("falhas", 0) + 1, str(x) or "não respondeu a tempo."
-                    e["depois"] = agora + min(5, e["falhas"])  # uma posição sem stop não pode ficar muito tempo à espera
-                    self.dados.gravar()
-                    if await self.passou(c, e):
-                        self.d["espera"].remove(e)
-                    continue
-                log.info("stop e alvo postos em %s %s", c.id, e["moeda"])
-                if e.get("falhas", 0) > 1:
-                    self.avisar(f"O stop e o alvo de {e['moeda']} já estão na {c.nome}. Tinham falhado à primeira.")
-                for k in ("falhas", "erro", "depois", "passou"):
-                    e.pop(k, None)
-                e["qtd"] = e["base"] = tem
-                if mercado:
-                    self.d["espera"].remove(e)
-                    continue
-            elif tem < e["qtd"]:
-                e["qtd"], mudou = tem, True
+            mercado = e.get("tipo") == "mercado"
+            if e.get("falhas") and any((p["moeda"], p["lado"]) == (e["moeda"], e["lado"]) for p in conta["posicoes"]):
+                continue  # enquanto a posição lá estiver sem o stop, não se desiste
             if mercado:
-                if agora - e["t"] > self.DESISTE:  # a ordem não entrou
+                if agora - e["t"] > self.DESISTE:  # a ordem não entrou, ou a posição já fechou
                     self.d["espera"].remove(e)
                     mudou = True
                 continue
@@ -559,6 +586,102 @@ class Servidor:
             mudou = True
         if mudou:
             self.dados.gravar()
+
+    async def proteger_o_que_entrou(self, c, es, p, abertas, agora):
+        """Se a posição cresceu, põe-lhe o stop e o alvo da ordem que a fez crescer. es: o que se está a ver nesta moeda e neste lado. Devolve se mudou
+        alguma coisa que se tenha de guardar."""
+        tem = p["qtd"] if p else 0
+        falta = lambda e: bool(p) and bool((e["stop"] and (not p.get("stop") or p.get("cobre", 1) < 0.999)) or (e["alvo"] and not p.get("alvo")))
+
+        def cresceu(e):
+            if not p or tem > e["qtd"] * 1.000001:
+                return tem - e["qtd"] if p else 0
+            # Também pode ter encolhido: numa queda, a que havia sai no stop dela e, logo a seguir, esta ordem executa. Aí, vê-se se a ordem já não
+            # está à espera e se à posição de agora falta o stop.
+            outra = e.get("tipo") != "mercado" and falta(e) and e["id"] not in abertas and not e.get("cancelada") and abs(tem - e.get("base", e["qtd"])) > tem * 1e-6
+            return tem if outra else 0
+        mudou, limites = False, [e for e in es if e.get("tipo") != "mercado"]
+        # Se já se tentou e falhou, a ordem entrou de certeza: insiste-se, mesmo que a posição entretanto tenha encolhido
+        quem, levam = next((e for e in reversed(es) if e.get("tipo") == "mercado" and p and (cresceu(e) or e.get("falhas"))), None) or next((e for e in limites if p and e.get("falhas")), None), []
+        if quem in limites and quem["id"] not in abertas:
+            levam = [(quem, quem.get("quer") or tem)]
+        mais = [e for e in limites if cresceu(e)]
+        if not quem and mais:
+            quem, levam = self.quem_executou(mais, max(map(cresceu, mais)), abertas, c.ATRASO and any(map(falta, mais)))
+            if not quem:
+                # Não foi nenhuma destas (abriu-se no site da corretora), ou a lista das ordens foi lida um instante antes de ela executar
+                for e in mais:
+                    if agora - e.setdefault("duvida", agora) > self.DUVIDA:
+                        e["qtd"] = e["base"] = tem
+                        del e["duvida"]
+                        mudou = True
+        if quem:
+            if agora < quem.get("depois", 0):
+                return mudou
+            mudou = True
+            # Num reforço fica o que a posição já tinha. Numa posição nova, o que lá estiver é de outra que já fechou, e sai
+            stop, alvo = [quem[que] or (p.get(que) if quem["qtd"] else None) for que in ("stop", "alvo")]
+            quer = {"stop": stop, "alvo": alvo}
+
+            def ficou(que):
+                # Se já se tentou, ou se o stop acompanha o tamanho da posição, só se põe o que falta: o que lá está não se troca por outro igual
+                la = [s for s in p["saidas"] if s["que"] == que]
+                if not quer[que]:
+                    return not la
+                return len(la) == 1 and (quem.get("falhas") or c.id == "hyperliquid") and p.get(que) and abs(p[que] / quer[que] - 1) < 0.0005 and (que == "alvo" or p.get("cobre", 1) > 0.999)
+            so = [que for que in ("stop", "alvo") if not ficou(que)]
+            try:
+                await c.proteger(quem["moeda"], stop, alvo, p, so)
+            except (Erro, *REDE) as x:
+                quem["falhas"], quem["erro"] = quem.get("falhas", 0) + 1, str(x) or "não respondeu a tempo."
+                quem["depois"] = agora + min(5, quem["falhas"])  # uma posição sem stop não pode ficar muito tempo à espera
+                self.dados.gravar()
+                if await self.passou(c, quem):
+                    self.d["espera"].remove(quem)
+                return mudou
+            log.info("stop e alvo postos em %s %s", c.id, quem["moeda"])
+            if quem.get("falhas", 0) > 1:
+                self.avisar(f"O stop e o alvo de {quem['moeda']} já estão na {c.nome}. Tinham falhado à primeira.")
+            for k in ("falhas", "erro", "depois", "passou"):
+                quem.pop(k, None)
+            for e, leva in levam:
+                e["feito"] = e.get("feito", 0) + leva
+            self.vista(c.id, quem["moeda"], quem["lado"], tem, True)
+            if quem.get("tipo") == "mercado":  # e as que vinham antes dela
+                fora = es[:es.index(quem) + 1]
+                self.d["espera"] = [e for e in self.d["espera"] if e.get("tipo") != "mercado" or e not in fora]
+        for e in es:
+            if tem < e["qtd"]:
+                e["qtd"], mudou = tem, True
+        for e in limites:
+            o = abertas.get(e["id"])
+            if o and e["qtd"] >= tem * 0.999999 and e.get("resta") != o["valor"] / o["preco"]:
+                e["resta"], mudou = o["valor"] / o["preco"], True
+        return mudou
+
+    @staticmethod
+    def quem_executou(es, cresceu, abertas, adivinhar):
+        """De que ordem limite veio o que a posição cresceu. Devolve a última que executou, porque é o stop dela que passa a valer, e quanto levou cada
+        uma. O preço encontra primeiro as que estão mais perto dele. adivinhar: a lista das ordens pode vir atrasada, e há uma posição sem stop: em vez de
+        esperar pela certeza, conta a mais próxima. (None, []) se não foi nenhuma, ou se ainda não se sabe."""
+        def executou(e):
+            o = abertas.get(e["id"])
+            if not o:
+                return True if e.get("resta") or not e["id"] else None  # nunca se viu na lista: ou executou logo, ou ainda não apareceu
+            antes = e.get("resta") or e.get("quer")
+            return o["valor"] / o["preco"] < antes * (0.999999 if e.get("resta") else 0.98) if antes else None
+        vivas = [e for e in es if e.get("feito", 0) < (e.get("quer") or math.inf) * 0.98]
+        agora_mesmo = [e for e in vivas if executou(e) and not e.get("cancelada") and not e.get("sumiu")]  # as que ainda lá estavam da última vez que se viu
+        for grupo in (agora_mesmo, [e for e in vivas if executou(e) and not e.get("cancelada")], [e for e in vivas if executou(e)], [e for e in vivas if executou(e) is None or adivinhar]):
+            quem, levam = None, []
+            for e in sorted(grupo, key=lambda e: (-1 if e["lado"] == "long" else 1) * (e.get("preco") or 0)):
+                leva = min(cresceu - sum(x for _, x in levam), (e.get("quer") or math.inf) - e.get("feito", 0))
+                if leva > cresceu * 1e-6:
+                    quem = e
+                    levam.append((e, leva))
+            if quem:
+                return quem, levam
+        return None, []
 
     async def passou(self, c, e):
         """Não se conseguiu pôr o stop (ou o alvo). Se foi por o preço já estar para lá dele, a posição já devia ter saído: fecha-se a mercado.

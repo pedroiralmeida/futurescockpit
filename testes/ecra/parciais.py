@@ -28,7 +28,7 @@ async def prova(e, p, url):
     # 2. Na janela: partir o stop em dois, com uma percentagem à escolha
     C = '#caixa'; campo = lambda n: f'{C} input[aria-label="Preço do {n}"]'
     await janela(); ok(T + 'a janela abre com o que está posto', [await pg.input_value(campo(n)) for n in ('stop', 'alvo 1', 'alvo 2')] == [r(.97), r(1.02), r(1.04)])
-    ok(T + 'não há preços sugeridos', not re.search(r'Na entrada|Tirar|\b[125]\s%|\b10\s%', await pg.inner_text(C)), await pg.inner_text(C))
+    ok(T + 'não há preços sugeridos', not re.search(r'Na entrada|Tirar|(?<![\d,])(?:[125]|10)\s%', await pg.inner_text(C)), await pg.inner_text(C))
     await pg.fill(f'{C} input[aria-label="Outra percentagem"] >> nth=0', '30'); await e.toque(f'{C} .a-juntar:visible'); await pg.fill(campo('stop 2'), r(.95)); await e.foto('parciais-janela'); await guardar(); s = await posto()
     ok(T + 'um stop de 30 % e outro com os 70 % que faltam', s['stop'] is None and [x[2] for x in s['partes'] if x[0] == 'stop'] == [.7, .3], s)
     # 3. Escolher o preço no gráfico: volta-se à janela com o resto como estava

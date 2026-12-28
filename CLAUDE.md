@@ -42,6 +42,8 @@ serve cada ficheiro: lê-o antes de mexer.
 - `testes/saltos.test.mjs` tem um simulador à parte que anda pelo caminho do preço: a app tem de acabar no mesmo sítio, em direto e pelas velas.
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
   `servidor/requirements.txt`; sem isso, passa à frente.
+- `servidor/testes/teste_acaso.py` faz sessões ao acaso contra corretoras a fingir que falham: no fim, cada posição tem de ter o stop que se pediu, para o
+  tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
 
 ## Regras do visual
@@ -76,6 +78,7 @@ serve cada ficheiro: lê-o antes de mexer.
   tenham posto em posições diferentes (`umaVezSo`).
 - As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
 - No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. O que está a meio fica escrito no ficheiro antes de a ordem seguir.
+  O que falta pôr está em `espera`, e é de cada ordem: antes de tocar numa posição, põe-se em dia o que lá estiver (`em_dia`, em `servidor/servidor.py`).
 - Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave
   de uma wallet. Mudar isto é uma decisão do dono, não um pormenor.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a

@@ -23,7 +23,7 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.3).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.4).
 
 ## Experimentar no próprio PC
 
@@ -84,6 +84,9 @@ mesma ordem duas vezes.
 - **A app não recebe a resposta do servidor.** Volta a perguntar com o mesmo nome de pedido, e o servidor responde o que já fez, em vez de o fazer
   outra vez. Isto vale mesmo que ele tenha recomeçado.
 - **Só há quem compre uma parte** quando se manda fechar tudo: insiste até quatro vezes, e diz quanto ficou por fechar.
+- **Há mais do que uma coisa a acontecer na mesma moeda** (desde a versão 1.4). O stop de uma ordem limite só vale depois de ela executar. Uma posição
+  nova não fica com o stop nem com o alvo que outra, já fechada, lá tenha deixado. Um stop que ainda se está a tentar pôr não se perde com um reforço,
+  um fecho parcial ou outra ordem. Se a corretora não deixar tirar o stop antigo quando se põe um novo, o servidor insiste até ele sair.
 - **O stop desaparece da corretora, ou a posição cresce por fora da app** e o stop deixa de chegar para tudo: a app avisa.
 - **O preço mudou mais de 1 %** desde que se carregou no botão, ou o preço de uma ordem limite está mais de 1 % para lá do mercado: a ordem não segue.
 - **O ficheiro das chaves estraga-se** (falta de luz a meio de uma gravação): usa a cópia anterior, `dados.bak`.
@@ -118,7 +121,7 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 ## O que já foi testado, e o que não
 
 - Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`. O que
-  acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`.
+  acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.

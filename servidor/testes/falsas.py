@@ -139,7 +139,7 @@ class KrakenFalsa(Base):
         """A ordem limite encontra do outro lado quem a queira (toda ou em parte)."""
         for oid, o in list(self.ordens.items()):
             if o["orderType"] == "lmt":
-                q = o["unfilledSize"] * parte
+                q = round(o["unfilledSize"] * parte, self.PASSOS[o["symbol"]][1])
                 self.executar(o["symbol"], o["side"] == "buy", q, o["limitPrice"], o["reduceOnly"])
                 o["unfilledSize"] -= q
                 if o["unfilledSize"] < 1e-9:
@@ -251,7 +251,7 @@ class BitstampFalsa(Base):
     def executar_limite(self, parte=1.0):
         for oid, o in list(self.ordens.items()):
             if o["subtype"] == "LIMIT":
-                s, q = next(k for k, n in self.NOMES.items() if n == o["market"]), round(float(o["amount"]) * parte, 2)
+                s, q = next(k for k, n in self.NOMES.items() if n == o["market"]), round(float(o["amount"]) * parte, 1 if "SOL" in o["market"] else 5)
                 self.executar(s, o["type"] == "0", q, float(o["price"]), o["reduce_only"])
                 o["amount"] = str(round(float(o["amount"]) - q, 6))
                 if float(o["amount"]) <= 0:

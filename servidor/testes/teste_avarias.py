@@ -153,6 +153,38 @@ async def principal():
         ver(f"{i}: a posição cresce por fora: sabe-se que o stop já não chega para tudo", cheio == 1 and (abs(x["cobre"] - 0.5) < 0.02 if i != "hyperliquid" else "cobre" not in x), (cheio, x))
         f.ordens.clear(); await dormir(0.4); await conta(); await dormir(1.2); x = await pos(); ver(f"{i}: o stop desaparece da corretora: a app fica a saber", x["stop"] is None and x.get("perdeu") == 95, x)
 
+        # ---------- Várias coisas ao mesmo tempo na mesma moeda ----------
+        limite, sem = {**ordem, "tipo": "limite", "preco": 96, "stop": 91, "alvo": None}, {**ordem, "stop": None, "alvo": None}
+        async def fica(stop, alvo=None):  # o stop chega para tudo, e o alvo é o que se pediu
+            async def bem(): return (x := await pos()) and x["stop"] == stop and x["alvo"] == alvo and x.get("cobre", 1) > 0.99 and x
+            return await ate(bem)
+        await limpo(); await p("POST", "/ordens", limite); await p("POST", "/ordens", {**ordem, "alvo": None}); await dormir(2.6); x = await pos()
+        ver(f"{i}: com uma ordem limite à espera, abrir a mercado fica com o stop que se pediu, e não com o dela", x and x["stop"] == 95 and x["alvo"] is None, (x, f.ordens))
+        f.executar_limite(); ver(f"{i}:   o dela só vale depois de executar", await fica(91) and qtd() > 9, (await pos(), f.ordens))
+        await limpo(); await p("POST", "/ordens", {**ordem, "valor": 500, "alvo": None}); await p("POST", "/ordens", {**limite, "valor": 240}); await dormir(2.3); await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5}); f.executar_limite()
+        ver(f"{i}: fecha-se metade, e a ordem limite executa logo a seguir com o mesmo tamanho: o stop chega para tudo", await fica(91) and qtd() > 4.5, (await pos(), f.ordens))
+        await limpo(); await p("POST", "/ordens", ordem); f.PX[chave] = 94.9; f.disparar(chave, 94.9); ficou = saidas("alvo"); await p("POST", "/ordens", {**ordem, "stop": 90, "alvo": None, "visto": 94.9}); x = await pos()
+        ver(f"{i}: a posição saiu no stop e deixou lá o alvo: a que se abre a seguir não fica com ele", ficou == [120] and x["stop"] == 90 and x["alvo"] is None and not saidas("alvo"), (ficou, x, f.ordens))
+        # Um stop que ainda se está a tentar pôr não se perde com o que se faz entretanto
+        await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); await p("POST", "/ordens", {**sem, "valor": 200}); f.falhar_stop = 0; ver(f"{i}: stop por pôr, e reforça-se sem stop: continua a tentar-se, para tudo", await fica(95) and qtd() > 6, (await pos(), f.ordens))
+        await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); f.falhar_stop = 0; await p("POST", "/ordens", limite); ver(f"{i}:   e põe-se uma ordem limite: também", await fica(95), (await pos(), f.ordens))
+        await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 97}); f.falhar_stop = 0; ver(f"{i}:   e pede-se outro, que é recusado: também", e == 400 and await fica(95), (e, j, await pos()))
+        await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5}); await dormir(6.5); f.falhar_stop = 0; ver(f"{i}:   e fecha-se metade: também, por muito que demore", await fica(95), (await pos(), atual["srv"].d["espera"]))
+        # O mesmo com o stop de uma ordem limite que executou. (Na Hyperliquid ele vai agarrado à ordem, e a corretora trata dele.)
+        if i == "hyperliquid":
+            await limpo(); f.falhar_stop = 1; e, j = await p("POST", "/ordens", limite); f.falhar_stop = 0; os_ = [o for o in (await conta())[1]["ordens"] if o["corretora"] == i]
+            ver(f"{i}: a ordem limite fica, mas o stop agarrado a ela é recusado: diz", e == 200 and "sem o stop" in j.get("aviso", "") and len(os_) == 1, (e, j, os_))
+            f.executar_limite(); ver(f"{i}:   e põe-no quando ela executa", await fica(91), (await pos(), f.ordens))
+        else:
+            await limpo(); await p("POST", "/ordens", limite); await dormir(2.2); f.falhar_stop = 999; f.executar_limite(); await dormir(7); f.falhar_stop = 0
+            ver(f"{i}: a ordem limite executa e o stop é recusado durante muito tempo: não se desiste", await fica(91), (await pos(), atual["srv"].d["espera"]))
+            await limpo(); await p("POST", "/ordens", limite); await dormir(2.2); f.falhar_stop = 999; f.executar_limite(); await dormir(3); await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 0.5}); f.falhar_stop = 0
+            ver(f"{i}:   nem que se feche metade entretanto", await fica(91) and qtd() < 3, (await pos(), atual["srv"].d["espera"]))
+            await limpo(); await p("POST", "/ordens", limite); await dormir(2.2); f.falhar_stop = 999; f.executar_limite(); await dormir(3); f.falhar_stop = 0; await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 93}); await dormir(5); x = await pos()
+            ver(f"{i}:   e se entretanto se pediu outro, é esse que fica", x["stop"] == 93 and saidas("stop") == [93], (x, saidas("stop"), atual["srv"].d["espera"]))
+        await limpo(); await p("POST", "/ordens", ordem); f.falhar_cancelar = 1; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 92})
+        ver(f"{i}: o stop novo entrou, mas o antigo não saiu: diz, e tira-o a seguir", e == 400 and "não tirou" in j["detail"] and await ate(lambda: saidas("stop") == [92] and saidas("alvo") == [120]), (e, j, saidas("stop")))
+
         # ---------- O servidor vai abaixo ----------
         await limpo(); f.executar(chave, True, 5, 100, False); srv = atual["srv"]; srv.guardar(i, "SOL", "long", 95, 120, 0, "mercado"); srv.dados.gravar(); await ligar_servidor()
         ver(f"{i}: o servidor foi abaixo entre a ordem e o stop: ao voltar, põe-no", await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120]), f.ordens)

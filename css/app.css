@@ -488,7 +488,8 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
 .q-outra.calma b { font-weight: 400; color: var(--texto-2); }
 
 /* Em alta: quanto subiu, e o desenho do preço nesses 5 dias, a verde ou a vermelho */
-.a-sobe, .a-dia, .a-cap { white-space: nowrap; text-align: right; } .a-dia b { font-weight: 500; } .a-dia small { color: var(--texto-2); font-size: inherit; } .a-cap { color: var(--texto-2); }
+.a-sobe, .a-dia, .a-cap { white-space: nowrap; text-align: right; } .a-dia b { font-weight: 500; } .a-dia small { color: var(--texto-2); font-size: inherit; } .a-cap, .a-mexe { color: var(--texto-2); }
+.a-mexe { white-space: nowrap; text-align: right; } .a-mexe b { font-weight: 500; } .a-mexe small { font-size: inherit; } .a-mexe.muito b { color: var(--texto); font-weight: 600; }
 .a-desenho { width: 100%; height: 28px; fill: none; stroke: currentColor; } .a-desenho polyline { vector-effect: non-scaling-stroke; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 
 /* ---------- Telemóvel: duas linhas por moeda ---------- */
@@ -510,7 +511,7 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
   .q-normal { display: none; }
 }
 @media (max-width: 1079px) {
-  #alta .q-l2 { grid-template-columns: minmax(0, 1fr) 96px 84px; } .a-sobe { min-width: 68px; font-size: 15px; } .a-desenho { height: 26px; }
+  #alta .q-linha { contain-intrinsic-size: auto 91px; } #alta .q-l2 { grid-template-columns: minmax(0, 1fr) 96px 84px; row-gap: 1px; line-height: 18px; } .a-sobe { min-width: 68px; font-size: 15px; } .a-desenho { grid-row: span 2; height: 34px; } .a-mexe { grid-column: 2 / 4; }
 }
 @media (max-width: 379px) {
   .q-dentro { padding-left: 12px; padding-right: 12px; } .q-topo .abas { margin: 0 -12px; padding: 0 12px; }
@@ -537,9 +538,9 @@ button.fechada { width: 100%; text-align: left; padding: 11px 16px; content-visi
   .q-outra small { display: none; } /* o cabeçalho da coluna já o diz */
   .q-outra.sem::before { content: '–'; color: var(--texto-2); }
   .q-dentro .vazio { padding: 26px 14px; }
-  #alta :is(.q-cab, .q-linha) { grid-template-columns: 30px minmax(180px, 1.4fr) minmax(100px, 1fr) minmax(120px, 1fr) minmax(190px, 1.7fr) minmax(100px, .9fr) minmax(110px, 1fr); }
+  #alta :is(.q-cab, .q-linha) { grid-template-columns: 26px minmax(160px, 1.4fr) minmax(92px, 1fr) minmax(112px, 1fr) minmax(150px, 1.7fr) minmax(88px, .9fr) minmax(94px, .9fr) minmax(100px, 1fr); column-gap: 18px; }
   #alta .q-cab span:nth-child(n+3) { text-align: right; } #alta .q-cab span:nth-child(5) { text-align: center; }
-  .a-sobe { order: 3; font-size: 15px; } .a-desenho { order: 4; height: 30px; padding: 0 12px; } .a-dia { order: 5; } .a-cap { order: 6; } .a-dia small { display: none; }
+  .a-sobe { order: 3; font-size: 15px; } .a-desenho { order: 4; height: 30px; padding: 0 12px; } .a-mexe { order: 5; } .a-dia { order: 6; } .a-cap { order: 7; } .a-dia small, .a-mexe small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .q-progresso i, .q-vezes i { transition: none; } }
 

@@ -28,7 +28,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.10.0';
+const VERSAO = '1.10.1';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -216,7 +216,7 @@ $('#escolher-moeda').onclick = trocarMoeda;
 document.addEventListener('pointerdown', (e) => {
   if (e.target !== corpo || !corpo.classList.contains('ordem-aberta')) return;
   const engolir = (c) => { c.stopPropagation(); c.preventDefault(); }, acabou = () => setTimeout(() => removeEventListener('click', engolir, true), 60);
-  addEventListener('click', engolir, true);
+  addEventListener('click', engolir, { capture: true, once: true }); // só o deste toque: um segundo toque logo a seguir já conta
   for (const fim of ['pointerup', 'pointercancel']) addEventListener(fim, acabou, { once: true });
   esconderOrdem();
 });

@@ -51,10 +51,12 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
   acontecer. Tocar numa moeda abre-a no gráfico. Não é sinal de compra nem de venda.
 - **Aba Em alta**: as 50 moedas que mais subiram nos últimos 5 dias, entre as que têm um market cap acima de 50 milhões de dólares. A subida é
   o preço de agora face ao de há 120 horas, e ao lado está o desenho desses 5 dias. O market cap é o número de moedas em circulação, que vem
-  do CoinGecko, vezes o preço de agora. Tocar numa moeda abre-a no gráfico. Não é sinal de compra.
+  do CoinGecko, vezes o preço de agora. "Mexe por dia" é quanto o preço anda, em média, do mínimo ao máximo de cada dia (os últimos 14 completos): a
+  branco está a metade da lista que mexe mais, que é onde há mais vezes subidas grandes, e também quedas grandes. Tocar numa moeda abre-a no
+  gráfico. Não é sinal de compra.
 - **Só as que posso comprar**, um filtro nessas duas abas: ficam só as moedas que se negoceiam nas corretoras onde há dinheiro livre, e a lista
   volta a encher-se até 50.
-- **Ecrã inteiro** nas duas abas. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
+- **Ecrã inteiro** no gráfico e nos indicadores. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
   estiver aberto) e só sai da app quando já não houver nada para trás.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
@@ -100,6 +102,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 ## O que mudou na versão 1.10
 
+- **Em alta: quanto cada moeda mexe por dia** (1.10.1), em média, nos últimos 14 dias. A branco, a metade da lista que mexe mais.
 - **Aba Em alta**, nova: o top 50 das moedas que mais subiram em 5 dias, com market cap acima de 50 milhões de dólares.
 - **Hot coins: só as que posso comprar.** Um filtro que deixa só as moedas das corretoras onde há dinheiro livre, e faz com elas um novo top 50.
   Também está na aba Em alta.

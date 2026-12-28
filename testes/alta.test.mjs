@@ -1,6 +1,6 @@
 // Em alta: as moedas que mais subiram em 5 dias, com o market cap certo. As bolsas, o CoinGecko e o CoinPaprika são a fingir.
 import { certo, perto, fim } from './base.mjs';
-import { criarAlta, OPCOES } from '../js/alta.js';
+import { criarAlta, mexePorDia, OPCOES } from '../js/alta.js';
 import { casar, emCirculacao } from '../js/capitalizacao.js';
 import { emissor, dormir } from '../js/util.js';
 
@@ -27,7 +27,7 @@ respostas.cg = () => new TypeError('Failed to fetch'); respostas.pa = () => [{ s
 certo('  se não responder, vale o CoinPaprika', r.de === 'coinpaprika' && r.c.ZZ === 40e6, r); r = await emCirculacao(() => [], 40e6, true).catch((e) => e); certo('  mas não quando já há dados guardados', r instanceof TypeError);
 
 // ---------- Recolha ----------
-// dados[moeda] = { px, antes (há 5 dias), cap em milhões, fonte, idade em horas, faltam: horas sem vela }
+// dados[moeda] = { px, antes (há 5 dias), cap em milhões, fonte, idade em horas, faltam: horas sem vela, mexe: por dia, dias: quantos dias tem }
 function mundo(dados, opcoes = {}) {
   const m = { salto: T0 - Date.now() / 1000, pedidos: [], caps: 0, moedas: new Map(), mudouLista: emissor(), memoria: { d: {}, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } }, escondido: false, emLinha: true, falhaCap: false, falha: () => false };
   m.agora = () => Date.now() / 1000 + m.salto;
@@ -39,6 +39,8 @@ function mundo(dados, opcoes = {}) {
     velas: async (moeda, tf, { desde, ate, limite }) => {
       m.pedidos.push(`${tf}|${moeda}|${limite}`); const e = m.falha(moeda, tf); if (e) throw Object.assign(new Error('falhou'), { status: e });
       const d = dados[moeda], h = Math.floor(m.agora() / HORA);
+      const hoje = Math.floor(m.agora() / 86400);
+      if (tf === '1d') return Array.from({ length: Math.min(limite, (d.dias ?? 99) + 1) }, (_, i, a = Math.min(limite, (d.dias ?? 99) + 1)) => ({ t: (hoje - a + 1 + i) * 86400, o: 10, h: 10 * (1 + (d.mexe ?? 0.05)), l: 10 })).map((k) => (k.t === hoje * 86400 ? { ...k, h: 99 } : k)); // hoje ainda está a formar-se
       if (tf === '4h') return Array.from({ length: limite }, (_, i) => ({ t: 0, o: d.antes + ((d.px - d.antes) * i) / limite }));
       return Array.from({ length: limite }, (_, i) => desde / HORA + i).filter((x) => x * HORA <= ate && x >= h - (d.idade ?? 1e6) && !(d.faltam || []).includes(x - desde / HORA)).map((x) => ({ t: x * HORA, o: d.antes * (1 + (x - desde / HORA) / 1000) }));
     }, ...opcoes }); return m; };
@@ -47,15 +49,23 @@ function mundo(dados, opcoes = {}) {
 }
 const nomes = (l) => l.map((x) => x.moeda).join(), de = (m, tf) => m.pedidos.filter((p) => p.startsWith(`${tf}|`)).map((p) => p.split('|')[1]).sort().join();
 
+console.log('Quanto mexe por dia');
+{
+  const dia = 86400, t = 1798400000 - (1798400000 % dia), v = (n, f) => Array.from({ length: n }, (_, i) => ({ t: t - (n - 1 - i) * dia, o: 100, ...f(n - 1 - i) })), agora = t + 40000; // o último é o de hoje
+  certo('a média de 14 dias, do mínimo ao máximo, em percentagem da abertura; o de hoje não conta', perto(mexePorDia(v(15, (d) => (d ? { h: 100 + d, l: 100 } : { h: 900, l: 1 })), agora), 0.075, 1e-9), mexePorDia(v(15, (d) => ({ h: 100 + d, l: 100 })), agora));
+  certo('  só contam os últimos 14', perto(mexePorDia(v(40, (d) => (d > 14 ? { h: 500, l: 1 } : { h: 104, l: 98 })), agora), 0.06, 1e-9)); certo('  com menos de 5 dias não se diz; com 5 já', mexePorDia(v(5, () => ({ h: 104, l: 98 })), agora) === null && perto(mexePorDia(v(6, () => ({ h: 104, l: 98 })), agora), 0.06, 1e-9) && mexePorDia([], agora) === null);
+}
+
 console.log('A lista');
-const D = { A: { px: 1.5, antes: 1, cap: 60 }, B: { px: 3, antes: 1, cap: 49 }, C: { px: 1.2, antes: 1, cap: 5000 }, D: { px: 0.9, antes: 1, cap: 80 }, E: { px: 2, antes: 1, cap: 90, idade: 100 }, F: { px: 1.3, antes: 1, cap: 70, fonte: 'hyperliquid' }, G: { px: 9, antes: 1 }, USDC: { px: 1, antes: 1, cap: 9e4 } };
+const D = { A: { px: 1.5, antes: 1, cap: 60, mexe: 0.123 }, B: { px: 3, antes: 1, cap: 49 }, C: { px: 1.2, antes: 1, cap: 5000 }, D: { px: 0.9, antes: 1, cap: 80 }, E: { px: 2, antes: 1, cap: 90, idade: 100 }, F: { px: 1.3, antes: 1, cap: 70, fonte: 'hyperliquid', dias: 5 }, G: { px: 9, antes: 1 }, USDC: { px: 1, antes: 1, cap: 9e4 } };
 const DM = structuredClone(D); let m = mundo(DM); certo('antes de começar não pede nada', !m.caps && !m.pedidos.length && !m.q.lista().length && m.q.estado().semCap);
-m.q.comecar(); await m.quieto(); let l = m.q.lista();
+const l_ = (x) => m.q.lista().find((y) => y.moeda === x); m.q.comecar(); await m.quieto(); let l = m.q.lista();
 certo('só as de market cap acima de 50 milhões, da que mais subiu para a que menos subiu', nomes(l) === 'A,F,C,D' && OPCOES.capMinimo === 50e6 && OPCOES.max === 50, nomes(l));
 certo('  a subida é o preço de agora face ao de há 120 horas', perto(l[0].sobe, 0.5, 1e-6) && perto(l[3].sobe, -0.1, 1e-6) && OPCOES.horas === 120, l.map((x) => x.sobe));
 certo('  e cada linha traz o preço, a variação de 24 horas e o market cap', l[0].px === 1.5 && l[0].var24 === 0.02 && perto(l[0].cap, 60e6, 1), l[0]);
 certo('  uma moeda com menos de 5 dias não entra, nem as presas ao dólar', !/E|USDC/.test(nomes(l)));
 certo('não se pergunta nada às bolsas sobre as que são pequenas', de(m, '1h') === 'A,C,D,E,F', de(m, '1h')); await dormir(120); certo('  e o desenho só se pede para as da lista', de(m, '4h') === 'A,C,D,F', de(m, '4h'));
+certo('  tal como o que cada uma mexe', de(m, '1d') === 'A,C,D,F' && m.pedidos.filter((p) => p.startsWith('1d')).every((p) => p.endsWith('|15')) && perto(l_('A').mexe, 0.123, 1e-3) && perto(l_('F').mexe, 0.05, 1e-3), [de(m, '1d'), m.q.lista().map((x) => x.mexe)]);
 let v = m.q.desenho('A'); certo('o desenho são os 5 dias de 4 em 4 horas, a acabar no preço de agora', v.length === 32 && v[0] === 1 && v.at(-1) === 1.5 && m.q.desenho('B') === null, v);
 let e = m.q.estado(); certo('progresso: tudo visto', e.total === 5 && e.feitas === 5 && !e.aCarregar && !e.semCap && e.de === 'coingecko' && e.erro === '', e);
 
@@ -71,9 +81,9 @@ certo('  e com o filtro é um novo top 50, com as que faltavam', l.length === 50
 console.log('O tempo a passar');
 m.salto += 5 * HORA; certo('cinco horas depois compara-se com o preço de há 5 dias a essa hora, sem mais pedidos', perto(m.q.lista().find((x) => x.moeda === 'A').antes, 1.005, 1e-6) && m.q.estado().feitas === 6, m.q.lista()[2]);
 n = m.pedidos.filter((p) => p.startsWith('1h')).length; m.salto += 8 * HORA; m.mudouLista.emitir(); await m.quieto(); certo('ao fim de 12 horas volta a perguntar-se pelas moedas em circulação', m.caps === 2 && m.pedidos.filter((p) => p.startsWith('1h')).length === n);
-m.salto += 12 * HORA; m.mudouLista.emitir(); await m.quieto(); certo('  e ao fim de um dia pelos preços de há 5 dias', m.pedidos.filter((p) => p.startsWith('1h')).length === n + 6 && m.q.lista().length === 5, [m.pedidos.filter((p) => p.startsWith('1h')).length - n, m.q.lista().length, m.q.estado(), m.pedidos.slice(-14)]); m.q.parar();
+m.salto += 12 * HORA; m.mudouLista.emitir(); await m.quieto(); certo('  e ao fim de um dia pelos preços de há 5 dias', m.pedidos.filter((p) => p.startsWith('1h')).length === n + 6 && m.q.lista().length === 5 && m.pedidos.filter((p) => p.startsWith('1d|A')).length >= 2, [m.pedidos.filter((p) => p.startsWith('1h')).length - n, m.q.lista().length, m.q.estado(), m.pedidos.slice(-14)]); m.q.parar();
 const outra = mundo({}, { memoria: m.memoria }); for (const x of m.moedas.values()) outra.moedas.set(x.moeda, x); outra.salto = m.salto; outra.q = criarAlta({ moedas: outra.moedas, mudouLista: outra.mudouLista, agora: outra.agora, memoria: m.memoria, fonteDe: (x) => ({ fonte: D[x].fonte || 'futuros' }), emCirculacao: async () => { throw new Error('não era preciso'); }, velas: async (moeda, tf) => { outra.pedidos.push(tf); return []; } });
-certo('ao reabrir, a lista está logo lá', nomes(outra.q.lista()) === nomes(m.q.lista()) && outra.q.lista().length === 5, nomes(outra.q.lista())); outra.q.comecar(); await dormir(60); certo('  sem voltar a pedir nada, menos os desenhos', !outra.pedidos.includes('1h') && outra.q.estado().erro === '', outra.pedidos); outra.q.parar();
+certo('ao reabrir, a lista está logo lá', nomes(outra.q.lista()) === nomes(m.q.lista()) && outra.q.lista().length === 5, nomes(outra.q.lista())); outra.q.comecar(); await dormir(60); certo('  sem voltar a pedir nada, menos os desenhos', !outra.pedidos.includes('1h') && !outra.pedidos.includes('1d') && perto(outra.q.lista().find((x) => x.moeda === 'A').mexe, 0.123, 1e-3) && outra.q.estado().erro === '', outra.pedidos); outra.q.parar();
 
 console.log('Quando falha');
 m = mundo({ A: D.A, H: { px: 2, antes: 1, cap: 60, faltam: [3, 4] }, I: { px: 2, antes: 1, cap: 60, idade: 118 } }); m.falhaCap = true; m.q.comecar(); await dormir(60); e = m.q.estado();

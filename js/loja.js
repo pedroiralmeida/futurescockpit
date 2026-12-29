@@ -32,8 +32,8 @@ export let local = {
   fonte: null, // de que bolsa vem a última moeda que se viu no gráfico (ver lembrar, em mercado.js)
   comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)
-  servidor: { url: '', chave: '' },
-  sync: { repo: '', token: '', ultima: 0, erro: '', de: '', desligada: false, calado: false }, // ver sincronizar.js
+  servidor: { url: '', chave: '', desde: 0 },
+  sync: { repo: '', token: '', ultima: 0, erro: '', de: '', desligada: false, calado: false, desde: 0 }, // ver sincronizar.js
 };
 export const mudou = emissor();
 // Contam as vezes que se mexeu em cada grupo de registos da simulação. Quem guarda contas feitas com eles sabe assim se ainda valem (ver conta.js).
@@ -101,9 +101,20 @@ export function gravar(origem = 'aqui') { guardar(); mudou.emitir(origem); }
 // A hora que se põe num registo quando ele muda. É sempre posterior à da versão que substitui: se o relógio de outro dispositivo
 // estiver adiantado, o que se muda aqui a seguir tem de ganhar na mesma.
 export const carimbo = (antes) => Math.max(agora(), (antes?.upd || 0) + 1);
-const gravarJa = () => { try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(local)); } catch (e) { console.warn(e); } };
+const gravarJa = () => { ligacoesDoOutro(tirar(CHAVE_LOCAL)); try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(local)); } catch (e) { console.warn(e); } };
 export const gravarLocal = adiar(gravarJa, 150);
 globalThis.addEventListener?.('pagehide', gravarJa);
+
+// As ligações ao GitHub e ao servidor são deste browser, e não de cada janela dele: a app instalada e um separador do Chrome guardam no mesmo sítio. Quem
+// muda uma ligação põe-lhe a hora (desde), e as outras janelas passam a usar a mais recente. Sem isto, a app que já estava aberta apagava a ligação que
+// se tinha acabado de fazer no Chrome, ao ler o código com o telemóvel.
+export const mudouLigacao = emissor();
+export function porLigacao(qual, x) { local[qual] = { ...x, desde: Math.max(Date.now(), (local[qual].desde || 0) + 1) }; gravarJa(); }
+function ligacoesDoOutro(t) {
+  let l;
+  try { l = JSON.parse(t); } catch { return; }
+  for (const qual of ['sync', 'servidor']) if (objeto(l?.[qual]) && (l[qual].desde || 0) > (local[qual].desde || 0)) { local[qual] = l[qual]; mudouLigacao.emitir(qual); }
+}
 
 export function mudarPrefs(p) {
   estado.prefs = { ...estado.prefs, ...p, upd: carimbo(estado.prefs) };
@@ -164,5 +175,5 @@ function doOutro(t) {
   if (ficou !== antes) mudou.emitir('sync');
   if (ficou !== semHora(la)) repor();
 }
-globalThis.addEventListener?.('storage', (e) => { if (e.key === CHAVE) doOutro(e.newValue); });
-globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) doOutro(tirar(CHAVE)); }); // parado, este pode não ter recebido o aviso
+globalThis.addEventListener?.('storage', (e) => { if (e.key === CHAVE) doOutro(e.newValue); else if (e.key === CHAVE_LOCAL) ligacoesDoOutro(e.newValue); });
+globalThis.document?.addEventListener('visibilitychange', () => { if (!document.hidden) { ligacoesDoOutro(tirar(CHAVE_LOCAL)); doOutro(tirar(CHAVE)); } }); // parado, este pode não ter recebido o aviso

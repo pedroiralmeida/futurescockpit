@@ -2,7 +2,7 @@
 import { $, $$, el, por, porClasse, porAtributo, preco, pctSinal, pct, dolar, dolarSinal, curto, aviso, lerNumero, limitar, botaoIcone, dormir, duracao, diaHora } from './util.js';
 import { TEMPOS, atualizarLista, garantirMoeda, moedas, mudouLista, fonteDe, tempo, lembrar } from './mercado.js';
 import { carregarMercados, seguirMarcas, acordarCorretoras, nomeCorretora } from './corretoras.js';
-import { ler, estado, local, gravarLocal, mudou, mudarPrefs, juntarCopia, semGuardar } from './loja.js';
+import { ler, estado, local, gravarLocal, mudou, mudarPrefs, juntarCopia, semGuardar, mudouLigacao } from './loja.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import { iniciarSync, lerLigacao } from './sincronizar.js';
@@ -28,7 +28,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.10.3';
+const VERSAO = '1.10.4';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -469,7 +469,9 @@ ecras.moedas = ecraMoedas($('#moedas'), { escolher: (m) => mudarMoeda(m) });
 ecras.troca = ecraMoedas($('#troca-lista'), { escolher: (m) => { troca.close(); if (!['grafico', 'indicadores'].includes(ecra())) ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.posicoes = ecraPosicoes($('#posicoes'), { caixa, ligarConta: () => ecras.conta.ligarEste(), grafico: noGrafico, verMoeda: (m) => { ir('grafico'); if (m !== local.moeda) mudarMoeda(m); } });
 ecras.resultados = ecraResultados($('#resultados'), { prefs: () => estado.prefs, mudou: guardarVolta });
-ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, verSaldos: irSaldos, fecharPainel: fecharConta, mudouModo: () => { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); } });
+ecras.conta = ecraConta($('#conta'), { caixa, versao: VERSAO, tradingView: ligacaoTradingView, verSaldos: irSaldos, fecharPainel: fecharConta, mudouModo });
+function mudouModo() { contas.marcas.clear(); ecras.posicoes.desenhar(); ecras.resultados.mostrar(); ordem.reiniciar(); vigiar(); tudo(); if (contas.real()) srv.lerContas(); }
+mudouLigacao.ouvir((qual) => { if (qual === 'servidor') mudouModo(); }); // noutra janela deste browser
 for (const b of $$('#g-abrir .cta')) b.onclick = () => abrirOrdem(b.dataset.lado);
 
 // As contas do bilhete são refeitas no máximo quatro vezes por segundo

@@ -1,7 +1,7 @@
 // Conta: simulada ou real, ligação às contas verdadeiras, sincronização e versão. Os saldos têm uma aba só deles (ecra-saldos.js).
 import { el, dolar, lerNumero, DINHEIRO, paraCampo, aviso, hora, adiar } from './util.js';
 import { nomeCorretora, mercadosDe } from './corretoras.js';
-import { estado, local, mudou, gravarLocal, recomecarSimulacao } from './loja.js';
+import { estado, local, mudou, gravarLocal, recomecarSimulacao, mudouLigacao } from './loja.js';
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
@@ -109,6 +109,8 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   // Neste dispositivo, ainda por ligar
   function ligarEste() {
     const i = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'cola aqui a ligação', 'aria-label': 'Ligação copiada do outro dispositivo' }), erro = el('p.o-erro');
+    // O código lido com a câmara pode abrir noutra janela do mesmo browser: liga-se lá, e aqui a janela fecha-se sozinha
+    const largar = mudouLigacao.ouvir((qual) => { if (qual === 'sync' && sync.ligado()) { caixa.fechar(); aviso('Este dispositivo já tem a mesma conta dos outros.', 'bom'); } });
     caixa.abrir('Ter aqui a mesma conta', [
       el('ol.passos', {}, el('li', {}, 'Abre a app onde a conta já está sincronizada.'), el('li', {}, 'Lá, em Conta, carrega em “Ligar outro dispositivo”.'), el('li', {}, 'Lê o código com a câmara deste telemóvel, ou copia a ligação e cola-a aqui.')),
       el('div.campo', {}, el('div.entrada', {}, i)), erro, el('p.s', {}, 'Ainda não ligaste nenhum? ', el('button.a-ligar', { type: 'button', onclick: comToken }, 'Liga com um token do GitHub')),
@@ -117,7 +119,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
       if (!l) { erro.textContent = 'Isso não é uma ligação completa. Copia-a com o botão “Copiar ligação” do outro dispositivo.'; return false; }
       try { await ligarA(l, 'ligacao'); } catch (e) { erro.textContent = e.message; return false; }
       return true;
-    }]]);
+    }]]).addEventListener('close', largar, { once: true });
   }
   // Num dispositivo já ligado, para ligar outro
   function ligarOutro() {

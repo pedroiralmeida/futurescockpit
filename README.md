@@ -102,6 +102,8 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 ## O que mudou na versão 1.10
 
+- **Ligar outro dispositivo** (1.10.4): se a app estivesse aberta e a ligação se fizesse noutra janela do mesmo browser (ao ler o código com a câmara do
+  telemóvel, por exemplo), a app apagava-a a seguir. Agora passam as duas a usá-la. O mesmo com a ligação ao servidor.
 - **Servidor 1.4**, para a conta real (ainda ninguém o usou com dinheiro). Milhares de operações ao acaso contra corretoras a fingir que falham mostraram:
   - Com uma ordem limite à espera, abrir a mercado ficava com o stop dessa ordem, que ainda nem tinha executado, em vez do que se pediu.
   - Uma posição nova podia ficar com o alvo de outra que já tinha saído no stop.

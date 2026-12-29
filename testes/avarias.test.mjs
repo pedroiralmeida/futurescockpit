@@ -72,6 +72,16 @@ certo('um separador parado grava: a posição que o outro abriu não se perde', 
   const igual = JSON.stringify(la()); ouvem.storage({ key: K, newValue: igual.replace('{"v":1', '{"v":1,"x":1') }); await new Promise((ok) => setTimeout(ok, 300)); certo('  o que já lá está não se grava outra vez', vezes === 1, vezes); localStorage.setItem = por2;
 }
 
+// A ligação ao GitHub e a do servidor são do browser: o que se liga numa janela não pode ser apagado pela que já estava aberta
+{
+  const K = 'futurescockpit.local.v1', la = () => JSON.parse(localStorage.getItem(K)), espera = (ms) => new Promise((ok) => setTimeout(ok, ms)); let avisos = []; L.mudouLigacao.ouvir((q) => avisos.push(q));
+  L.gravarLocal(); await espera(200); const dela = la(); dela.sync = { ...dela.sync, repo: 'a/b', token: 't', desde: Date.now() }; localStorage.setItem(K, JSON.stringify(dela)); // a outra ligou-se, e a esta não chegou o aviso
+  L.local.tf = '4h'; L.gravarLocal(); await espera(200); certo('liga-se a conta noutra janela: esta grava, e a ligação não se perde', la().sync.repo === 'a/b' && la().tf === '4h' && L.local.sync.token === 't' && avisos.join() === 'sync', [la().sync, avisos]);
+  const s = la(); s.servidor = { url: 'https://x', chave: 'c', desde: Date.now() }; ouvem.storage({ key: K, newValue: JSON.stringify(s) }); certo('  a do servidor também, assim que chega o aviso', L.local.servidor.url === 'https://x' && avisos.join() === 'sync,servidor', avisos);
+  L.porLigacao('sync', { ...L.local.sync, repo: '', token: '', desligada: true }); ouvem.storage({ key: K, newValue: JSON.stringify(s) }); certo('  desligada aqui: a antiga, que ainda vinha da outra, não a traz de volta', !L.local.sync.repo && la().sync.desligada && la().sync.repo === '' && avisos.length === 2, la().sync);
+  for (const mau of ['', 'x{', 'null', '{"sync":5,"servidor":null}']) ouvem.storage({ key: K, newValue: mau }); certo('  e o que vier estragado não conta', L.local.sync.desligada && L.local.servidor.url === 'https://x'); L.porLigacao('servidor', { url: '', chave: '' });
+}
+
 limpar(); for (const [i, tipo] of [['a', undefined], ['b', 'limite']]) L.porRegisto('ordens', { id: i, moeda: 'SOL', lado: 'long', corretora: 'kraken', preco: 90, valor: 100, alav: 3, estado: 'pendente', criada: 1, upd: 1, ...(tipo ? { tipo } : {}) }); certo('as ordens guardadas por versões antigas continuam a valer', C.ordens().length === 2, C.ordens().map((o) => o.id));
 
 console.log('Dois dispositivos');

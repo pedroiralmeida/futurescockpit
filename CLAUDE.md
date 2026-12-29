@@ -67,6 +67,8 @@ serve cada ficheiro: lê-o antes de mexer.
 - `estado` é o que se sincroniza entre dispositivos, `local` é só deste (`js/loja.js`). Nada se apaga de `estado`: marca-se (`anulada`,
   `apagado`, `apagada`) com um `upd` novo, senão a sincronização trazia-o de volta. Cada tipo novo de registo entra em `vazio`, `completar`,
   `juntar` e `recomecarSimulacao`, e as versões antigas da app têm de continuar a ler o ficheiro.
+- As ligações ao GitHub e ao servidor (`local.sync` e `local.servidor`) são do browser, e não de cada janela dele: mudam-se com `porLigacao()`
+  (`js/loja.js`). Escritas à mão, a app instalada e um separador do Chrome apagam-nas uma à outra.
 - Um preço só entra pela vigia (`chegou`, em `js/vigia.js`): é lá que se decide se se pode confiar nele. Um buraco sem preços vê-se pelas velas
   antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
 - Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o

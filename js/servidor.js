@@ -1,6 +1,6 @@
 // Ligação ao servidor que tu instalas (pasta servidor/). É ele que guarda as chaves das corretoras e envia as ordens
 // verdadeiras. Aqui só fica o endereço dele e a senha de acesso; as chaves nunca ficam no telemóvel nem no PC.
-import { local, gravarLocal } from './loja.js';
+import { local, gravarLocal, porLigacao, mudouLigacao } from './loja.js';
 import { emissor, dormir, pct, id as novoId } from './util.js';
 import { agora } from './hora.js';
 
@@ -57,20 +57,28 @@ export async function ligar(url, chave) {
   const u = url.trim().replace(/\/+$/, '');
   if (!/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(u)) throw new Error('O endereço tem de começar por https://');
   const antes = { ...local.servidor };
-  local.servidor = { url: u, chave: chave.trim() };
+  local.servidor = { ...antes, url: u, chave: chave.trim() };
   try { servidor.info = await pedir('/estado'); } catch (e) { local.servidor = antes; throw e; }
-  gravarLocal();
+  porLigacao('servidor', local.servidor);
   Object.assign(servidor, { estado: 'ligado', erro: '' });
   servidor.mudou.emitir();
   return servidor.info;
 }
 export function desligar() {
-  local.servidor = { url: '', chave: '' };
   local.modo = 'simulado';
-  gravarLocal();
+  porLigacao('servidor', { url: '', chave: '' });
+  largar();
+}
+function largar() {
   Object.assign(servidor, { estado: 'desligado', erro: '', info: null, lidas: 0, contas: { saldos: {}, posicoes: [], ordens: [], erros: {}, velhas: {}, falta: [], avisos: [] } });
   servidor.mudou.emitir();
 }
+// Ligou-se ou desligou-se noutra janela deste browser
+mudouLigacao.ouvir((qual) => {
+  if (qual !== 'servidor') return;
+  if (configurado()) { atualizarInfo().then(lerContas); return; }
+  local.modo = 'simulado'; gravarLocal(); largar();
+});
 export async function atualizarInfo() {
   if (!configurado()) return;
   try { servidor.info = await pedir('/estado'); Object.assign(servidor, { estado: 'ligado', erro: '' }); } catch (e) { Object.assign(servidor, { estado: 'erro', erro: e.message }); }

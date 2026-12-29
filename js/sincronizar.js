@@ -4,7 +4,7 @@
 //
 // Se neste browser já ligaste a Forja ao GitHub, a app usa essa ligação sozinha: é o mesmo site, por isso o browser deixa lê-la. Nos
 // outros, abre-se uma ligação copiada de um dispositivo já ligado (ver ligacaoParaOutro).
-import { estado, local, gravarLocal, receber, juntar, completar, mudou } from './loja.js';
+import { estado, local, gravarLocal, receber, juntar, completar, mudou, porLigacao, mudouLigacao } from './loja.js';
 import { adiar, emissor, dormir } from './util.js';
 
 const API = 'https://api.github.com', FICHEIRO = 'futurescockpit.json', FORJA = 'forja.local.v1';
@@ -201,14 +201,17 @@ export async function ligarSync(repo, token, de = 'token') {
     local.sync = antes; esquecer(); gravarLocal(); mudouSync.emitir();
     throw new Error(e);
   }
+  porLigacao('sync', local.sync);
 }
 // Desligada por ti, a app não volta a ligar-se sozinha pela Forja
-export function desligarSync() { local.sync = { ...local.sync, repo: '', token: '', ultima: 0, erro: '', de: '', desligada: true }; esquecer(); gravarLocal(); mudouSync.emitir(); }
+export function desligarSync() { porLigacao('sync', { ...local.sync, repo: '', token: '', ultima: 0, erro: '', de: '', desligada: true }); esquecer(); mudouSync.emitir(); }
+// Ligou-se ou desligou-se noutra janela deste browser
+mudouLigacao.ouvir(async (qual) => { if (qual !== 'sync') return; if (aCorrer) await aCorrer; esquecer(); mudouSync.emitir(); sincronizar(); });
 // O token expirou, mas na Forja já puseste outro
 function trocarToken() {
   const f = local.sync.de === 'forja' && ligacaoDaForja();
   if (!f || f.token === local.sync.token) return false;
-  Object.assign(local.sync, f); esquecer();
+  porLigacao('sync', { ...local.sync, ...f }); esquecer();
   return true;
 }
 

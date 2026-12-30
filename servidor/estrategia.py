@@ -13,6 +13,7 @@ As contas são funções simples, sem rede, para se poderem provar. Só se leem 
 import asyncio
 import logging
 import math
+import time
 from statistics import median
 
 from aster import HORA_MS, separar
@@ -139,13 +140,21 @@ class Moeda:
 # ------------------------------------------------------------------------------------------------ Dados
 class Fonte:
     """Futuros da Binance ou da Aster: a segunda copiou a maneira de responder da primeira."""
+    RITMO = 15  # peso por segundo. A Binance aceita 2400 por minuto de cada endereço, e nesta máquina pode haver outros programas a precisar dele
 
     def __init__(self, http, nome, base, minimo, indice):
-        self.http, self.nome, self.base, self.minimo, self.indice, self.vagas = http, nome, base, minimo, indice, asyncio.Semaphore(6)
+        self.http, self.nome, self.base, self.minimo, self.indice, self.vagas, self.livre = http, nome, base, minimo, indice, asyncio.Semaphore(6), 0.0
+
+    async def vez(self, n):
+        """Espera pela sua vez. n: quantas velas se pedem, que é por elas que se conta o peso."""
+        agora, peso = time.monotonic(), 10 if n > 1000 else 5 if n >= 500 else 2 if n >= 100 else 1
+        self.livre = max(self.livre, agora) + peso / self.RITMO
+        await asyncio.sleep(self.livre - agora - peso / self.RITMO)
 
     async def pedir(self, rota, **p):
         erro = None
         for tentativa in range(4):
+            await self.vez(p.get("limit", 1))
             try:
                 async with self.vagas, self.http.get(f"{self.base}/fapi/v1/{rota}", params={k: str(v) for k, v in p.items()}) as r:
                     if r.status == 200:
@@ -196,7 +205,7 @@ class Estrategia:
         raise erro
 
     async def lista(self, hora):
-        """hora: as 8h UTC de que se quer a lista, em horas desde 1970. Leva uns 20 segundos."""
+        """hora: as 8h UTC de que se quer a lista, em horas desde 1970. Leva uns dois minutos."""
         for fonte in self.FONTES:
             try:
                 return await self.com(Fonte(self.http, *fonte), hora)
@@ -234,8 +243,8 @@ class Estrategia:
             raise Erro("A última vela ainda não chegou.")
 
         async def uma(moeda, simbolo, e, oferta):
-            horas, premios, dias, *indice = await asyncio.gather(f.velas("klines", simbolo, "1h", 1000, ate), f.velas("premiumIndexKlines", simbolo, "1h", 500, ate),
-                                                                 f.velas("klines", simbolo, "1d", 100, fim * HORA_MS), *([f.precos(simbolo, "1h", 1000, ate)] if f.indice else []))
+            horas, premios, dias, *indice = await asyncio.gather(f.velas("klines", simbolo, "1h", 1000, ate), f.velas("premiumIndexKlines", simbolo, "1h", 499, ate),
+                                                                 f.velas("klines", simbolo, "1d", 99, fim * HORA_MS), *([f.precos(simbolo, "1h", 1000, ate)] if f.indice else []))
             return Moeda(moeda, simbolo, e, oferta, horas, premios, dias, btc, *indice)
         lidas = await asyncio.gather(*(uma(*q) for q in quais), return_exceptions=True)
         faltam = [q[0] for q, m in zip(quais, lidas) if isinstance(m, BaseException)]

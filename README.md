@@ -126,7 +126,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 - **Aba Bot**, nova: um bot com dinheiro a fingir, que trabalha com a app fechada. Precisa do servidor na versão 1.5: na aba está o que correr para o
   instalar ou atualizar.
-- **Servidor 1.5**: o bot, e os avisos no telemóvel.
+- **Servidor 1.5**: o bot, e os avisos no telemóvel. Pede os dados da lista devagar (1.11.1), para não tirar a vez a outros programas na mesma máquina.
 - Uma pergunta aberta a partir de outra janela fechava-se sozinha.
 
 ## O que mudou na versão 1.10

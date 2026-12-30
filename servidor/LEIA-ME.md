@@ -20,6 +20,9 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 
 3. No fim aparecem o **endereço** e a **senha de acesso**. Escreve-os na app, em Conta, Ligar às corretoras. A senha só aparece uma vez.
 
+Para ver só no PC, sem o Tailscale: deixa aberta uma janela com `ssh -L 8787:localhost:8787 o-teu-vps` e escreve na app o endereço
+`http://localhost:8787`. O bot e o servidor trabalham na mesma com ela fechada.
+
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
@@ -101,7 +104,7 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
 - Só anda depois de o ligares na aba Bot da app. A conta é a fingir e não precisa de chaves: só lê dados públicos da Binance e da Aster.
 - Se a Binance não responder a essa máquina (não responde às de alguns países), usa os volumes e os preços da Aster. O teste de meses passados foi feito
   com os da Binance.
-- A lista do dia faz-se às 08:00 UTC e leva perto de meio minuto. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
+- A lista do dia faz-se às 08:00 UTC e leva uns dois minutos: pede os dados devagar, para não tirar a vez a outros programas teus na mesma máquina. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
   recupera o que aconteceu às vendas postas, pelas velas; as compras desses dias perdem-se.
 - O que está a meio fica escrito antes de cada ordem seguir. Se uma resposta se perder, ou a máquina for abaixo, vai ver o que ficou antes de repetir.
 - Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes) e `aster-a-fingir.json` (a conta), ao lado do das chaves.

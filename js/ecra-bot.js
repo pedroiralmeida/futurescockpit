@@ -80,7 +80,7 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     const c = b.conta, t = c?.total ?? b.capital, g = t / b.capital - 1, preso = b.abertas.reduce((s, a) => s + a.valor - vendido(a), 0);
     por(total, dolar(t)); por(subiu, b.desde ? `${pctSinal(g, 1)} desde ${data(b.desde)}` : 'por começar'); porClasse(subiu, `b-subiu ${b.desde && Math.abs(g) >= 0.0005 ? cor(g) : 's'}`);
     const f = b.contas, quando = `${new Date(b.proxima).toDateString() === new Date(b.agora).toDateString() ? 'hoje' : 'amanhã'} às ${hora(b.proxima)}`;
-    por(estado, erro || (b.a_ver ? 'A fazer a lista de hoje. Demora perto de meio minuto.' : !b.ligado ? (b.desde ? 'Desligado: não compra nem corta. As vendas já postas continuam.' : 'Ainda não o ligaste.') : b.erro ? `${b.erro} Vou tentando.` : `Ligado. A próxima lista é ${quando}.`));
+    por(estado, erro || (b.a_ver ? 'A fazer a lista de hoje. Demora uns dois minutos.' : !b.ligado ? (b.desde ? 'Desligado: não compra nem corta. As vendas já postas continuam.' : 'Ainda não o ligaste.') : b.erro ? `${b.erro} Vou tentando.` : `Ligado. A próxima lista é ${quando}.`));
     porClasse(estado, `b-estado ${erro || (b.ligado && b.erro) ? 'alerta' : 's'}`);
     porContas(nums, [['Livre', dolar(c?.livre ?? b.capital)], [b.abertas.length === 1 ? 'Em 1 aposta' : `Em ${b.abertas.length} apostas`, dolar(preso)], ['Em aberto', b.abertas.length ? dolarSinal(t - (c?.livre ?? t) - preso) : '–', cor(t - (c?.livre ?? t) - preso)],
       ...(f.fechadas ? [['Fechadas com ganho', `${f.ganhas} de ${f.fechadas}`], ['Média de cada uma', pctSinal(f.media, 0), cor(f.media)]] : [])]);
@@ -99,7 +99,7 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     if (!chart) {
       const eixo = { borderColor: css('--linha') };
       chart = createChart(tela, { autoSize: true, layout: { background: { color: css('--painel') }, textColor: css('--texto-2'), fontFamily: LETRA, fontSize: 11, attributionLogo: false }, grid: { vertLines: { visible: false }, horzLines: { color: css('--grelha') } },
-        crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: css('--texto-3'), labelBackgroundColor: css('--aceso') }, horzLine: { visible: false, labelVisible: true } }, rightPriceScale: { ...eixo, minimumWidth: 62 },
+        crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: css('--texto-3'), labelBackgroundColor: css('--aceso') }, horzLine: { visible: false, labelVisible: true } }, rightPriceScale: { ...eixo, minimumWidth: 72 },
         timeScale: { ...eixo, timeVisible: false, fixLeftEdge: true, fixRightEdge: true, tickMarkFormatter: (x) => data(x * 1000) }, localization: { timeFormatter: (x) => diaHora(x * 1000) }, handleScroll: { vertTouchDrag: false } });
       linha = chart.addSeries(BaselineSeries, { lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerRadius: 4, priceFormat: { type: 'custom', minMove: 0.01, formatter: (x) => dolar(x, x >= 1000 ? 0 : 2) },
         topLineColor: css('--long'), topFillColor1: `${css('--long')}33`, topFillColor2: `${css('--long')}05`, bottomLineColor: css('--short'), bottomFillColor1: `${css('--short')}05`, bottomFillColor2: `${css('--short')}33` });
@@ -257,7 +257,7 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
 
   // ---------- Juntar tudo ----------
   const cheio = el('div.b-cheio', { hidden: true },
-    el('div.b-esq', {}, el('div.b-topo', {}, el('div', {}, el('span.s', {}, 'Conta do bot, com dinheiro a fingir'), el('div.b-total', {}, total, subiu)), botao), estado, alarme, nums, tela, hoje, el('div.b-bloco', {}, el('div.sa-titulo', {}, titulo), nenhuma, escala, abertas), fechadas),
+    el('div.b-esq', {}, el('div.b-topo', {}, el('div', {}, el('span.s', {}, 'Conta do bot, a fingir'), el('div.b-total', {}, total, subiu)), botao), estado, alarme, nums, tela, hoje, el('div.b-bloco', {}, el('div.sa-titulo', {}, titulo), nenhuma, escala, abertas), fechadas),
     el('div.b-dir', {}, el('div.b-bloco', {}, el('div.sa-titulo', {}, el('h2', {}, 'Lista de vigia')), vigiaNota, vigia, mais), ajustes, diario));
   raiz.append(semBot, cheio);
   function desenhar() {

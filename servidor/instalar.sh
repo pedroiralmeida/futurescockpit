@@ -60,6 +60,27 @@ fi
 systemctl daemon-reload
 systemctl enable --quiet futurescockpit
 systemctl restart futurescockpit
+# O systemd dá por arrancado um programa que cai logo a seguir (a porta ocupada, por exemplo): só está a correr quando responder,
+# e a quem chega sem senha ele responde "Senha errada."
+responde() {
+  python3 - "$PORTA" 2>/dev/null <<'FIM'
+import http.client, json, sys
+c = http.client.HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=5)
+c.request("GET", "/api/estado")
+sys.exit(json.load(c.getresponse())["detail"] != "Senha errada.")
+FIM
+}
+CORRE=""
+for _ in {1..10}; do sleep 1; if responde; then CORRE=1; break; fi; done
+if [ -z "$CORRE" ]; then
+  echo
+  echo "Ficou instalado, mas o servidor não arrancou. O que ele escreveu:"
+  echo
+  journalctl _SYSTEMD_UNIT=futurescockpit.service -n 5 -o cat --no-pager || true
+  echo
+  [ -z "$SENHA" ] || echo "$SENHA"
+  exit 1
+fi
 
 echo "4/4  Endereço"
 ENDERECO=""

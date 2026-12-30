@@ -46,6 +46,8 @@ serve cada ficheiro: lê-o antes de mexer.
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
 - `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
+- O Chrome pergunta à pessoa antes de deixar a app falar com o servidor (`autorizacao`, em `js/servidor.js`), mas nunca a uma app servida em localhost: só
+  se vê no endereço publicado. `testes/ecra/autorizacao.py` finge esse endereço e as respostas dele.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
 
 ## Regras do visual

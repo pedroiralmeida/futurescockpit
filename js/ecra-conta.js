@@ -57,7 +57,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
       el('p.s', {}, 'A instalação mostra, no fim, o endereço e a senha de acesso.'),
       el('label.campo', {}, el('span.rotulo', {}, 'Endereço'), el('div.entrada', {}, u)), el('label.campo', {}, el('span.rotulo', {}, 'Senha de acesso'), el('div.entrada', {}, c)), erro,
     ], [['Cancelar'], ['Ligar', async () => {
-      try { await srv.ligar(u.value, c.value); } catch (e) { erro.textContent = e.message; return false; }
+      try { await srv.ligar(u.value, c.value, (t) => { erro.textContent = t; }); } catch (e) { erro.textContent = e.message; return false; }
       aviso('Servidor ligado. O bot está na aba Bot; para as ordens verdadeiras, liga uma corretora.', 'bom'); srv.lerContas(); return true;
     }]]);
   }

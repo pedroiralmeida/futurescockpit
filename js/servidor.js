@@ -15,18 +15,40 @@ export const servidor = {
 export const configurado = () => !!(local.servidor.url && local.servidor.chave);
 export const ligadas = () => Object.entries(servidor.info?.corretoras || {}).filter(([, c]) => c.ligada).map(([id]) => id);
 
+// O Chrome só deixa um site falar com este aparelho (localhost) ou com a rede dele (a do Tailscale conta) depois de perguntar à pessoa. Isto diz qual é essa
+// autorização, com o nome que tem nas definições do Chrome. A antiga chamava-se 'local-network-access': perguntar por ela deita abaixo versões velhas do Chrome.
+const AQUI = /^(localhost|127\.0\.0\.1)$/, casa = () => /^https?:\/\/([^/:]+)/i.exec(local.servidor.url)?.[1] || '', tailscale = () => /\.ts\.net$/i.test(casa());
+const precisaDe = () => (AQUI.test(globalThis.location?.hostname) ? null : AQUI.test(casa()) ? ['loopback-network', 'Apps no dispositivo'] : tailscale() ? ['local-network', 'Rede local'] : null);
+async function autorizacao() {
+  const [nome] = precisaDe() || [];
+  try { return nome ? await navigator.permissions.query({ name: nome }) : null; } catch { return null; } // os outros browsers não a têm
+}
+function porqueNao(demorou, como) {
+  const nome = precisaDe()?.[1], ha = (q) => matchMedia(q).matches;
+  if (como === 'prompt') return `Falta a autorização do Chrome. Tenta outra vez e carrega em Permitir quando ele perguntar. Se o botão dele não responder, dá-a nas definições do Chrome para este site, em "${nome}".`;
+  if (como === 'denied') return `O Chrome está a bloquear esta ligação. Para a permitires, liga "${nome}" ${ha('(pointer: coarse)') ? 'nas definições do Chrome para este site' : ha('(display-mode: browser)') ? 'no ícone à esquerda do endereço' : 'no menu ⋮ desta janela, em "Informações da aplicação"'}.`;
+  if (demorou) return 'O servidor demorou demasiado a responder.';
+  return `Não consegui chegar ao servidor. Confirma ${AQUI.test(casa()) ? 'que ele está a correr e, se estiver num VPS, que a janela do SSH está aberta' : tailscale() ? 'que o Tailscale está ligado neste aparelho e que o servidor está a correr' : 'o endereço e se ele está a correr'}.`;
+}
+
+const RESPOSTA = 300000;
 async function pedir(rota, { metodo = 'GET', corpo, espera = 20000 } = {}) {
-  const c = new AbortController(), t = setTimeout(() => c.abort(), espera);
-  let r;
+  const { url, chave } = local.servidor, c = new AbortController(), a = await autorizacao();
+  let r, t = 0;
+  const contar = (ms) => { clearTimeout(t); t = setTimeout(() => c.abort(), ms); }, respondeu = () => contar(espera);
+  // Com o pedido do Chrome no ecrã, o tempo é de quem responde: a app desistia ao fim de 20 segundos, e carregar em Permitir depois disso já não fazia nada.
+  // Só no que é ler: uma ordem não pode seguir minutos depois de se carregar no botão
+  const calma = a?.state === 'prompt' && metodo === 'GET';
+  contar(calma ? RESPOSTA : espera); if (calma) a.addEventListener('change', respondeu);
   try {
-    r = await fetch(local.servidor.url.replace(/\/+$/, '') + '/api' + rota, {
+    r = await fetch(url.replace(/\/+$/, '') + '/api' + rota, {
       method: metodo, signal: c.signal,
-      headers: { Authorization: `Bearer ${local.servidor.chave}`, ...(corpo ? { 'content-type': 'application/json' } : {}) },
+      headers: { Authorization: `Bearer ${chave}`, ...(corpo ? { 'content-type': 'application/json' } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined,
     });
   } catch {
-    throw Object.assign(new Error(c.signal.aborted ? 'O servidor demorou demasiado a responder.' : 'Não consegui chegar ao servidor. Confirma o endereço e se ele está a correr.'), { semResposta: true });
-  } finally { clearTimeout(t); }
+    throw Object.assign(new Error(porqueNao(c.signal.aborted, (await autorizacao())?.state)), { semResposta: true });
+  } finally { clearTimeout(t); a?.removeEventListener('change', respondeu); }
   const j = await r.json().catch(() => null);
   if (r.status === 401) throw new Error('A senha de acesso ao servidor não está certa.');
   // Sem a explicação dele, não foi o servidor a responder: foi alguma coisa pelo caminho
@@ -53,11 +75,13 @@ async function mandar(rota, corpo) {
   }
 }
 
-export async function ligar(url, chave) {
+// dizer(texto): o que a pessoa tem de saber enquanto se espera
+export async function ligar(url, chave, dizer = () => {}) {
   const u = url.trim().replace(/\/+$/, '');
   if (!/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(u)) throw new Error('O endereço tem de começar por https://');
   const antes = { ...local.servidor };
   local.servidor = { ...antes, url: u, chave: chave.trim() };
+  dizer((await autorizacao())?.state === 'prompt' ? 'O Chrome vai pedir-te autorização para esta ligação. Carrega em Permitir.' : '');
   try { servidor.info = await pedir('/estado'); } catch (e) { local.servidor = antes; throw e; }
   porLigacao('servidor', local.servidor);
   Object.assign(servidor, { estado: 'ligado', erro: '' });

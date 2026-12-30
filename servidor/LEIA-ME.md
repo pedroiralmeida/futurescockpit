@@ -23,7 +23,10 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 Para ver só no PC, sem o Tailscale: deixa aberta uma janela com `ssh -L 8787:localhost:8787 o-teu-vps` e escreve na app o endereço
 `http://localhost:8787`. O bot e o servidor trabalham na mesma com ela fechada.
 
-O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
+Da primeira vez, o Chrome pergunta se o site pode aceder a outras apps deste dispositivo (com o `localhost`) ou à tua rede local (com o
+Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão não responder, ou se o bloqueaste sem querer, abre
+`chrome://settings/content/siteDetails?site=https%3A%2F%2Fpedroiralmeida.github.io` e, no fim da lista, põe "Apps no dispositivo" ou
+"Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
 mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.5).

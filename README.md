@@ -128,6 +128,9 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   instalar ou atualizar.
 - **Servidor 1.5**: o bot, e os avisos no telemóvel. Pede os dados da lista devagar (1.11.1), para não tirar a vez a outros programas na mesma máquina.
 - Uma pergunta aberta a partir de outra janela fechava-se sozinha.
+- **Ligar ao servidor** (1.11.2): da primeira vez, o Chrome pergunta se a app pode falar com este aparelho ou com a tua rede. A app desistia ao fim de 20
+  segundos, com a pergunta ainda no ecrã, e carregar em Permitir depois disso não fazia nada. Agora espera pela resposta e, se for o Chrome a bloquear, diz
+  onde se permite. Sem resposta do servidor, lembra a janela do SSH ou o Tailscale.
 
 ## O que mudou na versão 1.10
 

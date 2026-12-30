@@ -130,11 +130,13 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 - O limite por ordem muda-se na app, mas nunca passa do teto (1000 $). O teto só se muda no servidor:
 
   ```
+  sudo systemctl stop futurescockpit
   sudo -u cockpit env COCKPIT_DADOS=/var/lib/futurescockpit /opt/futurescockpit/venv/bin/python /opt/futurescockpit/servidor/servidor.py --teto 2000
-  sudo systemctl restart futurescockpit
+  sudo systemctl start futurescockpit
   ```
 
-- Perdeste a senha ou o telemóvel? Troca `--teto 2000` por `--senha` nos comandos de cima: a senha antiga deixa de servir.
+- Perdeste a senha ou o telemóvel, ou alguém viu a senha? Na pasta do projeto, corre `sudo bash servidor/instalar.sh --senha`: aparece uma
+  nova, e a antiga deixa de servir.
 - Para parar tudo: `sudo systemctl stop futurescockpit`. Os stops já postos continuam na corretora.
 
 ## O que já foi testado, e o que não

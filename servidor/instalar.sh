@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala o servidor do Futures Cockpit num Ubuntu ou Debian:   sudo bash servidor/instalar.sh
-# Pode correr-se outra vez para atualizar: as chaves e a senha ficam como estão.
+# Pode correr-se outra vez para atualizar: as chaves e a senha ficam como estão. Com --senha no fim, cria uma senha nova.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Corre com sudo:  sudo bash servidor/instalar.sh"; exit 1; }
 ORIGEM="$(cd "$(dirname "$0")/.." && pwd)"
@@ -54,7 +54,8 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 FIM
 SENHA=""
-if [ ! -f "$DADOS/dados.json" ]; then
+if [ "${1:-}" = --senha ] || [ ! -f "$DADOS/dados.json" ]; then
+  systemctl stop futurescockpit 2>/dev/null || true # a correr, podia gravar a senha antiga por cima da nova
   SENHA="$(cd "$DESTINO/servidor" && runuser -u cockpit -- env PYTHONDONTWRITEBYTECODE=1 "$DESTINO/venv/bin/python" servidor.py --senha --dados "$DADOS")"
 fi
 systemctl daemon-reload

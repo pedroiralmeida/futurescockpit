@@ -60,6 +60,7 @@ serve cada ficheiro: lê-o antes de mexer.
   cima tem de entrar em `aberto()` e em `repor()`, no `js/main.js`.
 - O que se escreve a cada preço que chega passa por `por`, `porClasse`, `porAtributo` e `porFilhos` (`js/util.js`), que só mexem na página quando
   muda alguma coisa. Nada de ler medidas da página (`clientWidth`, `getBoundingClientRect`) nesse caminho.
+- Com a app à vista, o título da janela não muda com o preço: o Chrome ignora os cliques nos pedidos dele (Permitir, guardar a senha) enquanto a barra mexe.
 - `:hover` só dentro de `@media (hover: hover)`: num ecrã tátil o último botão tocado ficava aceso.
 
 ## Regras do dinheiro

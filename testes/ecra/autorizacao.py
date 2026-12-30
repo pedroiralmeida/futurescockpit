@@ -23,7 +23,16 @@ async def prova(e, p, url):
     async def antes(c):
         if not URL: await c.route(CASA + '**', ficheiro)
         await c.route('http://localhost:8787/**', servidor); await c.route('https://vps.rede.ts.net/**', servidor); await c.route('https://servidor.example/**', servidor); await c.add_init_script(FINGIR)
-    await e.abrir(p, CASA, antes=antes); pg = e.pg; erro = J + ' .o-erro'; await e.ir('bot', 700); await e.toque('#bot .cta', 500)
+    await e.abrir(p, CASA, antes=antes); pg = e.pg; erro = J + ' .o-erro'
+
+    # ---------- O título da janela: enquanto ele muda, o Chrome não aceita cliques nos pedidos dele ----------
+    r = await pg.evaluate("""async () => { const v = { titulo: 0, preco: 0 }, ver = (q, alvo) => { const o = new MutationObserver((m) => { v[q] += m.length; }); o.observe(alvo, { childList: true, characterData: true, subtree: true }); return o; };
+      const os = [ver('titulo', document.querySelector('title')), ver('preco', document.querySelector('#t-preco'))]; for (let i = 0; i < 80 && v.preco < 5; i++) await new Promise((f) => setTimeout(f, 500)); os.forEach((o) => o.disconnect()); return { ...v, fica: document.title }; }""")
+    ok(T + 'com a app à vista, o título não muda com o preço', r['preco'] >= 5 and r['titulo'] == 0 and r['fica'] == 'BTC | Futures Cockpit', r)
+    await pg.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))"); t = await pg.title(); ok(T + 'fora da vista traz o preço', any(x.isdigit() for x in t), t)
+    await pg.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"); t = await pg.title(); ok(T + 'e ao voltar fica quieto outra vez', t == 'BTC | Futures Cockpit', t)
+
+    await e.ir('bot', 700); await e.toque('#bot .cta', 500)
     async def tentar(estado, faz, casa='http://localhost:8787', ms=900):
         como['v'] = faz; await pg.evaluate('s => __responder(s)', estado)
         if not await pg.evaluate("!!document.querySelector('#caixa[open]')"): await e.toque('#conta button:has-text("Já instalei")', 400)

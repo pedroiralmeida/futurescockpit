@@ -28,7 +28,7 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.11.2';
+const VERSAO = '1.11.3';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -260,7 +260,9 @@ function topo() {
   porClasse(tPreco, `${Number.isFinite(v) ? tVar.className : ''}${parado ? ' parado' : ''}`); // o preço tem a cor do dia, como nas corretoras
   const vol = m?.vol > 0 ? `${curto(m.vol)}\u202f$` : '';
   por(tVol, vol);
-  const titulo = `${local.moeda} ${tPreco.textContent} | Futures Cockpit`;
+  // O preço só vai no título com a app fora da vista, para se ver no separador. À vista o título não pode mexer: o Chrome não aceita cliques nos pedidos
+  // dele (o Permitir, por exemplo) enquanto a barra da janela muda, e numa moeda rápida nunca aceitava
+  const titulo = `${local.moeda}${document.hidden ? ` ${tPreco.textContent}` : ''} | Futures Cockpit`;
   if (document.title !== titulo) document.title = titulo;
   for (const b of $('#tempos').children) porAtributo(b, 'aria-checked', b.dataset.tf === local.tf);
 }
@@ -582,6 +584,7 @@ function mudouLargura() {
 }
 largo.addEventListener('change', mudouLargura);
 document.addEventListener('visibilitychange', () => {
+  topo(); // o título muda conforme se está a ver a app ou não
   vigiarFunding(); verListas(); verBot();
   ordem.mostrar(!document.hidden && ordemVisivel()); // escondida, a app não segue os livros de ordens
   if (document.hidden) return gravarLiquidacoes();

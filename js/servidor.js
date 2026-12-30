@@ -1,7 +1,7 @@
 // Ligação ao servidor que tu instalas (pasta servidor/). É ele que guarda as chaves das corretoras e envia as ordens
 // verdadeiras. Aqui só fica o endereço dele e a senha de acesso; as chaves nunca ficam no telemóvel nem no PC.
 import { local, gravarLocal, porLigacao, mudouLigacao } from './loja.js';
-import { emissor, dormir, pct, id as novoId } from './util.js';
+import { emissor, dormir, pct, id as novoId, separada } from './util.js';
 import { agora } from './hora.js';
 
 export const servidor = {
@@ -26,7 +26,7 @@ async function autorizacao() {
 function porqueNao(demorou, como) {
   const nome = precisaDe()?.[1], ha = (q) => matchMedia(q).matches;
   if (como === 'prompt') return `Falta a autorização do Chrome. Tenta outra vez e carrega em Permitir quando ele perguntar. Se o botão dele não responder, dá-a nas definições do Chrome para este site, em "${nome}".`;
-  if (como === 'denied') return `O Chrome está a bloquear esta ligação. Para a permitires, liga "${nome}" ${ha('(pointer: coarse)') ? 'nas definições do Chrome para este site' : ha('(display-mode: browser)') ? 'no ícone à esquerda do endereço' : 'no menu ⋮ desta janela, em "Informações da aplicação"'}.`;
+  if (como === 'denied') return `O Chrome está a bloquear esta ligação. Para a permitires, liga "${nome}" ${ha('(pointer: coarse)') ? 'nas definições do Chrome para este site' : ha('(display-mode: browser)') ? 'no ícone à esquerda do endereço' : separada() ? `em chrome://settings/content/siteDetails?site=${encodeURIComponent(location.origin)} (Ctrl + N abre o Chrome desta janela)` : 'no menu ⋮ desta janela, em "Informações da aplicação"'}.`;
   if (demorou) return 'O servidor demorou demasiado a responder.';
   return `Não consegui chegar ao servidor. Confirma ${AQUI.test(casa()) ? 'que ele está a correr e, se estiver num VPS, que a janela do SSH está aberta' : tailscale() ? 'que o Tailscale está ligado neste aparelho e que o servidor está a correr' : 'o endereço e se ele está a correr'}.`;
 }

@@ -193,3 +193,7 @@ export function aviso(texto, tipo = '', acao = null) {
   caixa.append(a);
   setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' || acao ? 7000 : 4000);
 }
+
+// A janela só da app, aberta pelo atalho que ela própria manda criar (js/instalar.js)
+export const JANELA = 'fc.janela';
+export const separada = () => { try { return sessionStorage.getItem(JANELA) === '1'; } catch { return false; } };

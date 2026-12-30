@@ -8,8 +8,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Android (Chrome):** abre o link e toca em **Instalar**, na barra de cima. Também dá pelo menu ⋮, em **Instalar app** ou
   **Adicionar ao ecrã principal** e depois **Instalar**. "Criar atalho" só põe um link.
 - **iPhone (Safari):** Partilhar e depois **Adicionar ao ecrã principal**.
-- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço. Para a janela não ter os botões do Chrome no topo, em
-  **Conta → Botões do Chrome no topo → Tirar**.
+- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço. Para a app ter uma janela só dela, sem os botões
+  nem as extensões do Chrome: no Windows, já instalada, **Conta → Janela só da app → Separar**.
 
 ## O que faz
 
@@ -128,6 +128,9 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   instalar ou atualizar.
 - **Servidor 1.5**: o bot, e os avisos no telemóvel. Pede os dados da lista devagar (1.11.1), para não tirar a vez a outros programas na mesma máquina.
 - Uma pergunta aberta a partir de outra janela fechava-se sozinha.
+- **Janela só da app** (1.11.4), no Windows. A janela de uma app instalada é do Chrome: tem os botões dele, e as extensões podem ler o que lá está. Em Conta,
+  "Separar" dá o comando que cria um atalho para uma janela com dados só dela, sem extensões nem botões. Fica no lugar do atalho antigo, que só tirava os
+  botões.
 - **O Permitir do Chrome não respondia** (1.11.3). A app punha o preço no título da janela, e o Chrome ignora os cliques nos pedidos dele enquanto o título
   muda: numa moeda rápida, nunca aceitava. Agora o preço só aparece no título com a app fora da vista.
 - **Ligar ao servidor** (1.11.2): da primeira vez, o Chrome pergunta se a app pode falar com este aparelho ou com a tua rede. A app desistia ao fim de 20
@@ -351,7 +354,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 | `js/analise.js` | Contas sobre os trades fechados: PnL acumulado, percentagem com ganho, maior queda |
 | `js/grafico.js`, `js/regua.js`, `js/ecra-*.js` | O que se vê |
 | `css/app.css`, `fonts/` | O visual: as cores do tema (no princípio do ficheiro), a disposição de cada ecrã e a letra |
-| `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone e as imagens da janela de instalação |
+| `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone, as imagens da janela de instalação, e a janela separada do Chrome |
 | `js/loja.js`, `js/copia.js` | O que fica guardado (preferências, desenhos, simulação), e a segunda cópia |
 | `js/sincronizar.js`, `js/qr.js` | A cópia entre dispositivos e o código para os ligar |
 | `js/arranque.js` | Corre antes de tudo o resto: o que se vê se a app não abrir |

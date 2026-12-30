@@ -570,7 +570,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 #bot .c-linha + .c-linha { margin-top: 8px; } .b-pedir { cursor: pointer; } #bot .c-linha .entrada { width: 86px; } #bot .c-linha .seg button { min-width: 78px; }
 /* Ainda sem servidor: o que fazer, com os comandos prontos a copiar */
 .b-sem { display: grid; gap: 16px; max-width: 580px; padding: 18px 0; justify-items: start; } .b-sem .cta { width: auto; } .b-sem .passos { gap: 14px; justify-self: stretch; }
-.b-comandos { display: grid; gap: 8px; justify-items: start; justify-self: stretch; margin-top: 8px; } .b-comandos pre { margin: 0; justify-self: stretch; padding: 12px 14px; border-radius: 10px; background: var(--campo); font: 500 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.b-comandos { display: grid; gap: 8px; justify-items: start; justify-self: stretch; margin-top: 8px; } .b-comandos pre { margin: 0; justify-self: stretch; padding: 12px 14px; border-radius: 10px; background: var(--campo); font: 500 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; } .b-comandos.curto pre { max-height: 112px; overflow: auto; }
 @media (min-width: 1080px) {
   .b-sem { margin: 0 auto; padding: 44px 24px; } #bot { background: var(--fundo); } #bot:has(.b-sem:not([hidden])) { background: var(--painel); }
   .b-cheio { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 4px; height: 100%; } .b-cheio > div { background: var(--painel); } .b-esq { padding: 20px 28px 32px; } .b-dir { padding: 0 24px 32px; }

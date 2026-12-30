@@ -5,7 +5,7 @@ import { estado, local, mudou, gravarLocal, recomecarSimulacao, mudouLigacao } f
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
-import { instalada, instalar, mudouInstalar, temBotoes, tirarBotoes } from './instalar.js';
+import { instalada, instalar, mudouInstalar, porSeparar, separar } from './instalar.js';
 import { procurar, vista } from './atualizar.js';
 
 // O que cada corretora pede para se ligar. As chaves vão diretas para o teu servidor.
@@ -25,8 +25,8 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   // ---------- Instalar ----------
   const blocoInstalar = () => !instalada() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Instalar a app'), el('button.simples', { onclick: () => instalar(caixa) }, 'Instalar')),
     el('p.s', {}, 'Fica com ícone próprio e abre em ecrã inteiro, sem a barra do browser.'));
-  const blocoBotoes = () => temBotoes() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Botões do Chrome no topo'), el('button.simples', { onclick: () => tirarBotoes(caixa) }, 'Tirar')),
-    el('p.s', {}, 'O do zoom, o das extensões e os três pontos, ao lado do minimizar.'));
+  const blocoBotoes = () => porSeparar() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Janela só da app'), el('button.simples', { onclick: () => separar(caixa) }, 'Separar')),
+    el('p.s', {}, 'Sem os botões do browser no topo, e sem as tuas extensões a poderem ler o que aqui está.'));
 
   // ---------- Corretoras em uso ----------
   const blocoCorretoras = () => el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Corretoras em uso'), el('button.simples', { onclick: () => verSaldos({ mudar: true }) }, 'Mudar')),

@@ -1,6 +1,6 @@
 // Instalar a app no dispositivo. O Chrome e o Edge avisam quando a página pode ser instalada, e deixam um botão nosso abrir a
 // janela deles. Quando esse aviso não chega, mostra-se o caminho pelo menu do browser.
-import { el, aviso, emissor } from './util.js';
+import { el, aviso, emissor, separada, JANELA } from './util.js';
 import { local, gravarLocal } from './loja.js';
 
 export const instalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -40,23 +40,34 @@ function passos(caixa) {
     .addEventListener('close', largar, { once: true });
 }
 
-// No Windows, a janela da app instalada traz no topo botões do Chrome (zoom, extensões, três pontos) que uma página não pode esconder.
-// Uma janela aberta com a opção --app não os tem, com os mesmos dados. Essa opção só se dá num atalho, e o atalho cria-se à mão.
-export const porAtalho = () => { try { return sessionStorage.getItem('fc.atalho') === '1'; } catch { return false; } };
-if (new URLSearchParams(location.search).has('atalho')) {
-  try { sessionStorage.setItem('fc.atalho', '1'); } catch { /* fica sem saber: só volta a mostrar a ajuda */ }
+// A app é uma página: a janela de uma app instalada é do Chrome, com os botões dele no topo, e as extensões dele leem o que cá está. Uma página não muda isso.
+// Aberta com uma pasta de dados só dela (--user-data-dir) não tem extensões nem senhas do Chrome, e com --app não tem os botões. Estas opções só se dão num
+// atalho, e quem o cria é o PowerShell, que sabe onde está o programa e a pasta de cada um.
+const pedido = new URLSearchParams(location.search);
+if (pedido.has('janela') || pedido.has('atalho')) { // "atalho" é dos que se criaram até à 1.11.3, que ainda usam os dados do Chrome
+  try { if (pedido.has('janela')) sessionStorage.setItem(JANELA, '1'); } catch { /* fica sem saber: só volta a mostrar a ajuda */ }
   history.replaceState(history.state, '', location.pathname + location.hash);
 }
-export const temBotoes = () => /Windows/.test(navigator.userAgent) && instalada() && !porAtalho();
-export function tirarBotoes(caixa) {
-  const edge = /Edg\//.test(navigator.userAgent), programa = edge ? 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' : 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-  const atalho = `"${programa}" --app=${location.origin}${location.pathname}?atalho`;
-  const i = el('input', { type: 'text', readonly: true, value: atalho, 'aria-label': 'O que se cola no atalho', onfocus: () => i.select() });
-  caixa.abrir('Janela só com a app', [
-    el('p.s', {}, `São botões do ${edge ? 'Edge' : 'Chrome'}, e uma página não os consegue esconder. Aberta por um atalho destes, a janela não os tem. A conta é a mesma.`),
-    el('ol.passos', {}, el('li', {}, 'Carrega em Copiar.'), el('li', {}, 'No ambiente de trabalho: botão direito, Novo, Atalho. Cola no campo e carrega em Seguinte.'), el('li', {}, 'Dá-lhe o nome Futures Cockpit e abre a app sempre por ele.')),
-    el('div.campo', {}, el('div.entrada', {}, i)),
-  ], [['Fechar'], ['Copiar', async () => { try { await navigator.clipboard.writeText(atalho); aviso('Copiado. Agora cola-o no atalho novo.', 'bom'); } catch { i.focus(); aviso('Copia tu o que está no campo.'); } return false; }]]);
+export const porSeparar = () => /Windows/.test(navigator.userAgent) && instalada() && !separada();
+const comando = (programa) => `$pasta = "$env:LOCALAPPDATA\\FuturesCockpit"; $app = "${location.origin}${location.pathname}"
+$browser = "HKCU:", "HKLM:" | ForEach-Object { (Get-ItemProperty "$_\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${programa}" -ErrorAction SilentlyContinue)."(default)" } | Where-Object { $_ } | Select-Object -First 1
+New-Item $pasta -ItemType Directory -Force | Out-Null
+Invoke-WebRequest "$($app)icons/icon.ico" -OutFile "$pasta\\icon.ico" -UseBasicParsing
+$icone = Join-Path ([Environment]::GetFolderPath("Desktop")) "Futures Cockpit.lnk"
+Remove-Item $icone -ErrorAction SilentlyContinue
+$atalho = (New-Object -ComObject WScript.Shell).CreateShortcut("$icone")
+$atalho.TargetPath = "$browser"
+$atalho.Arguments = "--user-data-dir=""$pasta"" --no-first-run --no-default-browser-check --app=$($app)?janela"
+$atalho.IconLocation = "$pasta\\icon.ico"
+$atalho.Save(); Invoke-Item $icone`;
+export function separar(caixa) {
+  const edge = /Edg\//.test(navigator.userAgent), nome = edge ? 'Edge' : 'Chrome', texto = comando(edge ? 'msedge.exe' : 'chrome.exe');
+  caixa.abrir(`Separar a app do ${nome}`, [
+    el('p.s', {}, `A app é uma página, e esta janela é do teu ${nome}: tem os botões dele, e as tuas extensões podem ler o que aqui está. Com um atalho próprio, fica numa janela só dela, sem botões nem extensões.`),
+    el('ol.passos', {}, el('li', {}, 'Carrega em Copiar.'), el('li', {}, 'Tecla Windows + R, escreve powershell e carrega em Enter.'), el('li', {}, 'Cola lá, carrega em Enter, e a janela nova abre-se.')),
+    el('p.s', {}, 'O ícone fica no ambiente de trabalho, no lugar do que lá estiver com este nome. A janela nova começa com uma conta vazia: para teres lá a mesma, liga-a como outro dispositivo, em “A mesma conta em todo o lado”.'),
+    el('div.b-comandos.curto', { tabindex: '0', 'aria-label': 'O que se cola no PowerShell' }, el('pre', {}, texto)),
+  ], [['Fechar'], ['Copiar', async () => { try { await navigator.clipboard.writeText(texto); aviso('Copiado. Agora cola-o no PowerShell.', 'bom'); } catch { aviso('Copia tu o que está na caixa.'); } return false; }]]);
 }
 
 // Barra no topo, no telemóvel, enquanto a app estiver aberta no browser. Fechada uma vez, não volta: fica o botão em Conta.

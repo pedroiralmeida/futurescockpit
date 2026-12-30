@@ -5,12 +5,14 @@ export function criarCaixa({ mudou = () => {} } = {}) {
   const d = $('#caixa');
   let resolver = null;
   const fechar = () => { if (d.open) d.close(); };
-  d.addEventListener('close', () => { const r = resolver; resolver = null; r?.(false); mudou(); });
+  const responder = (x) => { const r = resolver; resolver = null; r?.(x); };
+  // O browser só diz que uma janela fechou um bocadinho depois. Se já lá está outra (uma pergunta aberta a partir da primeira), o recado não é para ela
+  d.addEventListener('close', () => { if (d.open) return; responder(false); mudou(); });
   d.addEventListener('pointerdown', (e) => { if (e.target === d) fechar(); }); // toque fora da caixa
 
   // botoes: [texto, função, classe]. Sem função, só fecha. Se a função devolver false, a caixa fica aberta.
   function abrir(titulo, corpo, botoes = [['Fechar']]) {
-    fechar();
+    fechar(); responder(false);
     const fim = botoes.map(([texto, fn, classe = fn ? 'cta' : 'simples']) => el(`button.${classe}`, { onclick: async (e) => {
       if (!fn) return fechar();
       const b = e.currentTarget; b.disabled = true;

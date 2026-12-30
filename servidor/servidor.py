@@ -22,12 +22,16 @@ from pathlib import Path
 import aiohttp
 from aiohttp import web
 
+from aster import Aster, AsterAFingir
+from bot import Bot
 from corretoras import CORRETORAS, REDE, Erro, SemResposta, Sobrou
+from estrategia import Estrategia
+from notificar import Avisos
 
 # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial). 1.3: não se perde o que
 # estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar. 1.4: o stop de uma ordem limite só
-# vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou
-VERSAO = "1.4"
+# vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou. 1.5: o bot, com dinheiro a fingir (/api/bot)
+VERSAO = "1.5"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -92,17 +96,29 @@ class Servidor:
         # corretoras onde ir ver as ordens de fecho (no arranque, todas), desde quando não se vê lá nenhuma, e o último aviso
         self.com_fechos, self.vazia, self.avisos = set(CORRETORAS), {}, {}
         self.http, self.acorda = None, asyncio.Event()
+        self.bot, self.empurra, self.bot_erro, self.por_dizer, self.a_dizer = None, None, "", [], None
 
     async def arrancar(self, app):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15, connect=6))
         for i, cred in self.d["corretoras"].items():
             self.ligadas[i] = CORRETORAS[i](self.http, cred)
-        self.tarefa, self.ronda = asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())
+        self.tarefas = [asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())]
+        # O bot lê muito mais dados do que uma ordem, e pode esperar mais por eles: tem ligações só dele
+        self.http_bot, pasta = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40, connect=10)), self.dados.f.parent
+        try:
+            self.bot = Bot(pasta, AsterAFingir(Aster(self.http_bot), pasta), Estrategia(self.http_bot), avisar=self.empurrar)
+            self.empurra = Avisos(self.http_bot, self.bot.k)
+            self.tarefas.append(asyncio.create_task(self.bot.andar()))
+        except Erro as e:  # um ficheiro do bot estragado não pode deixar as ordens verdadeiras sem servidor
+            self.bot, self.bot_erro = None, str(e)
+            log.error("bot: %s", e)
 
     async def parar(self, app):
-        self.tarefa.cancel()
-        self.ronda.cancel()
+        for x in self.tarefas:
+            x.cancel()
+        await asyncio.gather(*self.tarefas, return_exceptions=True)
         await self.http.close()
+        await self.http_bot.close()
 
     # ---------- Entrada: senha e origem ----------
     @web.middleware
@@ -708,12 +724,66 @@ class Servidor:
         self.avisar(f"O preço de {e['moeda']} na {c.nome} já tinha passado o {que} quando o ia pôr. Fechei a posição a mercado.")
         return True
 
+    # ---------- O bot ----------
+    def o_bot(self):
+        if not self.bot:
+            raise Erro(f"O bot não arrancou. {self.bot_erro}")
+        return self.bot
+
+    def empurrar(self, texto):
+        """Manda um aviso do bot para os dispositivos que os querem. Espera-se uns segundos: as compras do dia seguem todas num aviso só."""
+        self.por_dizer.append(texto)
+        if not self.a_dizer or self.a_dizer.done():
+            self.a_dizer = asyncio.create_task(self.dizer_tudo())
+
+    async def dizer_tudo(self):
+        while self.por_dizer:
+            await asyncio.sleep(6)
+            textos, self.por_dizer = self.por_dizer, []
+            await self.empurra.mandar("\n".join(textos))
+
+    def como_esta(self):
+        return web.json_response({**self.o_bot().resumo(), "chave": self.empurra.publica, "inscritos": [x["endpoint"] for x in self.bot.d["inscritos"]]})
+
+    async def ver_bot(self, req):
+        return self.como_esta()
+
+    async def mudar_bot(self, req):
+        self.o_bot().mudar(await self.corpo(req))
+        return self.como_esta()
+
+    async def confirmar_bot(self, req):
+        j = await self.corpo(req)
+        self.o_bot().confirmar(j.get("hora"), [str(x) for x in j.get("sem") or []])
+        return self.como_esta()
+
+    async def vender_bot(self, req):
+        self.o_bot().largar((await self.corpo(req)).get("id"))
+        return self.como_esta()
+
+    async def recomecar_bot(self, req):
+        await self.o_bot().recomecar(self.num(await self.corpo(req), "capital", 99.99, 1e6))
+        return self.como_esta()
+
+    async def avisos_bot(self, req):
+        """Este browser quer receber os avisos, ou deixou de querer (sair)."""
+        j = await self.corpo(req)
+        self.o_bot()
+        if j.get("sair"):
+            self.empurra.sair(str(j["sair"]))
+        else:
+            self.empurra.inscrever(j)
+            await self.empurra.mandar("Os avisos do bot estão ligados neste dispositivo.")
+        return self.como_esta()
+
     def app(self):
         a = web.Application(middlewares=[self.porteiro], client_max_size=20000)
         a.add_routes([web.get("/api/estado", self.estado), web.get("/api/conta", self.conta), web.put("/api/limites", self.limites),
                       web.put("/api/corretoras/{id}", self.ligar), web.delete("/api/corretoras/{id}", self.desligar),
                       web.post("/api/ordens", self.abrir), web.post("/api/ordens/cancelar", self.cancelar),
                       web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/fechar-limite", self.fechar_limite), web.post("/api/posicoes/stop-parcial", self.stop_parcial), web.post("/api/posicoes/ajustar", self.ajustar),
+                      web.get("/api/bot", self.ver_bot), web.put("/api/bot", self.mudar_bot), web.post("/api/bot/confirmar", self.confirmar_bot), web.post("/api/bot/vender", self.vender_bot),
+                      web.post("/api/bot/recomecar", self.recomecar_bot), web.put("/api/bot/avisos", self.avisos_bot),
                       web.route("OPTIONS", "/{tudo:.*}", self.estado)])
         a.on_startup.append(self.arrancar)
         a.on_cleanup.append(self.parar)

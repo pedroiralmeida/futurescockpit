@@ -58,7 +58,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
       el('label.campo', {}, el('span.rotulo', {}, 'Endereço'), el('div.entrada', {}, u)), el('label.campo', {}, el('span.rotulo', {}, 'Senha de acesso'), el('div.entrada', {}, c)), erro,
     ], [['Cancelar'], ['Ligar', async () => {
       try { await srv.ligar(u.value, c.value); } catch (e) { erro.textContent = e.message; return false; }
-      aviso('Servidor ligado. Agora liga as corretoras.', 'bom'); srv.lerContas(); return true;
+      aviso('Servidor ligado. O bot está na aba Bot; para as ordens verdadeiras, liga uma corretora.', 'bom'); srv.lerContas(); return true;
     }]]);
   }
   function ligarCorretora(id) {
@@ -80,7 +80,7 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   function blocoServidor() {
     if (!srv.configurado()) {
       return el('section.c-bloco', {}, el('h3', {}, 'Ligar às corretoras'),
-        el('p.s', {}, 'As ordens verdadeiras passam por um pequeno servidor teu, que guarda as chaves. Uma página web não as pode guardar em segurança, e a Kraken nem aceita ordens vindas do browser.'),
+        el('p.s', {}, 'As ordens verdadeiras passam por um pequeno servidor teu, que guarda as chaves. Uma página web não as pode guardar em segurança, e a Kraken nem aceita ordens vindas do browser. É também nele que corre o bot, que não precisa de corretora nenhuma.'),
         el('ol.passos', {}, el('li', {}, 'Instala o servidor num VPS ou no teu PC. As instruções estão na pasta ', el('a.ligacao', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'servidor'), '.'), el('li', {}, 'Escreve aqui o endereço e a senha que ele te der.'), el('li', {}, 'Liga cada corretora com uma chave que só possa negociar, sem levantamentos.')),
         el('div', {}, el('button.simples', { onclick: ligarServidor }, 'Já instalei, ligar')));
     }

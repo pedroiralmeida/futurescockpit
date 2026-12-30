@@ -14,7 +14,7 @@ python3 -c 'import ensurepip, venv' 2>/dev/null || { apt-get update -qq && apt-g
 # Utilizador próprio, sem senha nem acesso: só ele lê as chaves
 id cockpit >/dev/null 2>&1 || useradd --system --home-dir "$DADOS" --shell /usr/sbin/nologin cockpit
 install -d -m 755 "$DESTINO/servidor" "$DESTINO/dados"
-install -m 644 "$ORIGEM"/servidor/{servidor.py,corretoras.py,requirements.txt} "$DESTINO/servidor/"
+install -m 644 "$ORIGEM"/servidor/{servidor,corretoras,aster,estrategia,bot,notificar}.py "$ORIGEM/servidor/requirements.txt" "$DESTINO/servidor/"
 install -m 644 "$ORIGEM/dados/mercados.json" "$DESTINO/dados/"
 install -d -m 700 -o cockpit -g cockpit "$DADOS"
 

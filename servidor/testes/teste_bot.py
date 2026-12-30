@@ -1,0 +1,575 @@
+"""O bot com dinheiro a fingir, contra uma Aster a fingir com um relógio que anda depressa: a lista do dia, as compras, os alvos, os cortes, e tudo isto com
+respostas que se perdem e a máquina a ir abaixo a meio.
+  python testes/teste_bot.py [semente] [sessões]       SO=12 corre só essa sessão ao acaso e mostra o que aconteceu"""
+import asyncio
+import bisect
+import hashlib
+import hmac
+import json
+import logging
+import math
+import os
+import random
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from aiohttp.test_utils import TestClient, TestServer
+from Crypto.Cipher import AES
+from Crypto.Hash import SHA256
+from Crypto.PublicKey import ECC
+from Crypto.Signature import DSS
+
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent)]
+import corretoras as C
+import estrategia as E
+import notificar as N
+import servidor as S
+from aster import HORA_MS, MIN, Aster, AsterAFingir, Caderno, separar
+from bot import Bot, encostar
+from corretoras import Erro, SemResposta
+
+DIA = 24 * HORA_MS
+maus, feitas = [], 0
+
+
+def ver(nome, certo, *mais):
+    global feitas
+    feitas += 1
+    if not certo:
+        maus.append(nome)
+        print("FALHOU:", nome, *[str(x)[:600] for x in mais])
+
+
+class Rapido:
+    """O asyncio de sempre, sem as esperas"""
+    def __getattr__(self, k):
+        return getattr(asyncio, k)
+
+    @staticmethod
+    async def sleep(_):
+        await asyncio.sleep(0)
+
+
+class Morreu(BaseException):
+    """A máquina foi abaixo neste instante"""
+
+
+class Relogio:
+    def __init__(self, dia=20800, hora=8.02):
+        self.t = (dia * 24 + hora) * 3600
+
+    def __call__(self):
+        return self.t
+
+    def ate(self, dias=0, hora=8.02):
+        """Avança para esta hora, daqui a tantos dias"""
+        self.t = ((int(self.t // 86400) + dias) * 24 + hora) * 3600
+
+
+class Praca(Aster):
+    """Responde como a Aster, com preços que se escolhem: por(simbolo, preço) muda-o a partir de agora."""
+
+    def __init__(self, relogio, simbolos, livro=1e6):
+        super().__init__(None, relogio)
+        self.px = {s: [(0, p)] for s, p in simbolos.items()}  # as mudanças de preço, por ordem: (quando em ms, preço)
+        self.estado, self.taxa, self.livro_vale, self.falha = {s: "TRADING" for s in simbolos}, {}, livro, lambda rota: None
+
+    def por(self, s, p, t=None):
+        self.px[s].append((int(t if t is not None else self.agora() * 1000), p))
+
+    def preco(self, s, t):
+        return self.px[s][max(0, bisect.bisect_right(self.px[s], t, key=lambda x: x[0]) - 1)][1]
+
+    async def pedir(self, rota, **p):
+        self.falha(rota)
+        agora, s = int(self.agora() * 1000), p.get("symbol")
+        if s and s not in self.px:
+            raise Erro("A Aster respondeu: Invalid symbol.")
+        if rota == "exchangeInfo":
+            return {"symbols": [{"symbol": x, "baseAsset": x[:-4], "quoteAsset": "USDT", "contractType": "PERPETUAL", "status": self.estado[x], "onboardDate": 0, "filters": [
+                {"filterType": "PRICE_FILTER", "tickSize": "0.00001"}, {"filterType": "LOT_SIZE", "stepSize": "1", "minQty": "1", "maxQty": "10000000"}, {"filterType": "MIN_NOTIONAL", "notional": "5"}]} for x in self.px]}
+        if rota == "depth":
+            m = self.preco(s, agora)
+            return {"asks": [[m * (1 + .001 * i), self.livro_vale / m] for i in range(1, 60)], "bids": [[m * (1 - .001 * i), self.livro_vale / m] for i in range(1, 60)]}
+        if rota == "premiumIndex":
+            return [{"symbol": x, "markPrice": self.preco(x, agora)} for x in self.px]
+        if rota == "klines":
+            passo = {"1m": MIN, "1h": HORA_MS}[p["interval"]]
+            ini, out, ts = -(-p["startTime"] // passo) * passo, [], [x[0] for x in self.px[s]]
+            while ini <= min(p["endTime"], agora) and len(out) < p["limit"]:
+                o = self.preco(s, ini - 1)
+                v = [o] + [x[1] for x in self.px[s][bisect.bisect_left(ts, ini):bisect.bisect_left(ts, ini + passo)] if x[0] <= agora]
+                out.append([ini, o, max(v), min(v), v[-1], 1000, ini + passo - 1, 1000])
+                ini += passo
+            return out
+        if rota == "fundingRate":
+            de = -(-p["startTime"] // (8 * HORA_MS)) * 8 * HORA_MS
+            return [{"fundingTime": t, "fundingRate": self.taxa[s]} for t in range(de, p["endTime"] + 1, 8 * HORA_MS)] if self.taxa.get(s) else []
+        raise AssertionError(rota)
+
+
+class Listas:
+    """No lugar da Estrategia: dá os sinais que se escreverem para cada dia"""
+
+    def __init__(self):
+        self.sinais, self.vivas, self.falha, self.subida = {}, 5, 0, {}  # subida: {moeda: (mínimo, máximo)} em que se medem os níveis
+
+    async def lista(self, hora):
+        if self.falha:
+            self.falha -= 1
+            raise Erro("A Binance não respondeu.")
+        return {"hora": hora, "feita": 0, "fonte": "prova", "vistas": 90, "faltam": [], "familia": [], "pumps_30d": self.vivas,
+                "sinais": [{"moeda": m, "t": hora * HORA_MS, "subida": .2, "vezes": 50, "volume": 1e6, "cap": 2e7, "pumps": 1 if f else 9, "fresca": f, **dict(zip(("baixo", "alto"), self.subida.get(m, ())))} for m, f in self.sinais.get(hora // 24, [])]}
+
+
+class Casa:
+    """Tudo o que é preciso para o bot andar: a praça, as listas, a pasta dos ficheiros, e um bot que se pode deitar abaixo e levantar"""
+
+    def __init__(self, simbolos, **mais):
+        self.r = Relogio()
+        self.p, self.l, self.pasta, self.avisos = Praca(self.r, simbolos, **mais), Listas(), tempfile.mkdtemp(), []
+        self.levantar()
+
+    def levantar(self):
+        self.c = AsterAFingir(self.p, self.pasta)
+        self.b = Bot(self.pasta, self.c, self.l, agora=self.r, avisar=self.avisos.append)
+
+    @property
+    def dia(self):
+        return int(self.r.t // 86400)
+
+    async def dias(self, n, voltas=(8.02, 8.03, 13, 20)):
+        for _ in range(n):
+            self.r.ate(1, voltas[0])
+            for h in voltas:
+                self.r.ate(0, h)
+                await self.b.volta()
+
+    def bate_certo(self):
+        """O dinheiro da corretora é o do princípio, mais o que cada aposta ganhou ou perdeu até agora"""
+        ap, pos = self.b.d["apostas"], {p["moeda"]: p for p in self.c.c.d["posicoes"].values()}
+        veio = sum(s["qtd"] * (s["preco"] - a["preco"]) - s["comissao"] for a in ap for s in a["saidas"]) + sum(a["funding"] - a["comissao"] for a in ap)
+        dinheiro = math.isclose(self.c.c.d["dinheiro"], self.b.d["capital"] + veio, abs_tol=1e-6)
+        mesmas = {a["moeda"] for a in self.b.abertas()} == set(pos)
+        qtds = all(math.isclose(float(pos[a["moeda"]]["qtd"]), a["qtd"] - sum(s["qtd"] for s in a["saidas"]), rel_tol=1e-9) for a in self.b.abertas() if a["moeda"] in pos)
+        return dinheiro and mesmas and qtds
+
+
+# ------------------------------------------------------------------------------------------------ A lista do dia
+def velas_de(n, fim, preco, volume=1000.0, balanco=0.0):
+    """n velas de uma hora até à hora 'fim' (exclusive). balanco: quanto o preço anda para um lado e para o outro"""
+    out, a = [], preco
+    for h in range(fim - n, fim):
+        b = preco * (1 + balanco * math.sin(h * 1.7))
+        out.append([h * HORA_MS, a, max(a, b), min(a, b), b, volume])
+        a = b
+    return out
+
+
+def contas_da_lista():
+    hora = 20800 * 24 + 8
+    ver("saltos: um por movimento, com meia hora de descanso", E.saltos([[0, 1, 1, 1, 1, 0]] * 10 + [[0, 1, 1.05, 1, 1.05, 0]] * 40 + [[0, 1, 1.09, 1.05, 1.09, 0]] * 5) == 2)
+    ver("saltos: 2,9 % não chega", E.saltos([[0, 1, 1, 1, 1, 0]] * 10 + [[0, 1, 1.029, 1, 1.02, 0]] * 40) == 0)
+    a, b = [math.sin(i) for i in range(720)], [math.sin(i) * 2 + 1 for i in range(720)]
+    ver("correlação de duas iguais", math.isclose(E.correlacao(a, b), 1) and math.isclose(E.correlacao(a, [-x for x in b]), -1) and math.isnan(E.correlacao(a[:100], b[:100])))
+    ver("variações: uma hora sem negócios fica com o preço de antes", E.variacoes({9: 1.0, 11: 2.0}, 13, 3) == [0.0, 1.0, 0.0])
+    # Uma vela que explode ontem às 15h: conta. A mesma outra vez dois dias depois: não. Ao fim de cinco dias de sossego: volta a contar
+    btc = {k[0] // HORA_MS: k[4] for k in velas_de(1000, hora, 100, balanco=.004)}
+
+    def moeda(quando, subida=.12, vezes=40, oferta=2e7, premio=.001, dias=()):
+        hs = velas_de(1000, hora, 1.0, balanco=0)
+        for i, k in enumerate(hs):  # anda à toa, sem ligar à Bitcoin
+            k[1], k[4] = 1 + .01 * math.sin(i * 2.9), 1 + .01 * math.sin(i * 2.9 + 1)
+            if k[0] // HORA_MS in quando:
+                k[1], k[4], k[5] = 1.0, 1 + subida, 1000.0 * vezes
+            k[2], k[3] = max(k[1], k[4]), min(k[1], k[4])
+        pre = [[h * HORA_MS, 0, 0, 0, premio, 0] for h in range(hora - 500, hora)]
+        return E.Moeda("X", "XUSDT", 1, oferta, hs, pre, [[d * DIA, 1, 1.4 if d in dias else 1.1, .95, 1, 1e6] for d in range(20700, 20800)], btc)
+    s = lambda m, h=hora: m.sinais(h - 24, h, 5e3)
+    x = s(moeda([hora - 17]))
+    ver("a subida em que se medem os níveis: do mínimo da semana antes ao máximo até às 8h", math.isclose(x[0]["alto"], 1.12) and .989 < x[0]["baixo"] < .991, x)
+    ver("explosão de ontem", len(x) == 1 and x[0]["t"] == (hora - 16) * HORA_MS and math.isclose(x[0]["subida"], .12) and math.isclose(x[0]["vezes"], 40) and x[0]["fresca"], x)
+    ver("subiu 9 %, ou com 25 vezes o volume: não é explosão", not s(moeda([hora - 17], .09)) and not s(moeda([hora - 17], .12, 25)))
+    ver("com outra há dois dias não conta, e com outra há seis conta", not s(moeda([hora - 60, hora - 17])) and len(s(moeda([hora - 160, hora - 17]))) == 1)
+    ver("cada uma que se salta recomeça os cinco dias", not s(moeda([hora - 200, hora - 100, hora - 17])))
+    ver("uma vela que ainda não fechou não conta", not s(moeda([hora])))
+    ver("grande de mais, ou com os futuros mais baratos do que o índice: fora", not s(moeda([hora - 17], oferta=5e8)) and not s(moeda([hora - 17], premio=-.001)))
+    ver("fresca até quatro dias de +30 %, gasta com cinco", s(moeda([hora - 17], dias=range(20790, 20794)))[0]["fresca"] and not s(moeda([hora - 17], dias=range(20790, 20795)))[0]["fresca"])
+    seguidora = moeda([hora - 17])
+    seguidora.anda = {h: p / 100 for h, p in btc.items()}
+    ver("a que segue a Bitcoin não é da família", not s(seguidora))
+    f, sinais, vivas = E.Estrategia.responder([moeda([hora - 17]), moeda([], dias=[20795])], hora, 5e3)
+    grande = E.Estrategia.responder([moeda([], oferta=5e8)], hora, 5e3)
+    ver("uma moeda grande não vai para a lista de vigia", not grande[0])
+    ver("a família e os sinais", len(f) == 2 and len(sinais) == 1 and vivas == 0 and f[0]["explodiu"] and not f[1]["explodiu"], f)
+    ver("1000PEPE é PEPE, vezes mil", separar("1000PEPE") == ("PEPE", 1000) and separar("1MBABYDOGE") == ("BABYDOGE", 1000000) and separar("1INCH") == ("1INCH", 1) and separar("H") == ("H", 1))
+
+
+# ------------------------------------------------------------------------------------------------ O bot
+async def percurso():
+    ver("alvos encostados aos números redondos", [round(encostar(x), 6) for x in (.203, .2, .1995, .207, .25, 4.1, 9.99, 10.2)] == [.1994, .1994, .1994, .207, .25, 3.988, 9.97, 9.97], [encostar(x) for x in (.203, .2, .1995, .207, .25, 4.1, 9.99, 10.2)])
+    k = Casa({"AAAUSDT": .05, "BBBUSDT": .11, "CCCUSDT": 1.3, "DDDUSDT": .009, "EEEUSDT": 2.0})
+    d0 = k.dia
+    k.l.sinais = {d0: [("AAA", True), ("BBB", False)], d0 + 1: [("AAA", True), ("CCC", True)], d0 + 2: [("DDD", True)]}
+    await k.b.volta()
+    ver("desligado não faz nada", not k.b.d["feita"] and not k.c.c.d["posicoes"])
+    k.b.mudar({"ligado": True})
+    await k.b.volta()
+    a, b = k.b.abertas()
+    ver("compra 2 % numa fresca e 1 % numa gasta", abs(a["valor"] - 20) < .1 and abs(b["valor"] - 10) < .2 and (a["moeda"], b["moeda"]) == ("AAA", "BBB"), a, b)
+    ver("paga o preço do livro e a comissão", math.isclose(a["preco"], .05 * 1.001) and math.isclose(a["comissao"], a["valor"] * .0004))
+    o = sorted(k.c.c.d["ordens"], key=lambda o: (o["moeda"], o["preco"]))
+    ver("ficam logo postas metade a +200 % e metade a +500 %", [(x["moeda"], round(x["preco"], 5)) for x in o] == [("AAA", .14950), ("AAA", .29910), ("BBB", .33033), ("BBB", .66066)] or [(x["moeda"], x["preco"]) for x in o] == [("AAA", .15015), ("AAA", .2991), ("BBB", .33033), ("BBB", .66066)], o)
+    ver("as duas ordens somam a posição", all(sum(float(x["qtd"]) for x in o if x["moeda"] == m) == q for m, q in (("AAA", a["qtd"]), ("BBB", b["qtd"]))), o)
+    ver("não repete a lista no mesmo dia", k.b.d["plano"]["estado"] == "feito" and (await k.b.volta()) is None and len(k.b.abertas()) == 2)
+    await k.dias(1)
+    ver("a que já tem não se compra outra vez", [(x["moeda"], x["estado"]) for x in k.b.d["plano"]["compras"]] == [("AAA", "fora"), ("CCC", "feito")], k.b.d["plano"])
+    # AAA triplica: sai metade
+    k.r.ate(0, 21); k.p.por("AAAUSDT", .16); k.r.ate(0, 21.5); k.p.por("AAAUSDT", .12)
+    k.r.ate(0, 22); await k.b.volta()
+    a = next(x for x in k.b.abertas() if x["moeda"] == "AAA")
+    ver("o alvo executa mesmo que o preço já tenha voltado", [x["feito"] for x in a["alvos"]] == [True, False] and len(a["saidas"]) == 1 and math.isclose(a["saidas"][0]["preco"], a["alvos"][0]["preco"], rel_tol=1e-4) and a["saidas"][0]["comissao"] == 0, a)
+    ver("avisa", "AAA: vendi metade no alvo de +200 %." in k.avisos, k.avisos)
+    ver("contas certas a meio", k.bate_certo())
+    # BBB cai 55 %: só se corta às 8h
+    k.p.por("BBBUSDT", .11 * .45); await k.b.volta()
+    ver("antes das 8h não corta", len(k.b.abertas()) == 3)
+    await k.dias(1)
+    f = [x for x in k.b.d["apostas"] if x["estado"] == "fechada"]
+    ver("às 8h corta a que está abaixo de -50 %", len(f) == 1 and f[0]["moeda"] == "BBB" and f[0]["saidas"][0]["porque"] == "corte" and -.57 < f[0]["ganho"] / f[0]["valor"] < -.54, f)
+    ver("e as ordens dela saem", not any(o["moeda"] == "BBB" for o in k.c.c.d["ordens"]))
+    # AAA a seis vezes, com o bot desligado há dias
+    k.r.ate(1, 3); k.p.por("AAAUSDT", .5); k.r.ate(0, 4); k.p.por("AAAUSDT", .1)
+    k.r.ate(4, 11); k.levantar(); await k.b.volta()
+    a = next(x for x in k.b.d["apostas"] if x["moeda"] == "AAA")
+    ver("depois de dias em baixo, vê nas velas que o segundo alvo executou", a["estado"] == "fechada" and len(a["saidas"]) == 2 and a["saidas"][1]["porque"] == "+500 %" and a["ganho"] / a["valor"] > 3.4, a)
+    ver("contas certas depois de fechar", k.bate_certo())
+    # O funding
+    k.p.taxa["CCCUSDT"] = .001
+    c = next(x for x in k.b.abertas() if x["moeda"] == "CCC"); antes = c["funding"]
+    await k.dias(2)
+    ver("paga o funding", math.isclose(c["funding"] - antes, -c["qtd"] * 1.3 * .001 * 6, rel_tol=.2) and k.bate_certo(), c["funding"], antes)
+    await k.dias(55, (8.02, 8.03))
+    ver("aos 60 dias vende", all(x["saidas"][-1]["porque"] == "prazo" and 59.9 < (x["fim"] - x["t"]) / DIA < 60.1 for x in k.b.d["apostas"] if x["moeda"] in ("CCC", "DDD")) and not k.b.abertas(), k.b.d["apostas"][-2:])
+    ver("contas certas no fim", k.bate_certo() and math.isclose(k.c.c.d["dinheiro"], 1000 + sum(x["ganho"] for x in k.b.d["apostas"])))
+    r = k.b.resumo()
+    ver("resumo", r["contas"]["fechadas"] == 4 and r["contas"]["ganhas"] == 1 and len(r["dias"]) > 55 and json.dumps(r))
+
+
+async def niveis():
+    """Os alvos nos níveis de Fibonacci"""
+    k = Casa({"AAAUSDT": .0412, "BBBUSDT": .0412, "CCCUSDT": .0412, "DDDUSDT": .0412}); compra = .0412 * 1.001
+    k.l.sinais = {k.dia: [(m, True) for m in ("AAA", "BBB", "CCC", "DDD")]}; k.l.subida = {"AAA": (.03, .042), "BBB": (.04, .042), "CCC": (.001, .5)}
+    k.b.mudar({"ligado": True}); await k.b.volta()
+    a = {x["moeda"]: x["alvos"] for x in k.b.abertas()}
+    # AAA subiu de 0,030 a 0,042: +200 % são 0,1237, e o primeiro nível a partir daí é o 8, a 0,126. Vende meio por cento antes
+    ver("o primeiro nível a partir de +200 %, meio por cento antes", math.isclose(a["AAA"][0]["preco"], (.03 + 8 * .012) * .995) and a["AAA"][0]["nome"] == "nível 8 (+204 %)", a["AAA"])
+    ver("e o primeiro a partir de +500 %, muito para lá de 8", math.isclose(a["AAA"][1]["preco"], (.03 + 18.272 * .012) * .995) and a["AAA"][1]["nome"] == "nível 18,272 (+501 %)", a["AAA"])
+    ver("numa subida pequena os níveis são muitos, e ficam perto de +200 % e +500 %", all(1 <= t["preco"] / (compra * v) < 1.02 for t, v in zip(a["BBB"], (3, 6))) and a["BBB"][0]["nome"].startswith("nível 4"), a["BBB"])
+    ver("um nível longe de mais, ou sem se saber a subida: +200 % e +500 % certos", [t["nome"] for t in a["CCC"] + a["DDD"]] == ["+200 %", "+500 %"] * 2, a["CCC"], a["DDD"])
+    ver("as vendas ficam postas a esses preços", len(k.c.c.d["ordens"]) == 8 and all(any(math.isclose(o["preco"], t["preco"], rel_tol=1e-3) for o in k.c.c.d["ordens"] if o["moeda"] == m) for m in a for t in a[m]))
+    k.r.ate(0, 12); k.p.por("AAAUSDT", .126); k.r.ate(0, 13); await k.b.volta()
+    ver("vende antes do nível, e diz qual era", any(x == "AAA: vendi metade no nível 8 (+204 %)." for x in k.avisos) and k.bate_certo(), k.avisos)
+    k.b.mudar({"niveis": False}); k.l.subida = {m: (.03, .042) for m in ("AAA", "BBB")}; k.l.sinais = {k.dia + 1: [("BBB", True)]}; antes = [t["preco"] for t in a["BBB"]]
+    k.b.largar(next(x["id"] for x in k.b.abertas() if x["moeda"] == "BBB")); k.r.t += 60; await k.b.volta(); await k.dias(1)
+    ver("sem os níveis volta a +200 % e +500 %, só nas compras novas", [t["nome"] for t in k.b.abertas()[-1]["alvos"]] == ["+200 %", "+500 %"] and next(x for x in k.b.abertas() if x["moeda"] == "AAA")["alvos"][1]["nome"] == "nível 18,272 (+501 %)" and antes, k.b.abertas())
+
+
+async def cuidados():
+    # Quem confirma
+    k = Casa({"AAAUSDT": 1.0, "BBBUSDT": 1.0, "CCCUSDT": 1.0})
+    d0 = k.dia; k.l.sinais = {d0: [("AAA", True), ("BBB", True)], d0 + 1: [("CCC", True)]}
+    k.b.mudar({"ligado": True, "confirmar": True}); await k.b.volta(); await k.b.volta()
+    ver("à espera de confirmação não compra", k.b.d["plano"]["estado"] == "a espera" and not k.c.c.d["posicoes"] and any("Falta confirmares" in x for x in k.avisos), k.avisos)
+    try:
+        k.b.confirmar(1); ver("confirmar outra lista", False)
+    except Erro:
+        pass
+    k.b.confirmar(k.b.d["plano"]["hora"], ["BBB"]); await k.b.volta()
+    ver("compra só o que se confirmou", [a["moeda"] for a in k.b.abertas()] == ["AAA"] and k.b.d["plano"]["compras"][1]["erro"] == "Tiraste-a da lista.")
+    await k.dias(1); await k.dias(1)
+    ver("sem resposta até ao dia seguinte, não se compra", [a["moeda"] for a in k.b.abertas()] == ["AAA"] and any("ficou por confirmar" in n["texto"] for n in k.b.d["notas"]))
+    # Com dinheiro verdadeiro há sempre alguém a confirmar, diga o ficheiro o que disser
+    k = Casa({"AAAUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True)]}
+    k.c.a_fingir = False; k.b.mudar({"ligado": True, "confirmar": False}); await k.b.volta(); await k.b.volta()
+    ver("com dinheiro verdadeiro pede sempre", k.b.pede and k.b.d["plano"]["estado"] == "a espera" and not k.c.c.d["posicoes"])
+    k.b.mudar({"confirmar": False}); await k.b.volta()
+    ver("e desligar a confirmação não a dispensa", k.b.d["plano"]["estado"] == "a espera" and not k.c.c.d["posicoes"])
+    try:
+        await k.b.recomecar(500); ver("não se recomeça uma conta verdadeira", False)
+    except Erro:
+        pass
+    # O travão
+    k = Casa({"AAAUSDT": 1.0, "BBBUSDT": 1.0}); d0 = k.dia; k.l.sinais = {d0: [("AAA", True)], d0 + 2: [("BBB", True)], d0 + 4: [("BBB", True)]}
+    k.b.mudar({"ligado": True}); await k.b.volta(); await k.dias(1)
+    k.c.c.d["dinheiro"] -= 300; await k.dias(1)
+    ver("o travão: a conta caiu mais de um quarto", "25 %" in k.b.d["travado"] and not k.b.d["plano"]["compras"] and len(k.b.abertas()) == 1, k.b.d["travado"])
+    k.b.mudar({"destravar": True}); await k.dias(2)
+    ver("sem o travão volta a comprar", not k.b.d["travado"] and len(k.b.abertas()) == 2)
+    k.l.vivas = 0; await k.dias(1)
+    ver("o travão: um mês sem nenhuma dobrar", "Há um mês" in k.b.d["travado"])
+    # A lista que não se consegue fazer
+    k = Casa({"AAAUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True)]}; k.l.falha = 4; k.b.mudar({"ligado": True})
+    for i in range(40):
+        k.r.t += 30
+        try:
+            await k.b.volta()
+        except Erro:
+            pass
+    ver("insiste até conseguir a lista, e avisa à terceira", len(k.b.abertas()) == 1 and sum("Ainda não consegui" in x for x in k.avisos) == 1)
+    # Uma moeda que a Aster retira
+    k = Casa({"AAAUSDT": 1.0, "BBBUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True), ("BBB", True)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    k.p.estado["AAAUSDT"] = "BREAK"; k.r.t += 700; await k.b.volta()
+    ver("um mercado parado por um bocado não se dá por acabado", len(k.b.abertas()) == 2)
+    k.p.estado["AAAUSDT"] = "SETTLING"; k.r.t += 700; await k.b.volta()
+    a = k.b.d["apostas"][0]
+    ver("a Aster retirou a moeda", a["estado"] == "fechada" and a["saidas"][0]["porque"] == "retirada" and k.bate_certo(), a)
+    # Vender à mão, e tamanhos
+    k.b.largar(k.b.abertas()[0]["id"]); k.r.t += 60; await k.b.volta()
+    ver("vender já", not k.b.abertas() and k.b.d["apostas"][1]["saidas"][0]["porque"] == "à mão" and k.bate_certo())
+    for mau in ({"fresca": .5}, {"gasta": True}, {"fresca": "2"}):
+        try:
+            k.b.mudar(mau); ver(f"tamanho recusado {mau}", False)
+        except Erro:
+            pass
+    await k.b.recomecar(300); k.l.sinais[k.dia] = [("AAA", False), ("BBB", True)]; k.p.estado["AAAUSDT"] = "TRADING"; k.p._regras_t = None; k.p._regras = {}
+    await k.b.volta()
+    ver("recomeçar com 300 $: a aposta de 3 $ não chega ao mínimo, a de 6 $ vende-se toda no primeiro alvo se não se puder partir", k.b.d["plano"]["compras"][0]["estado"] == "fora" and len(k.b.abertas()) == 1 and abs(k.b.abertas()[0]["valor"] - 6) < 1.1 and k.bate_certo(), k.b.d["plano"])
+    # Sem dinheiro livre
+    k = Casa({f"M{i:02d}USDT": 1.0 for i in range(60)}); k.l.sinais = {k.dia: [(f"M{i:02d}", True) for i in range(60)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    ver("nunca passa do dinheiro que há", 950 < sum(a["valor"] for a in k.b.abertas()) <= 1000 and all(x["estado"] in ("feito", "fora") for x in k.b.d["plano"]["compras"]) and (await k.c.conta())["saldo"]["livre"] >= 0, len(k.b.abertas()))
+    # Livro quase vazio
+    k = Casa({"AAAUSDT": 1.0}, livro=.2); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True})
+    for _ in range(20):
+        await k.b.volta(); k.r.t += 61
+    ver("num livro vazio compra o que houver, ou desiste e diz", (k.b.abertas() and k.b.abertas()[0]["valor"] < 20 and k.bate_certo()) or k.b.d["plano"]["compras"][0]["estado"] == "falhou", k.b.d["plano"])
+    # A posição que desaparece sem ninguém a vender
+    k = Casa({"AAAUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    k.c.c.d["posicoes"].clear(); k.c.c.d["ordens"].clear(); await k.b.volta(); k.r.t += 300; await k.b.volta()
+    ver("uma leitura sem a posição não chega para a dar por fechada", len(k.b.abertas()) == 1)
+    k.r.t += 400; await k.b.volta()
+    ver("mas dez minutos sim", not k.b.abertas() and k.b.d["apostas"][0]["saidas"][0]["porque"] == "sumiu")
+    # A Aster muda o passo das quantidades com a posição aberta: ao cortar, não pode ficar um resto
+    k = Casa({"AAAUSDT": .5}); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    p = k.c.c.d["posicoes"]["AAAUSDT"]; p["qtd"] = "39.4"; k.b.abertas()[0]["qtd"] = 39.4; k.p.por("AAAUSDT", .1); await k.dias(1)
+    ver("cortar não deixa restos", not k.b.abertas() and not k.c.c.d["posicoes"] and k.b.d["apostas"][0]["saidas"][0]["qtd"] == 39.4, k.c.c.d["posicoes"], k.b.d["apostas"])
+    # Uma ordem que desaparece da corretora
+    k = Casa({"AAAUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    k.c.c.d["ordens"].pop(); await k.b.volta(); k.r.t += 40; await k.b.volta(); k.r.t += 40; await k.b.volta()
+    ver("uma venda que desapareceu volta a pôr-se", len(k.c.c.d["ordens"]) == 2 and sum(float(o["qtd"]) for o in k.c.c.d["ordens"]) == k.b.abertas()[0]["qtd"], k.c.c.d["ordens"])
+    # O preço passou o alvo antes de a ordem lá estar
+    k = Casa({"AAAUSDT": 1.0}); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True})
+    boa = k.c.limite_fecho
+
+    async def sem_resposta(*a):
+        raise Erro("A Aster respondeu: em manutenção.")
+    k.c.limite_fecho = sem_resposta; await k.b.volta(); k.p.por("AAAUSDT", 3.5); k.c.limite_fecho = boa; k.r.t += 70; await k.b.volta(); await k.b.volta()
+    a = k.b.d["apostas"][0]
+    ver("vende logo a metade cujo alvo já passou", a["alvos"][0]["feito"] and a["saidas"][0]["porque"] == "+200 %" and a["saidas"][0]["preco"] > 3.4 and a["alvos"][1]["ordem"] and k.bate_certo(), a)
+
+
+async def ao_acaso(semente, falar=False):
+    """Meses inventados, com tudo a falhar. No fim, sem falhas: as contas batem, cada sinal foi comprado uma vez, e cada aposta aberta tem as vendas postas."""
+    g = random.Random(semente)
+    moedas = [f"C{i}" for i in range(8)]
+    k = Casa({f"{m}USDT": g.uniform(.002, 9) for m in moedas})
+    corretora, mal, morre = AsterAFingir, g.choice([0, .02, .1]), g.choice([0, .01, .05])
+    calmo = [False]
+
+    def falha(rota):
+        if not calmo[0] and g.random() < mal:
+            raise g.choice([asyncio.TimeoutError(), Erro("A Aster respondeu com o erro 503.")])
+    k.p.falha = falha
+    gravar = Caderno.gravar
+
+    def gravar_ou_morrer(self):
+        x = g.random()
+        if calmo[0] or x > morre:
+            return gravar(self)
+        if x < morre / 2:
+            gravar(self)
+        raise Morreu
+    perdidas = {}
+
+    def perder(nome):
+        """A resposta perde-se, umas vezes antes de a ordem chegar lá e outras depois"""
+        certo = getattr(corretora, nome)
+
+        async def f(self, *a):
+            x = g.random()
+            if not calmo[0] and x < mal / 2:
+                raise SemResposta("A Aster não respondeu.")
+            r = await certo(self, *a)
+            if not calmo[0] and x < mal:
+                raise SemResposta("A Aster não respondeu.")
+            return r
+        perdidas[nome] = certo
+        setattr(corretora, nome, f)
+    for nome in ("mercado_agora", "reduzir", "limite_fecho"):
+        perder(nome)
+    Caderno.gravar = gravar_ou_morrer
+    quedas = 0
+
+    async def volta():
+        nonlocal quedas
+        try:
+            await k.b.volta()
+        except Morreu:
+            quedas += 1
+            while True:
+                try:
+                    k.levantar()
+                    break
+                except Morreu:
+                    pass
+        except (Erro, asyncio.TimeoutError):
+            pass
+    try:
+        while True:
+            try:
+                k.b.mudar({"ligado": True}); break
+            except Morreu:
+                k.levantar()
+        for _ in range(g.randint(20, 75)):
+            k.l.sinais[k.dia] = [(m, g.random() < .6) for m in g.sample(moedas, g.choice([0, 0, 1, 1, 2, 3]))]
+            for h in sorted(g.uniform(8.01, 32) for _ in range(g.randint(0, 14))):
+                k.r.t = (k.dia * 24 + h) * 3600 if h < 24 else k.r.t
+                m = g.choice(moedas) + "USDT"
+                if g.random() < .5:
+                    k.p.por(m, k.p.preco(m, k.r.t * 1000) * math.exp(g.gauss(0, .15) + (g.random() < .06) * g.choice([1.3, 2.1, -.8])))
+                k.r.t += g.choice([1, 20, 65, 300])
+                await volta()
+            k.r.ate(1, 8.01) if k.r.t % 86400 / 3600 >= 8 else k.r.ate(0, 8.01)
+            if g.random() < .15:
+                k.r.ate(g.randint(1, 5), g.uniform(8.1, 23))  # dias em baixo
+        calmo[0] = True
+        for _ in range(12):
+            k.r.t += 61
+            await volta()
+        comprados = [a["id"] for a in k.b.d["apostas"]]
+        ordens_de_compra = [m["pedido"] for m in k.c.c.d["movimentos"] if m["tipo"] == "compra"]
+        ver(f"sessão {semente}: nenhum sinal comprado duas vezes", len(comprados) == len(set(comprados)) and sorted(comprados) == sorted(ordens_de_compra) and max([sum(a["moeda"] == m for a in k.b.abertas()) for m in moedas]) <= 1, comprados)
+        ver(f"sessão {semente}: as contas batem certo", k.bate_certo(), k.c.c.d, k.b.d["apostas"])
+        ordens = {}
+        for o in k.c.c.d["ordens"]:
+            ordens.setdefault(o["moeda"], []).append(float(o["qtd"]))
+        falta = {a["moeda"]: (a["qtd"] - sum(s["qtd"] for s in a["saidas"]), sorted(ordens.get(a["moeda"], []))) for a in k.b.abertas()}
+        ver(f"sessão {semente}: cada aposta aberta tem as vendas postas, para o tamanho todo", all(math.isclose(q, sum(o)) for q, o in falta.values()) and set(ordens) <= set(falta), falta, ordens)
+        ver(f"sessão {semente}: nada ficou a meio", k.b.d["plano"] is None or k.b.d["plano"]["estado"] in ("feito", "nada"), k.b.d["plano"])
+        if falar:
+            print("\n".join(n["texto"] for n in k.b.d["notas"]), f"\n{len(comprados)} apostas, {quedas} quedas, mal={mal} morre={morre}")
+        return len(comprados), quedas
+    finally:
+        Caderno.gravar = gravar
+        for nome, certo in perdidas.items():
+            setattr(corretora, nome, certo)
+
+
+# ------------------------------------------------------------------------------------------------ As rotas do servidor, e os avisos no telemóvel
+class ServicoDeAvisos:
+    """No lugar da Google: guarda o que lhe mandam"""
+    def __init__(self):
+        self.veio, self.estado = [], 201
+
+    def post(self, url, data, headers):
+        self.veio.append((url, data, headers))
+        servico = self
+
+        class Resposta:
+            status = servico.estado
+
+            async def text(self):
+                return ""
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                pass
+        return Resposta()
+
+
+def abrir(corpo, minha, segredo):
+    """O que o browser faz a um aviso cifrado (RFC 8291)"""
+    juntar = lambda chave, dados: hmac.new(chave, dados, hashlib.sha256).digest()
+    sal, dela = corpo[:16], corpo[21:86]
+    comum = int((N.ponto(dela).pointQ * minha.d).x).to_bytes(32, "big")
+    prk = juntar(sal, juntar(juntar(segredo, comum), b"WebPush: info\x00" + N.publica(minha) + dela + b"\x01"))
+    texto = AES.new(juntar(prk, b"Content-Encoding: aes128gcm\x00\x01")[:16], AES.MODE_GCM, nonce=juntar(prk, b"Content-Encoding: nonce\x00\x01")[:12]).decrypt_and_verify(corpo[86:-16], corpo[-16:])
+    return texto[:-1]
+
+
+async def rotas():
+    # O exemplo do apêndice A do RFC 8291, byte a byte
+    minha = ECC.construct(curve="P-256", d=int.from_bytes(N.de_b64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), "big"))
+    r = N.cifrar(b"When I grow up, I want to be a watermelon", N.de_b64("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"), N.de_b64("BTBZMqHH6r4Tts7J_aSIgg"), minha, N.de_b64("DGv6ra1nlYgDCS1FRnbzlw"))
+    ver("os avisos vão cifrados como manda o RFC 8291", N.b64(r) == "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN")
+
+    pasta = tempfile.mkdtemp(); d = S.Dados(pasta); d.d["senha"] = S.resumo("senha-certa"); d.gravar(); s = S.Servidor(d)
+    async with TestClient(TestServer(s.app())) as cli:
+        async def p(metodo, rota, corpo=None, senha="senha-certa"):
+            r = await cli.request(metodo, "/api/bot" + rota, json=corpo, headers={"Authorization": f"Bearer {senha}"})
+            return r.status, await r.json()
+        s.bot.c = AsterAFingir(Praca(time.time, {"AAAUSDT": 1.0}), pasta); s.bot.e = Listas(); s.bot.e.sinais[int(s.bot.horas() // 24)] = [("AAA", True)]
+        ver("sem a senha não se chega ao bot", (await p("GET", "", senha="outra"))[0] == 401)
+        e, j = await p("GET", "")
+        ver("começa desligado, com mil dólares a fingir", e == 200 and not j["ligado"] and j["capital"] == 1000 and j["a_fingir"] and not j["pede"] and len(N.de_b64(j["chave"])) == 65, j)
+        ver("a chave dos avisos não sai do servidor", "PRIVATE" not in json.dumps(j) and "vapid" not in j)
+        ver("tamanho sem sentido", (await p("PUT", "", {"fresca": 5}))[0] == 400)
+        await p("PUT", "", {"ligado": True})
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            j = (await p("GET", ""))[1]
+            if j["abertas"]:
+                break
+        ver("ligar pela app faz a lista e compra", len(j["abertas"]) == 1 and j["plano"]["compras"][0]["estado"] == "feito" and all(t["posta"] for t in j["abertas"][0]["alvos"]), j["plano"])
+        ver("confirmar o que não está à espera", (await p("POST", "/confirmar", {"hora": j["plano"]["hora"]}))[0] == 400)
+        # Os avisos
+        dele, segredo, longe = ECC.generate(curve="P-256"), os.urandom(16), ServicoDeAvisos(); s.empurra.http = longe
+        inscrito = lambda url, chave=None: {"endpoint": url, "keys": {"p256dh": chave or N.b64(N.publica(dele)), "auth": N.b64(segredo)}}
+        for mau in ("http://fcm.googleapis.com/x", "https://exemplo.com/x", "https://fcm.googleapis.com.exemplo.com/x", "https://127.0.0.1/x"):
+            ver(f"não escreve para {mau}", (await p("PUT", "/avisos", inscrito(mau)))[0] == 400 and not longe.veio)
+        ver("uma chave estragada não passa", (await p("PUT", "/avisos", inscrito("https://fcm.googleapis.com/fcm/send/abc", "AAAA")))[0] == 400)
+        e, j = await p("PUT", "/avisos", inscrito("https://fcm.googleapis.com/fcm/send/abc"))
+        ver("inscrever um dispositivo, com um aviso de teste", e == 200 and j["inscritos"] == ["https://fcm.googleapis.com/fcm/send/abc"] and len(longe.veio) == 1, j)
+        url, corpo, cab = longe.veio[0]
+        ver("só o dispositivo o consegue ler", json.loads(abrir(corpo, dele, segredo))["texto"].startswith("Os avisos do bot") and b"avisos" not in corpo)
+        partes = cab["Authorization"].removeprefix("vapid t=").split(", k=")
+        cabeca, dados, assinatura = partes[0].split(".")
+        DSS.new(N.ponto(N.de_b64(partes[1])).public_key(), "fips-186-3").verify(SHA256.new(f"{cabeca}.{dados}".encode()), N.de_b64(assinatura))
+        ver("e vai assinado para aquele serviço", json.loads(N.de_b64(dados))["aud"] == "https://fcm.googleapis.com" and partes[1] == j["chave"])
+        longe.estado = 410; await s.empurra.mandar("outro")
+        ver("um dispositivo que já não quer avisos sai da lista", not s.bot.d["inscritos"])
+        e, j = await p("POST", "/recomecar", {"capital": 500})
+        ver("recomeçar", e == 200 and j["capital"] == 500 and not j["abertas"] and (await p("POST", "/recomecar", {"capital": 5}))[0] == 400, j)
+    # Um ficheiro do bot estragado não deixa o servidor em baixo
+    for f in ("bot.json", "bot.bak"):
+        (Path(pasta) / f).write_text("{isto não é json")
+    s = S.Servidor(S.Dados(pasta))
+    async with TestClient(TestServer(s.app())) as cli:
+        r = await cli.get("/api/estado", headers={"Authorization": "Bearer senha-certa"}); x = await cli.get("/api/bot", headers={"Authorization": "Bearer senha-certa"})
+        ver("com o ficheiro do bot estragado, o resto do servidor continua", r.status == 200 and x.status == 400 and "bot.json" in (await x.json())["detail"], await x.text())
+
+
+async def principal():
+    if os.environ.get("SO"):
+        await ao_acaso(int(os.environ["SO"]), True)
+        return
+    contas_da_lista()
+    await percurso()
+    await niveis()
+    await cuidados()
+    await rotas()
+    de, n = (int(x) for x in (sys.argv[1:3] + ["1", "60"][len(sys.argv) - 1:]))
+    somas = [await ao_acaso(i) for i in range(de, de + n)]
+    print(f"{sum(x for x, _ in somas)} apostas ao acaso, com {sum(x for _, x in somas)} quedas da máquina")
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    C.asyncio = Rapido()
+    asyncio.run(principal())
+    print(f"{feitas - len(maus)} de {feitas} certas" + (f", {len(maus)} falharam" if maus else ""))
+    sys.exit(1 if maus else 0)

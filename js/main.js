@@ -28,15 +28,15 @@ import { barraInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.10.4';
+const VERSAO = '1.11.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
 
 // ---------- Navegação ----------
-// Ecrãs do telemóvel: gráfico, indicadores, hot coins, em alta, posições, saldos, resultados e conta (esta no topo, à direita). No computador há
-// seis abas (negociar, indicadores, hot coins, em alta, saldos e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
-const ABAS = ['grafico', 'indicadores', 'quentes', 'alta', 'saldos', 'resultados'], troca = $('#troca');
+// Ecrãs do telemóvel: gráfico, indicadores, hot coins, em alta, posições, bot, saldos, resultados e conta (esta no topo, à direita). No computador há
+// sete abas (negociar, indicadores, hot coins, em alta, bot, saldos e resultados): as posições estão à vista em "negociar" e a conta abre-se de lado.
+const ABAS = ['grafico', 'indicadores', 'quentes', 'alta', 'bot', 'saldos', 'resultados'], troca = $('#troca');
 const ecra = () => corpo.dataset.ecra;
 // Abre na aba em que ficou, ou na que se escolheu ao carregar sem largar no ícone da app (?ir=posicoes)
 const pedida = new URLSearchParams(location.search).get('ir');
@@ -59,13 +59,13 @@ function mudouEcra(antes) {
   const e = ecra();
   for (const b of $$('#barra button, #abas button')) { if (b.dataset.ir === e) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
   corpo.classList.toggle('so-indicadores', e === 'indicadores'); corpo.classList.toggle('sem-velas', !vista().preco);
-  $('#t-titulo').textContent = { posicoes: 'Posições', saldos: 'Saldos', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins', alta: 'Em alta' }[e] || '';
+  $('#t-titulo').textContent = { posicoes: 'Posições', saldos: 'Saldos', resultados: 'Resultados', conta: 'Conta', quentes: 'Hot coins', alta: 'Em alta', bot: 'Bot' }[e] || '';
   // O gráfico é o mesmo nas duas abas: muda o que mostra
   if ((antes === 'indicadores') !== (e === 'indicadores')) montarGrafico();
   if (antes !== e) desenhos.largar();
   vigiarFunding();
   if (e === 'resultados') ecras.resultados.mostrar();
-  verListas(); verSaldos();
+  verListas(); verSaldos(); verBot();
   if (e === 'posicoes') ecras.posicoes.desenhar();
   if (e === 'grafico' && antes !== e && largo.matches) ecras.moedas.desenhar(); // estava escondida
   ordem.mostrar(ordemVisivel());
@@ -108,6 +108,17 @@ async function verSaldos(pedido) {
     (await saldos).mostrar(ecra() === 'saldos', pedido);
   } catch (e) { console.warn(e); saldos = null; if (ecra() === 'saldos') aviso('Não consegui abrir os saldos. Tenta outra vez.', 'erro'); }
 }
+// Aba Bot, o mesmo. O bot corre no servidor: enquanto a aba está à vista, vai-se perguntando como ele está
+let bot = null;
+async function verBot() {
+  if (!bot && ecra() !== 'bot') return;
+  try {
+    bot ||= import('./ecra-bot.js').then((m) => m.ecraBot($('#bot'), { caixa, verGrafico: verNoGrafico, irConta: () => ir('conta') }));
+    (await bot).mostrar(ecra() === 'bot' && !document.hidden);
+  } catch (e) { console.warn(e); bot = null; if (ecra() === 'bot') aviso('Não consegui abrir o bot. Tenta outra vez.', 'erro'); }
+}
+// Tocou-se num aviso do bot com a app aberta
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'ir bot') { fecharConta(); esconderOrdem(); ir('bot'); } });
 function irSaldos(pedido) { esconderOrdem(); fecharConta(); if (ecra() !== 'saldos') ir('saldos'); verSaldos(pedido); }
 
 // Trocar de moeda sem sair da aba onde se está: a lista abre-se por cima
@@ -571,7 +582,7 @@ function mudouLargura() {
 }
 largo.addEventListener('change', mudouLargura);
 document.addEventListener('visibilitychange', () => {
-  vigiarFunding(); verListas();
+  vigiarFunding(); verListas(); verBot();
   ordem.mostrar(!document.hidden && ordemVisivel()); // escondida, a app não segue os livros de ordens
   if (document.hidden) return gravarLiquidacoes();
   acordarCorretoras(); vigia.voltar();

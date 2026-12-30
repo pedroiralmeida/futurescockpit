@@ -44,6 +44,8 @@ serve cada ficheiro: lê-o antes de mexer.
   `servidor/requirements.txt`; sem isso, passa à frente.
 - `servidor/testes/teste_acaso.py` faz sessões ao acaso contra corretoras a fingir que falham: no fim, cada posição tem de ter o stop que se pediu, para o
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
+- `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
+  respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
 
 ## Regras do visual
@@ -83,6 +85,11 @@ serve cada ficheiro: lê-o antes de mexer.
   O que falta pôr está em `espera`, e é de cada ordem: antes de tocar numa posição, põe-se em dia o que lá estiver (`em_dia`, em `servidor/servidor.py`).
 - Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave
   de uma wallet. Mudar isto é uma decisão do dono, não um pormenor.
+- O bot (`servidor/bot.py`) fala com a corretora só pelos nomes que as outras também têm (`corretoras.py`), para a conta a fingir (`AsterAFingir`, em
+  `servidor/aster.py`) e uma verdadeira serem iguais para ele. Por agora só há a de fingir. Numa verdadeira, a lista de cada dia espera por quem a confirme
+  (`pede`): mudar isso também é uma decisão do dono.
+- As regras da estratégia (`servidor/estrategia.py`) são as que foram testadas em meses passados. Mudar um número ali é mudar a estratégia: só com um teste
+  novo que o justifique.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
 

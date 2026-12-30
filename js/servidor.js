@@ -173,3 +173,16 @@ export async function porSaidas(p, { stop = null, alvo = null, partes = [] }, ag
 }
 export const ajustar = (p, x) => depois(pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, ...x }, espera: 30000 }));
 export const cancelar = (o) => depois(pedir('/ordens/cancelar', { metodo: 'POST', corpo: { corretora: o.corretora, moeda: o.moeda, id: o.id } }));
+
+// ---------- O bot ----------
+// Corre no servidor, com a app fechada. Aqui só se vê o que ele anda a fazer e se lhe muda o que se quer.
+export const BOT_DESDE = 1.5;
+export const temBot = () => parseFloat(servidor.info?.versao) >= BOT_DESDE;
+export const bot = {
+  ler: () => pedir('/bot'),
+  mudar: (x) => pedir('/bot', { metodo: 'PUT', corpo: x }),
+  confirmar: (hora, sem) => pedir('/bot/confirmar', { metodo: 'POST', corpo: { hora, sem } }),
+  vender: (id) => pedir('/bot/vender', { metodo: 'POST', corpo: { id } }),
+  recomecar: (capital) => pedir('/bot/recomecar', { metodo: 'POST', corpo: { capital } }),
+  avisos: (x) => pedir('/bot/avisos', { metodo: 'PUT', corpo: x }),
+};

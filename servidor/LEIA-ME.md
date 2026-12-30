@@ -1,7 +1,7 @@
 # Servidor do Futures Cockpit
 
 É um programa pequeno que corre numa máquina tua. Guarda as chaves das corretoras e envia as ordens que a app pede. Só é
-preciso para negociar com dinheiro verdadeiro: a conta simulada funciona sem ele.
+preciso para negociar com dinheiro verdadeiro e para o bot: a conta simulada funciona sem ele.
 
 Existe por duas razões. Uma página web não consegue guardar chaves em segurança, e a Kraken recusa ordens vindas do browser.
 
@@ -23,7 +23,7 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 O browser pode perguntar se o site pode aceder à rede local: responde que sim, é a ligação ao teu servidor.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.4).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.5).
 
 ## Experimentar no próprio PC
 
@@ -94,6 +94,22 @@ mesma ordem duas vezes.
 O que continua a depender dele: o stop de uma ordem limite, na Kraken e na Bitstamp, só pode ir para a corretora depois de a ordem executar. Se o
 servidor estiver desligado nessa altura, a posição fica sem stop até ele voltar. A app lembra isso antes de se enviar a ordem.
 
+## O bot
+
+Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui está o que é preciso saber de o ter a correr.
+
+- Só anda depois de o ligares na aba Bot da app. A conta é a fingir e não precisa de chaves: só lê dados públicos da Binance e da Aster.
+- Se a Binance não responder a essa máquina (não responde às de alguns países), usa os volumes e os preços da Aster. O teste de meses passados foi feito
+  com os da Binance.
+- A lista do dia faz-se às 08:00 UTC e leva perto de meio minuto. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
+  recupera o que aconteceu às vendas postas, pelas velas; as compras desses dias perdem-se.
+- O que está a meio fica escrito antes de cada ordem seguir. Se uma resposta se perder, ou a máquina for abaixo, vai ver o que ficou antes de repetir.
+- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes) e `aster-a-fingir.json` (a conta), ao lado do das chaves.
+- Os avisos no telemóvel vão pelo serviço do browser (o da Google, no Chrome), cifrados: ele entrega-os sem os poder ler.
+
+Por dentro: `GET /api/bot` diz como ele está; `PUT /api/bot` muda os ajustes (`ligado`, `confirmar`, `fresca`, `gasta`, `niveis`, `destravar`); e há
+`POST /api/bot/confirmar`, `/vender` e `/recomecar`, e `PUT /api/bot/avisos`.
+
 ## Chaves das corretoras
 
 Cria uma chave só para esta app, com permissão para negociar e **sem permissão para levantar**.
@@ -123,6 +139,8 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 - Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`. O que
   acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
+- O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
+  cifrados. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem

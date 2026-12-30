@@ -3,7 +3,7 @@
 //
 // Com posições abertas, uma versão nova com um erro não pode deixar ninguém sem app. Por isso só se instala uma versão que tenha chegado
 // inteira, e guarda-se a última que se viu a abrir: se a nova não abrir, volta-se a ela (ver js/arranque.js).
-const VERSAO = 'futurescockpit-v1.10.4';
+const VERSAO = 'futurescockpit-v1.11.0';
 const FIXOS = 'futurescockpit-fixos-2'; // letra, ícones e a biblioteca do gráfico: quase nunca mudam. Se mudarem, sobe este número.
 const NOTAS = 'futurescockpit-notas'; // { boa: a última versão que abriu, recuou: a que não abriu }
 
@@ -11,7 +11,7 @@ const NOTAS = 'futurescockpit-notas'; // { boa: a última versão que abriu, rec
 const CODIGO = [
   './', './index.html', './manifest.webmanifest', './css/app.css', './dados/mercados.json',
   './js/analise.js', './js/arranque.js', './js/atualizar.js', './js/cadeia.js', './js/caixa.js', './js/calculos.js', './js/conta.js', './js/contas.js', './js/copia.js', './js/corretoras.js', './js/desenhos.js', './js/ecra-conta.js',
-  './js/alta.js', './js/capitalizacao.js', './js/fila.js', './js/ecra-alta.js', './js/ecra-lista.js', './js/ecra-desenhos.js', './js/ecra-moedas.js', './js/ecra-ordem.js', './js/ecra-posicoes.js', './js/ecra-quentes.js', './js/ecra-resultados.js', './js/ecra-saldos.js', './js/envios.js', './js/funding.js', './js/funding-pago.js', './js/grafico.js',
+  './js/alta.js', './js/capitalizacao.js', './js/fila.js', './js/ecra-alta.js', './js/ecra-bot.js', './js/ecra-lista.js', './js/ecra-desenhos.js', './js/ecra-moedas.js', './js/ecra-ordem.js', './js/ecra-posicoes.js', './js/ecra-quentes.js', './js/ecra-resultados.js', './js/ecra-saldos.js', './js/envios.js', './js/funding.js', './js/funding-pago.js', './js/grafico.js',
   './js/hora.js', './js/indicadores.js', './js/divergencias.js', './js/instalar.js', './js/liq-gravadas.js', './js/liquidacoes.js', './js/loja.js', './js/main.js', './js/mercado.js', './js/oi.js', './js/oi-antigo.js', './js/pegas.js', './js/qr.js', './js/quentes.js', './js/registos.js', './js/regua.js', './js/relogio.js',
   './js/rota.js', './js/saidas.js', './js/servidor.js', './js/sincronizar.js', './js/usar.js', './js/util.js', './js/vigia.js', './js/wallets.js',
 ];
@@ -85,6 +85,22 @@ self.addEventListener('message', (e) => {
     const ha = n.recuou === VERSAO;
     if (ha) await anotar({ recuou: '' });
     responder(ha ? 'sim' : 'nao');
+  }));
+});
+
+// ---------- Avisos do bot ----------
+// Chegam do servidor, cifrados, mesmo com a app fechada (ver servidor/notificar.py). Tocar neles abre a app na aba do bot.
+self.addEventListener('push', (e) => {
+  let texto = 'O bot tem novidades.';
+  try { texto = e.data.json().texto || texto; } catch { /* veio vazio */ }
+  e.waitUntil(self.registration.showNotification('Bot', { body: texto, icon: './icons/icon-192.png', lang: 'pt-PT' }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (js) => {
+    const j = js.find((x) => x.url.startsWith(self.registration.scope));
+    if (!j) return self.clients.openWindow('./?ir=bot');
+    await j.focus(); j.postMessage('ir bot');
   }));
 });
 

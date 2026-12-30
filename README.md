@@ -59,6 +59,9 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Ecrã inteiro** no gráfico e nos indicadores. Sai-se pelo mesmo botão, com Esc ou com o voltar do telemóvel.
 - **Botão de voltar do telemóvel**: desfaz o último passo dentro da app (o ecrã ou a moeda anterior, a janela ou o bilhete que
   estiver aberto) e só sai da app quando já não houver nada para trás.
+- **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
+  livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
+  fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. As regras estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -68,6 +71,25 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Conta real**, opcional, através de um servidor teu que guarda as chaves: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md).
 
 Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal como estão.
+
+## O bot
+
+Corre no servidor (`servidor/bot.py`), e não precisa de conta em corretora nenhuma: a conta é a fingir. Compra e vende nos livros de ordens que a Aster
+tem nesse instante, com os mínimos, as comissões e o funding dela, e as vendas só contam quando o preço passa mesmo por elas.
+
+- **Que moedas.** As que não têm mercado à vista na Binance, estão no Binance Alpha, mexem sem seguir a Bitcoin e têm os futuros mais caros do que o
+  índice. Valem entre 3 e 200 milhões de dólares e têm futuros há mais de um mês.
+- **Quando compra.** Todos os dias às 08:00 UTC, as que explodiram desde a véspera: uma vela de uma hora a subir 10 % ou mais, com 30 vezes o volume
+  habitual, e sem outra nos cinco dias antes. Põe 2 % da conta em cada uma, ou 1 % se ela já deu muitos pumps. Sem alavancagem.
+- **Quando vende.** Metade no primeiro nível de Fibonacci a partir de +200 % e metade no primeiro a partir de +500 %, meio por cento antes de cada um. Os
+  níveis medem-se na subida que levou à compra, e vão muito para lá de 8. Também se pode escolher +200 % e +500 % certos. Às 08:00 UTC vende as que
+  estiverem abaixo de −50 % e as que já tiverem 60 dias.
+- **O travão.** Deixa de comprar se a conta cair 25 % desde o máximo, ou se passar um mês sem nenhuma destas moedas dobrar em três dias.
+- **Como foi provado.** O código do bot, tal como está aqui, repetiu dia a dia os preços de outubro de 2025 a dezembro de 2026. Foi com esses meses que a
+  regra se escolheu, por isso o que rendeu neles não diz o que vai render: é para isso que serve a conta a fingir.
+
+Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
+`servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
 
 ## A mesma conta em todo o lado
 
@@ -99,6 +121,13 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.11
+
+- **Aba Bot**, nova: um bot com dinheiro a fingir, que trabalha com a app fechada. Precisa do servidor na versão 1.5: na aba está o que correr para o
+  instalar ou atualizar.
+- **Servidor 1.5**: o bot, e os avisos no telemóvel.
+- Uma pergunta aberta a partir de outra janela fechava-se sozinha.
 
 ## O que mudou na versão 1.10
 
@@ -300,6 +329,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 | `js/funding.js`, `js/funding-pago.js` | Funding da Binance e da MEXC, para o topo do gráfico; o que as posições simuladas pagaram |
 | `js/quentes.js`, `js/ecra-quentes.js` | Hot coins: as contas e o que se pede às bolsas; o ecrã |
 | `js/alta.js`, `js/ecra-alta.js` | Em alta: as contas e o que se pede às bolsas; o ecrã |
+| `js/ecra-bot.js` | Aba Bot: mostra o que o bot do servidor anda a fazer, e manda-lhe o que se mudar |
 | `js/capitalizacao.js` | O market cap de cada moeda: do CoinGecko ou, se ele não responder, do CoinPaprika |
 | `js/ecra-lista.js`, `js/fila.js` | O que essas duas abas têm de igual: a lista e o filtro das que se podem comprar; os pedidos às bolsas em fila |
 | `js/calculos.js` | Contas da Fibonacci, do VWAP e do perfil de volume, e o acerto à ponta da wick |

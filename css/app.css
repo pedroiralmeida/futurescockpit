@@ -88,8 +88,8 @@ input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; backgroun
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; border: 4px solid var(--texto); background: var(--painel); }
 input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; border: 4px solid var(--texto); background: var(--painel); }
 .escolha { display: flex; align-items: center; gap: 12px; cursor: pointer; min-height: 32px; }
-.escolha input { appearance: none; width: 20px; height: 20px; margin: 0; border-radius: 6px; border: 1.5px solid var(--texto-3); display: grid; place-items: center; flex: none; cursor: pointer; transition: background .15s; }
-.escolha input:checked { background: var(--azul); border-color: var(--azul); } .escolha input:checked::after { content: ''; width: 10px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1.5px) rotate(-45deg); }
+:is(.escolha, .b-hoje) input { appearance: none; width: 20px; height: 20px; margin: 0; border-radius: 6px; border: 1.5px solid var(--texto-3); display: grid; place-items: center; flex: none; cursor: pointer; transition: background .15s; }
+:is(.escolha, .b-hoje) input:checked { background: var(--azul); border-color: var(--azul); } :is(.escolha, .b-hoje) input:checked::after { content: ''; width: 10px; height: 5px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1.5px) rotate(-45deg); }
 
 /* ---------- Topo ---------- */
 #topo { display: flex; align-items: center; gap: 14px; padding: 0 16px; padding-top: env(safe-area-inset-top, 0px); background: var(--painel); flex: none; }
@@ -130,7 +130,7 @@ body.real #topo { box-shadow: inset 0 2px 0 var(--azul); }
 /* ---------- Disposição ---------- */
 main { flex: 1; min-height: 0; display: grid; gap: 4px; }
 main > * { min-width: 0; min-height: 0; background: var(--painel); }
-#moedas, #posicoes, #resultados, #quentes, #alta, #saldos, #saldos > div, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
+#moedas, #posicoes, #resultados, #quentes, #alta, #bot, #bot .b-esq, #bot .b-dir, #saldos, #saldos > div, #ordem, #conta, .r-lista, #troca-lista, dialog { overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--aceso) transparent; scrollbar-width: thin; }
 #barra, #t-titulo { display: none; }
 
 @media (min-width: 1080px) {
@@ -139,11 +139,11 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   #conta { position: fixed; inset: 0 0 0 auto; width: 480px; background: var(--cartao); box-shadow: -24px 0 60px #000a; padding: 18px 24px; z-index: 5; display: none; }
   body.conta-aberta #conta { display: block; }
   /* As outras duas abas ocupam o ecrã todo */
-  #resultados, #quentes, #alta, #saldos { display: none; }
+  #resultados, #quentes, #alta, #bot, #saldos { display: none; }
   body:not([data-ecra=grafico]) main { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta), body[data-ecra=alta] main > :not(#alta):not(#conta), body[data-ecra=saldos] main > :not(#saldos):not(#conta) { display: none; }
-  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=saldos] #saldos { grid-area: 1 / 1; }
-  body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta { display: block; }
+  body[data-ecra=indicadores] main > :not(#grafico):not(#conta), body[data-ecra=resultados] main > :not(#resultados):not(#conta), body[data-ecra=quentes] main > :not(#quentes):not(#conta), body[data-ecra=alta] main > :not(#alta):not(#conta), body[data-ecra=bot] main > :not(#bot):not(#conta), body[data-ecra=saldos] main > :not(#saldos):not(#conta) { display: none; }
+  body[data-ecra=indicadores] #grafico, body[data-ecra=resultados] #resultados, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=bot] #bot, body[data-ecra=saldos] #saldos { grid-area: 1 / 1; }
+  body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=bot] #bot { display: block; }
   body[data-ecra=saldos] #saldos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 4px; background: var(--fundo); overflow: hidden; }
   body[data-ecra=resultados] #resultados { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 4px; background: var(--fundo); }
   .so-movel { display: none !important; }
@@ -159,9 +159,9 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   body:is([data-ecra=grafico], [data-ecra=indicadores]) #topo { display: none; } /* aqui a moeda e a conta estão em cima do gráfico */
   body:not([data-ecra=grafico], [data-ecra=indicadores]) #grafico { display: none; }
   #t-titulo { display: block; }
-  #posicoes, #resultados, #saldos, #conta { padding: 0 16px 20px; }
-  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=saldos] #saldos { display: block; }
-  #barra { flex: none; display: flex; justify-content: space-between; padding: 2px 4px var(--fundo-seguro); /* cada botão tem a largura do nome dele: iguais, os sete não cabiam */ background: var(--painel); border-top: 1px solid var(--linha); }
+  #posicoes, #resultados, #bot, #saldos, #conta { padding: 0 16px 20px; }
+  body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=bot] #bot, body[data-ecra=saldos] #saldos { display: block; }
+  #barra { flex: none; display: flex; justify-content: space-between; padding: 2px 4px var(--fundo-seguro); /* cada botão tem a largura do nome dele: iguais, os oito não cabiam */ background: var(--painel); border-top: 1px solid var(--linha); }
   #barra button { flex: 1 1 auto; position: relative; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 10.5px; line-height: 1.2; font-weight: 500; color: var(--texto-2); }
   #barra svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   #barra button[aria-current=page] { color: var(--texto); } #barra button[aria-current=page] svg { stroke-width: 2.1; }
@@ -544,6 +544,40 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
   .a-sobe { order: 3; font-size: 15px; } .a-desenho { order: 4; height: 30px; padding: 0 12px; } .a-mexe { order: 5; } .a-dia { order: 6; } .a-cap { order: 7; } .a-dia small, .a-mexe small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .q-progresso i, .q-vezes i { transition: none; } }
+
+/* ---------- Bot ---------- */
+.b-bloco { min-width: 0; } .b-bloco > .cta { margin-top: 14px; } .b-dir .simples, .b-bloco > .simples { margin-top: 14px; }
+.b-topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; } .b-topo > button { flex: none; width: auto; min-height: 44px; padding: 0 26px; font-size: 15px; }
+.b-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; } .b-subiu { font-weight: 500; white-space: nowrap; }
+.b-estado { margin-top: 4px; } #bot .sa-nums { margin-top: 14px; } .b-alarme { display: grid; gap: 10px; justify-items: start; margin-top: 14px; } .b-alarme .simples { background: var(--aceso); }
+.b-tela { height: 180px; margin-top: 16px; }
+/* A lista do dia: o que compra e o que vende. À espera de confirmação, cada linha tem um visto para a poder tirar */
+.b-hoje { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: start; padding: 11px 0; border-bottom: 1px solid var(--linha); line-height: 1.45; } label.b-hoje { cursor: pointer; } .b-hoje input { margin-top: 1px; }
+.b-hoje small { display: block; font-size: 13px; color: var(--texto-2); } .b-hoje small.alerta { color: var(--short); } .b-que { min-width: 66px; text-align: center; font-size: 12px; font-weight: 500; line-height: 20px; border-radius: 6px; background: var(--campo); color: var(--texto-2); }
+.b-valor { white-space: nowrap; font-weight: 500; }
+/* Uma aposta: a régua vai do corte ao segundo alvo, e as marcas são o preço da compra e o primeiro alvo */
+.b-aposta, .b-vigia { width: 100%; text-align: left; display: grid; align-items: baseline; border-bottom: 1px solid var(--linha); transition: background .15s; }
+.b-aposta { grid-template-columns: minmax(0, 1fr) auto 66px; gap: 10px 12px; padding: 12px 0 15px; } .b-aposta > .b-regua { grid-column: 1 / -1; }
+.b-nome { min-width: 0; } .b-nome b { font-size: 15px; } .b-nome small { font-size: 12.5px; color: var(--texto-2); } .b-aposta .b-nome small { margin-left: 4px; } .b-ganho { text-align: right; font-size: 15px; }
+.b-regua { position: relative; display: block; height: 4px; border-radius: 4px; background: var(--aceso); } .b-regua i { position: absolute; top: 0; height: 4px; border-radius: 4px; }
+.b-regua .b-compra, .b-regua .b-alvo { top: -4px; width: 2px; height: 12px; margin-left: -1px; background: var(--texto-3); } .b-regua .b-alvo.feito { background: var(--long); }
+.b-regua .b-ponto { top: -4px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; border: 3px solid var(--texto); background: var(--painel); }
+.b-escala { height: 16px; margin: 2px 0 0; background: none; font-size: 11.5px; color: var(--texto-2); } .b-escala span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .b-escala span:first-child { transform: none; } .b-escala span:last-child { transform: translateX(-100%); }
+/* A lista de vigia: até oito pontos */
+.b-vigia { grid-template-columns: minmax(0, 1fr) auto 12px; gap: 0 12px; align-items: center; min-height: 58px; padding: 8px 0; } .b-vigia:disabled { opacity: 1; } .b-vigia small { display: block; line-height: 1.4; } .b-vigia > b { text-align: right; }
+.b-pontos { display: flex; gap: 3px; } .b-pontos i { width: 5px; height: 14px; border-radius: 2px; background: var(--campo); } .b-pontos .sim { background: var(--azul-letra); }
+.b-nota { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-size: 13.5px; border-bottom: 1px solid var(--linha); } .b-nota small { font-size: 12.5px; color: var(--texto-2); line-height: 1.55; }
+#bot .c-linha + .c-linha { margin-top: 8px; } .b-pedir { cursor: pointer; } #bot .c-linha .entrada { width: 86px; } #bot .c-linha .seg button { min-width: 78px; }
+/* Ainda sem servidor: o que fazer, com os comandos prontos a copiar */
+.b-sem { display: grid; gap: 16px; max-width: 580px; padding: 18px 0; justify-items: start; } .b-sem .cta { width: auto; } .b-sem .passos { gap: 14px; justify-self: stretch; }
+.b-comandos { display: grid; gap: 8px; justify-items: start; justify-self: stretch; margin-top: 8px; } .b-comandos pre { margin: 0; justify-self: stretch; padding: 12px 14px; border-radius: 10px; background: var(--campo); font: 500 13px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+@media (min-width: 1080px) {
+  .b-sem { margin: 0 auto; padding: 44px 24px; } #bot { background: var(--fundo); } #bot:has(.b-sem:not([hidden])) { background: var(--painel); }
+  .b-cheio { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 4px; height: 100%; } .b-cheio > div { background: var(--painel); } .b-esq { padding: 20px 28px 32px; } .b-dir { padding: 0 24px 32px; }
+  #bot .c-linha { background: var(--cartao); } #bot .c-linha .entrada { background: var(--campo); } #bot .c-linha .mini { background: var(--campo); }
+  @media (hover: hover) { :is(.b-aposta, .b-vigia:not(:disabled)):hover { background: var(--cartao); box-shadow: -12px 0 var(--cartao), 12px 0 var(--cartao); } #bot .c-linha .mini:hover { background: var(--aceso); } }
+}
+@media (max-width: 1079px) { .b-topo { padding-top: 6px; } .b-tela { margin: 16px -16px 0; } }
 
 /* ---------- Janela para trocar de moeda ---------- */
 #troca { padding: 0; width: min(440px, calc(100vw - 24px)); height: min(720px, calc(100dvh - 48px)); overflow: hidden; } #troca[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }

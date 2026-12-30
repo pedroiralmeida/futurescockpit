@@ -10,11 +10,18 @@ import { grupoSaidas } from './saidas.js';
 import { agora } from './hora.js';
 import { fundingDe } from './registos.js';
 
-export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
+// Os nomes das abas de cima, com quantas há de cada. No telemóvel, os Resultados são a terceira (no PC têm uma aba deles)
+export function nomesDasAbas() {
+  const n = (v) => (v.length ? ` (${v.length})` : '');
+  return { abertas: `Abertas${n(contas.posicoes())}`, ordens: `Ordens${n(contas.ordens())}`, resultados: 'Resultados' };
+}
+
+export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta, verResultados }) {
   let aba = 'abertas';
-  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), total = el('span.p-resumo'), nota = el('div.p-nota', { hidden: true }), corpo = el('div');
+  const seg = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }), rotulo = el('span.so-largo'), soma = el('b'), total = el('span.p-resumo', { title: 'O que ganhas ou perdes agora nas posições abertas' }, rotulo, soma), nota = el('div.p-nota', { hidden: true }), corpo = el('div');
   const ABAS = ['abertas', 'ordens'];
   for (const a of ABAS) seg.append(el('button', { role: 'radio', dataset: { a }, onclick: () => { aba = a; desenhar(); } }));
+  seg.append(el('button.so-movel', { dataset: { a: 'resultados' }, onclick: verResultados }));
   raiz.append(el('div.p-topo', {}, seg, total), nota, corpo);
   // Diz aqui, onde se dá pela falta das posições, que esta conta não está sincronizada com os outros dispositivos
   function anotar() {
@@ -165,7 +172,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
   function desenhar() {
     anotar();
     const ps = contas.posicoes(), os = contas.ordens();
-    const nomes = { abertas: `Abertas${ps.length ? ` (${ps.length})` : ''}`, ordens: `Ordens${os.length ? ` (${os.length})` : ''}` };
+    const nomes = nomesDasAbas();
     for (const b of seg.children) { por(b, nomes[b.dataset.a]); porAtributo(b, 'aria-checked', b.dataset.a === aba); }
     // Só se refaz o que mudou: as contas reais leem-se de cinco em cinco segundos e um toque a meio disso perdia-se
     const marca = `${aba}|${contas.real()}|${servidor.erro}|${aba === 'abertas' ? ps.map(chave) : JSON.stringify(os)}`;
@@ -187,10 +194,12 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta }) {
     const ps = contas.posicoes();
     for (const p of ps) cartoes.get(chave(p))?.atualizar(p);
     const gs = ps.map(contas.ganho).filter(Boolean);
-    por(total, !ps.length ? '' : gs.length < ps.length ? 'Em aberto: à espera dos preços' : `Em aberto: ${dolarSinal(gs.reduce((s, x) => s + x.liquido, 0))}`);
+    const falta = gs.length < ps.length, x = gs.reduce((s, y) => s + y.liquido, 0);
+    por(rotulo, !ps.length ? '' : falta ? 'Em aberto: à espera dos preços' : 'Em aberto: '); // no telemóvel só cabe o valor
+    por(soma, !ps.length || falta ? '' : dolarSinal(x)); porClasse(soma, x >= 0 ? 'long' : 'short');
   }
   mudou.ouvir(desenhar);
   servidor.mudou.ouvir(() => { if (contas.real()) desenhar(); });
   desenhar();
-  return { desenhar, numeros };
+  return { desenhar, numeros, abrir(a) { aba = a; desenhar(); } };
 }

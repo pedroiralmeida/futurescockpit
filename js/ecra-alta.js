@@ -15,8 +15,9 @@ export function pontos(v) {
   return v.map((x, i) => `${((i / (v.length - 1)) * L).toFixed(1)},${(b > a ? m + (1 - (x - a) / (b - a)) * (A - 2 * m) : A / 2).toFixed(1)}`).join(' ');
 }
 
-// raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. saldos(): abrir a aba dos saldos. Devolve { mostrar(sim) }.
-export function ecraAlta(raiz, { escolher, saldos, alta = criarAlta() }) {
+// raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. saldos(): abrir a aba dos saldos. ir(id): passar para a outra
+// lista. Devolve { mostrar(sim) }.
+export function ecraAlta(raiz, { escolher, saldos, ir, alta = criarAlta() }) {
   const { max, capMinimo } = alta.opcoes;
   let meio = 0; // quanto mexe a moeda do meio da lista
   function nova(moeda) {
@@ -48,5 +49,5 @@ export function ecraAlta(raiz, { escolher, saldos, alta = criarAlta() }) {
           : e.erro === 'bolsas' && !e.feitas ? 'As bolsas não estão a responder. Vou continuar a tentar.'
             : e.semLista ? 'A carregar a lista de moedas…' : e.semCap ? 'A ver o market cap de cada moeda…' : 'A ver quanto subiu cada moeda…' };
   }
-  return { mostrar: listaDeMoedas(raiz, { id: 'alta', titulo: 'Em alta', dados: alta, colunas: COLUNAS, nova, acertar, ver, saldos }).mostrar };
+  return { mostrar: listaDeMoedas(raiz, { id: 'alta', titulo: 'Em alta', dados: alta, colunas: COLUNAS, nova, acertar, ver, saldos, ir }).mostrar };
 }

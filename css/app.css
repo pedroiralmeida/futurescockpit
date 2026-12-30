@@ -20,7 +20,9 @@
 }
 * { box-sizing: border-box; }
 html { height: 100%; -webkit-text-size-adjust: 100%; }
-body { margin: 0; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--fundo); color: var(--texto);
+/* Presa aos quatro lados do ecrã, e não com 100dvh: ao abrir a app instalada, o Chrome do Android ainda conta às vezes com a barra de endereço (56 px)
+   que ela não tem. A página ficava maior do que o ecrã, e a barra das abas por baixo dele, até o Chrome dar pelo engano. */
+body { margin: 0; position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--fundo); color: var(--texto);
   font: 400 14px/1.45 Inter, 'Segoe UI', system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1 { font-size: 22px; line-height: 1.25; font-weight: 600; letter-spacing: -.015em; }
@@ -64,8 +66,8 @@ svg { display: block; flex: none; }
 .abas { display: flex; gap: 22px; border-bottom: 1px solid var(--linha); }
 .abas button, #abas button { position: relative; min-height: 40px; color: var(--texto-2); font-weight: 500; white-space: nowrap; transition: color .15s; }
 @media (hover: hover) { .abas button:hover, #abas button:hover { color: var(--texto); } }
-.abas button[aria-checked=true], #abas button[aria-current=page] { color: var(--texto); font-weight: 600; }
-.abas button[aria-checked=true]::after, #abas button[aria-current=page]::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--texto); }
+.abas button:is([aria-checked=true], [aria-current=page]), #abas button[aria-current=page] { color: var(--texto); font-weight: 600; }
+.abas button:is([aria-checked=true], [aria-current=page])::after, #abas button[aria-current=page]::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--texto); }
 
 /* ---------- Campos ---------- */
 .campo { display: grid; gap: 8px; }
@@ -161,18 +163,19 @@ main > * { min-width: 0; min-height: 0; background: var(--painel); }
   #t-titulo { display: block; }
   #posicoes, #resultados, #bot, #saldos, #conta { padding: 0 16px 20px; }
   body[data-ecra=posicoes] #posicoes, body[data-ecra=resultados] #resultados, body[data-ecra=conta] #conta, body[data-ecra=quentes] #quentes, body[data-ecra=alta] #alta, body[data-ecra=bot] #bot, body[data-ecra=saldos] #saldos { display: block; }
-  #barra { flex: none; display: flex; justify-content: space-between; padding: 2px 4px var(--fundo-seguro); /* cada botão tem a largura do nome dele: iguais, os oito não cabiam */ background: var(--painel); border-top: 1px solid var(--linha); }
-  #barra button { flex: 1 1 auto; position: relative; min-height: 54px; display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 10.5px; line-height: 1.2; font-weight: 500; color: var(--texto-2); }
-  #barra svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+  #barra { flex: none; display: flex; padding: 2px 4px var(--fundo-seguro); /* seis é o máximo que cabe com folga entre os nomes */ background: var(--painel); border-top: 1px solid var(--linha); }
+  #barra button { flex: 1 1 0; min-width: 0; position: relative; min-height: 56px; display: grid; justify-items: center; align-content: center; gap: 5px; font-size: 11px; line-height: 1.2; white-space: nowrap; font-weight: 500; color: var(--texto-2); }
+  #barra [data-ir=indicadores] { flex-grow: 1.25; } #barra [data-ir=bot] { flex-grow: .85; } /* o nome mais comprido e o mais curto, para a folga ser parecida */
+  #barra svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
   #barra button[aria-current=page] { color: var(--texto); } #barra button[aria-current=page] svg { stroke-width: 2.1; }
   #n-pos { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 17px; padding: 2px 5px; border-radius: 9px; background: var(--azul); color: #fff; font-weight: 600; font-size: 10.5px; line-height: 13px; }
   /* O bilhete de ordem sobe por cima do gráfico */
-  #ordem { display: block; position: fixed; inset: auto 0 0; max-height: 92dvh; z-index: 6; background: var(--cartao); padding: 8px 16px 0; border-radius: 18px 18px 0 0;
+  #ordem { display: block; position: fixed; inset: auto 0 0; max-height: 92%; z-index: 6; background: var(--cartao); padding: 8px 16px 0; border-radius: 18px 18px 0 0;
     transform: translateY(105%); visibility: hidden; transition: transform .24s cubic-bezier(.2, .8, .3, 1), visibility 0s .24s; }
   body.ordem-aberta #ordem { transform: none; visibility: visible; transition: transform .24s cubic-bezier(.2, .8, .3, 1); }
   body.ordem-aberta::after { content: ''; position: fixed; inset: 0; background: #000b; z-index: 5; }
 }
-@media (max-width: 379px) { #barra { padding-left: 0; padding-right: 0; } #barra button { font-size: 10px; letter-spacing: -.01em; } }
+@media (max-width: 349px) { #barra { padding-left: 0; padding-right: 0; } #barra button { font-size: 10px; letter-spacing: -.01em; } }
 @media (min-width: 480px) and (max-width: 1079px) { #barra button { font-size: 12px; } }
 @media (max-width: 1079px) and (max-height: 480px) { #barra button { min-height: 40px; grid-auto-flow: column; justify-content: center; gap: 7px; } #n-pos { position: static; } #barra svg { width: 19px; height: 19px; } } /* telemóvel deitado */
 
@@ -386,7 +389,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .p-fecho .icone { width: 34px; height: 32px; } .p-fecho .icone svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .p-fechar { min-height: 36px; }
 .fechada { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 11px 0; border-bottom: 1px solid var(--linha); } .fechada .s { font-size: 13px; } .fechada > :nth-child(2n) { text-align: right; white-space: nowrap; justify-self: end; }
-.p-resumo { color: var(--texto-2); font-size: 13px; }
+.p-resumo { color: var(--texto-2); font-size: 13px; white-space: nowrap; } @media (max-width: 359px) { .p-resumo { display: none; } }
 #posicoes { container: posicoes / inline-size; }
 @container posicoes (min-width: 640px) {
   .p-lista { grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -448,8 +451,8 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
   .r-nums { grid-area: nums; } .r-pnl { grid-area: pnl; } .r-trade { grid-area: trade; } .r-lista { grid-area: lista; }
 }
 @media (max-width: 1079px) {
-  .r-filtros, #resultados > .vazio { padding: 6px 0 14px; } .r-filtros .seg { flex: 1 1 100%; } .r-moeda { flex: 1; }
-  .r-cheio { gap: 0; } .r-pnl { margin: 0 -16px; } .r-cab { padding: 0 16px; } .r-cab .seg { flex: 1 1 100%; } .r-leitura { min-height: 58px; align-content: start; } .r-tela { flex: none; height: min(340px, 48dvh); }
+  #resultados > .p-topo { margin: 0 -16px; } .r-filtros { padding: 12px 0 14px; } #resultados > .vazio { padding: 22px 0; } .r-filtros .seg { flex: 1 1 100%; } .r-moeda { flex: 1; }
+  .r-cheio { gap: 0; } .r-pnl { margin: 0 -16px; } .r-cab { padding: 0 16px; } .r-cab .seg { flex: 1 1 100%; } .r-leitura { min-height: 58px; align-content: start; } .r-tela { flex: none; height: min(340px, 48svh); }
   .r-nums { grid-template-columns: repeat(4, 1fr); order: 1; padding: 16px 0; border-bottom: 1px solid var(--linha); } .r-lista { overflow: visible; order: 2; } button.fechada { padding: 12px 0; } @media (hover: hover) { button.fechada:hover { background: none; } } /* o gráfico primeiro */
   /* No telemóvel, o trade abre-se por cima de tudo */
   .r-trade { display: none; } body.trade-aberto .r-trade { display: flex; position: fixed; inset: 0; z-index: 7; padding: calc(12px + env(safe-area-inset-top, 0px)) 16px var(--fundo-seguro); gap: 10px; }
@@ -463,7 +466,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .q-nota { color: var(--texto-2); font-size: 13px; line-height: 1.5; max-width: 86ch; }
 
 /* As duas leituras das Hot coins, quantas moedas são, e o filtro das que se podem comprar. Por baixo, o fio que mostra quantas já se viram */
-.q-topo .abas { border: 0; } .q-topo .abas button { min-height: 44px; } .q-topo .abas button[aria-checked=true]::after { bottom: 0; }
+.q-topo .abas { border: 0; } .q-topo .abas button { min-height: 44px; } .q-topo .abas button::after { bottom: 0 !important; }
 .q-barra { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .q-conta { font-size: 12.5px; color: var(--texto-2); white-space: nowrap; }
 .q-filtro { gap: 9px; min-height: 44px; font-size: 13px; white-space: nowrap; }
@@ -496,8 +499,10 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 /* ---------- Telemóvel: duas linhas por moeda ---------- */
 @media (max-width: 1079px) {
   .q-dentro { padding: 0 16px 20px; }
-  /* As duas leituras ficam sempre à vista; o resto do topo anda com a lista */
-  .q-topo { display: contents; } .q-topo .abas { order: -2; position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 0 16px; background: var(--painel); border-bottom: 1px solid var(--linha); }
+  /* As duas listas e, nas Hot coins, as duas leituras ficam sempre à vista; o resto do topo anda com a lista */
+  .q-topo { display: contents; } .q-abas { order: -2; position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 0 16px; min-height: 48px; display: flex; align-items: center; justify-content: space-between; background: var(--painel); border-bottom: 1px solid var(--linha); }
+  .q-topo nav.abas button { min-height: 48px; } .q-modo.q-modo { gap: 2px; padding: 3px; border-radius: 9px; background: var(--campo); } .q-topo .q-modo button { min-height: 32px; min-width: 48px; border-radius: 7px; font-size: 13px; } .q-modo button[aria-checked=true] { background: var(--aceso); } .q-modo button::after { display: none; }
+  .q-conta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .q-barra { order: -1; position: relative; border-bottom: 1px solid var(--linha); }
   .q-nota { padding: 12px 0 8px; }
   .q-linha { grid-template-columns: 18px minmax(0, 1fr); grid-template-areas: 'n l1' 'n l2'; gap: 7px 8px; min-height: 72px; padding: 11px 0 12px; border-bottom: 1px solid var(--linha); content-visibility: auto; contain-intrinsic-size: auto 72px; }
@@ -515,7 +520,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
   #alta .q-linha { contain-intrinsic-size: auto 91px; } #alta .q-l2 { grid-template-columns: minmax(0, 1fr) 96px 84px; row-gap: 1px; line-height: 18px; } .a-sobe { min-width: 68px; font-size: 15px; } .a-desenho { grid-row: span 2; height: 34px; } .a-mexe { grid-column: 2 / 4; }
 }
 @media (max-width: 379px) {
-  .q-dentro { padding-left: 12px; padding-right: 12px; } .q-topo .abas { margin: 0 -12px; padding: 0 12px; }
+  .q-dentro { padding-left: 12px; padding-right: 12px; } .q-abas { margin: 0 -12px; padding: 0 12px; }
   .q-linha { grid-template-columns: 16px minmax(0, 1fr); column-gap: 6px; } .q-l1 { gap: 8px; } .q-l2 { column-gap: 8px; }
   .q-vezes { padding: 0 8px; }
 }
@@ -523,7 +528,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 /* ---------- PC: uma tabela larga, com cabeçalho ---------- */
 @media (min-width: 1080px) {
   .q-topo { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 28px; background: var(--painel); border-bottom: 1px solid var(--linha); }
-  .q-topo .abas + .q-barra { gap: 28px; } .q-topo > .q-barra:first-child { flex: 1; padding: 0 14px; }
+  .q-abas { display: contents; } .q-topo .q-barra { gap: 28px; } .q-topo:not(:has(.q-modo)) .q-barra { flex: 1; padding: 0 14px; }
   .q-dentro { max-width: 1240px; margin: 0 auto; padding: 28px 32px 36px; }
   .q-titulo { font-size: 24px; letter-spacing: -.02em; }
   .q-nota { padding: 8px 0 14px; font-size: 14px; }
@@ -580,9 +585,9 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 @media (max-width: 1079px) { .b-topo { padding-top: 6px; } .b-tela { margin: 16px -16px 0; } }
 
 /* ---------- Janela para trocar de moeda ---------- */
-#troca { padding: 0; width: min(440px, calc(100vw - 24px)); height: min(720px, calc(100dvh - 48px)); overflow: hidden; } #troca[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+#troca { padding: 0; width: min(440px, calc(100vw - 24px)); height: min(720px, calc(100% - 48px)); overflow: hidden; } #troca[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 #troca .t-cab { padding: 14px 16px 6px; } #troca .procura { background: var(--cartao); padding: 6px 16px 0; } #troca .m-lista { padding: 6px 10px 14px; } @media (hover: hover) { #troca .m-linha:hover { background: var(--campo); } }
-@media (max-width: 1079px) { #troca { width: 100vw; max-width: none; height: 90dvh; max-height: none; margin: auto 0 0; border-radius: 18px 18px 0 0; } #troca-lista { padding-bottom: var(--fundo-seguro); } }
+@media (max-width: 1079px) { #troca { width: 100vw; max-width: none; height: 90%; max-height: none; margin: auto 0 0; border-radius: 18px 18px 0 0; } #troca-lista { padding-bottom: var(--fundo-seguro); } }
 
 /* ---------- Conta ---------- */
 .c-bloco { display: grid; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--linha); max-width: 620px; } .c-bloco:last-child { border: 0; }
@@ -606,7 +611,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .creditos { font-size: 12.5px; color: var(--texto-2); } .creditos a { color: inherit; }
 
 /* ---------- Caixas e avisos ---------- */
-dialog { border: 0; border-radius: 18px; background: var(--cartao); color: inherit; padding: 22px; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); box-shadow: 0 24px 80px #000c; }
+dialog { border: 0; border-radius: 18px; background: var(--cartao); color: inherit; padding: 22px; width: min(460px, calc(100vw - 24px)); max-height: calc(100% - 32px); box-shadow: 0 24px 80px #000c; }
 dialog::backdrop { background: #000b; }
 .d-corpo { display: grid; gap: 16px; } .d-corpo h2:focus { outline: 0; } .d-fim { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 /* Numa janela comprida, os botões ficam sempre à vista em baixo, e o que passa por trás deles esbate-se */

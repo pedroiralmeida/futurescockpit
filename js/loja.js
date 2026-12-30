@@ -28,7 +28,7 @@ const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desen
 
 export let estado = vazio();
 export let local = {
-  moeda: 'BTC', tf: '15m', ecra: 'grafico', modo: 'simulado', visto: 0, vistos: {},
+  moeda: 'BTC', tf: '15m', ecra: 'grafico', lista: 'quentes', modo: 'simulado', visto: 0, vistos: {},
   fonte: null, // de que bolsa vem a última moeda que se viu no gráfico (ver lembrar, em mercado.js)
   comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)

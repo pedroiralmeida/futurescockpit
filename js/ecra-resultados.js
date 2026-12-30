@@ -1,12 +1,13 @@
 // Aba Resultados: a evolução do PnL e os trades já fechados. Ao escolher um trade, vê-se o gráfico desse momento com a entrada
 // e a saída marcadas.
 import { createChart, BaselineSeries, HistogramSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
-import { el, num, preco, dolar, dolarSinal, pct, pctSinal, duracao, diaHora } from './util.js';
+import { el, por, num, preco, dolar, dolarSinal, pct, pctSinal, duracao, diaHora } from './util.js';
 import { nomeCorretora } from './corretoras.js';
 import { mudou } from './loja.js';
 import * as contas from './contas.js';
 import { trade, filtrar, resumo, porTrade, porDia, diasComTrades } from './analise.js';
 import { Grafico, LETRA } from './grafico.js';
+import { nomesDasAbas } from './ecra-posicoes.js';
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const MOTIVOS = { stop: 'saiu no stop', alvo: 'chegou ao alvo', liquidada: 'foi liquidado', 'fechada por ti': 'fechado por ti', 'ordem limite': 'fechado por ordem limite', 'alvo parcial': 'fechado em alvos parciais', 'stop parcial': 'saiu no stop parcial' };
@@ -14,7 +15,7 @@ const SO_DIA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short'
 const HORA = new Intl.DateTimeFormat('pt-PT', { hour: '2-digit', minute: '2-digit' }), DIA_LOCAL = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' });
 const maiuscula = (t) => t[0].toUpperCase() + t.slice(1), cor = (x) => (x >= 0 ? 'long' : 'short');
 
-export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
+export function ecraResultados(raiz, { prefs, mudou: mudouAberto, verPosicoes }) {
   const f = { dias: 0, moeda: '', por: '' }; // por: 'dia' ou 'trade'; vazio = a app escolhe
   let todos = [], ts = [], pontos = [], escolhido = null, chart, linha, barras, cursor = null, feito = '';
 
@@ -34,7 +35,9 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   const antes = el('button.mini', { 'aria-label': 'Trade anterior', title: 'Trade anterior', onclick: () => saltar(-1) }, '‹'), depois = el('button.mini', { 'aria-label': 'Trade seguinte', title: 'Trade seguinte', onclick: () => saltar(1) }, '›');
   const painelTrade = el('div.r-trade', {}, el('div.t-cab', {}, tTitulo, el('div.t-botoes', {}, antes, depois, el('button.simples.so-movel', { onclick: () => fecharTrade() }, 'Fechar'))), tDados, tTela, tDica);
   const cheio = el('div.r-cheio', {}, nums, el('div.r-pnl', {}, el('div.r-cab', {}, sPor, leitura), tela), painelTrade, lista);
-  raiz.append(el('div.r-filtros', {}, sDias, el('div.entrada.r-moeda', {}, moeda)), vazio, cheio);
+  // No telemóvel está dentro das Posições: em cima, as mesmas três abas
+  const abas = el('div.abas', { role: 'radiogroup', 'aria-label': 'O que mostrar' }, ...['abertas', 'ordens', 'resultados'].map((a) => el('button', { role: 'radio', 'aria-checked': String(a === 'resultados'), dataset: { a }, onclick: () => { if (a !== 'resultados') verPosicoes(a); } })));
+  raiz.append(el('div.p-topo.so-movel', {}, abas), el('div.r-filtros', {}, sDias, el('div.entrada.r-moeda', {}, moeda)), vazio, cheio);
 
   // ---------- Gráfico do PnL: em cima o acumulado, em baixo o resultado de cada dia ou de cada trade ----------
   function criar() {
@@ -75,6 +78,8 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto }) {
   let contasFeitas = null;
   function desenhar() {
     if (getComputedStyle(raiz).display === 'none') return;
+    const nomes = nomesDasAbas();
+    for (const b of abas.children) por(b, nomes[b.dataset.a]);
     todos = contas.historico().map((p) => feitos.get(p) || feitos.set(p, trade(p)).get(p));
     const ms = [...new Set(todos.map((t) => t.moeda))].sort();
     if (f.moeda && !ms.includes(f.moeda)) f.moeda = '';

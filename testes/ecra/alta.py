@@ -51,7 +51,7 @@ async def prova(e, p, url):
         for larg in (360, 320):
             await pg.set_viewport_size({'width': larg, 'height': 700}); await e.esperar(400)
             x = await pg.evaluate("[...document.querySelectorAll('#barra button')].map(b => { const r = document.createRange(); r.selectNodeContents(b); const t = r.getBoundingClientRect(), c = b.getBoundingClientRect(); return [b.innerText, Math.round(t.left - c.left), Math.round(c.right - t.right), Math.round(c.width)]; })")
-            ok(T + f'os sete botões de baixo cabem a {larg} px', all(a >= -1 and d >= -1 for _, a, d, _ in x) and await pg.evaluate('document.documentElement.scrollWidth <= innerWidth'), x); await e.foto(f'alta-{larg}')
+            ok(T + f'os seis botões de baixo cabem a {larg} px', len(x) == 6 and all(a >= -1 and d >= -1 for _, a, d, _ in x) and await pg.evaluate('document.documentElement.scrollWidth <= innerWidth'), x); await e.foto(f'alta-{larg}')
     await e.fechar()
 
     # O CoinGecko não responde: vale o CoinPaprika. Se nenhum responder, diz-se, e a lista aparece quando voltarem

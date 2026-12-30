@@ -56,6 +56,10 @@ serve cada ficheiro: lê-o antes de mexer.
   perda, long e short, alvo e stop. O resto é branco e cinzentos. As cores são variáveis, no princípio do `css/app.css`.
 - Nada de botões que não servem para nada, nem valores sugeridos de stop e de alvo. Janelas pequenas e limpas.
 - Aba Gráfico (no PC, Negociar): só velas e as três ferramentas de desenho. Os indicadores vivem na aba Indicadores.
+- As abas estão sempre à vista. No telemóvel a barra de baixo tem seis, que é o máximo sem ficarem coladas: uma aba nova entra dentro de uma das que já
+  lá estão, com a escolha na linha de cima (Moedas tem as Hot coins e Em alta; Posições tem os Resultados). `testes/ecra/abas.py` confere a folga.
+- Alturas do ecrã em `%` ou `svh`, nunca em `vh`, `lvh` ou `dvh`: ao abrir a app instalada, o Chrome do Android conta às vezes com a barra de endereço
+  que ela não tem, e a barra das abas ficava por baixo do ecrã.
 - Telemóvel abaixo dos 1080 px de largura. Botões com pelo menos 40 px. O botão de voltar desfaz sempre o último passo: o que se abre por
   cima tem de entrar em `aberto()` e em `repor()`, no `js/main.js`.
 - O que se escreve a cada preço que chega passa por `por`, `porClasse`, `porAtributo` e `porFilhos` (`js/util.js`), que só mexem na página quando

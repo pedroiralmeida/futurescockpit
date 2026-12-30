@@ -5,21 +5,22 @@ import { onde } from './ecra-moedas.js';
 import { listaDeMoedas, semZeros } from './ecra-lista.js';
 import { criarQuentes } from './quentes.js';
 
-const MODOS = [['dia', '24 horas'], ['hora', 'Última hora']];
+const MODOS = [['dia', '24 horas', '24 h'], ['hora', 'Última hora', '1 h']]; // o nome no PC e no telemóvel
 const COLUNAS = ['', 'Moeda', 'Preço', 'Variação 24 h', 'Volume 24 h', 'Dia normal', 'Face ao normal', ''];
 const vezes = (x) => `${num(x, x >= 10 ? 0 : 1)}×`;
 const dolares = (x) => `${curto(x)}\u202f$`;
 
-// raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. saldos(): abrir a aba dos saldos. Devolve { mostrar(sim) }.
-export function ecraQuentes(raiz, { escolher, saldos, quentes = criarQuentes() }) {
+// raiz: a secção da aba. escolher(moeda): o que fazer quando se toca numa linha. saldos(): abrir a aba dos saldos. ir(id): passar para a outra
+// lista. Devolve { mostrar(sim) }.
+export function ecraQuentes(raiz, { escolher, saldos, ir, quentes = criarQuentes() }) {
   let modo = 'dia';
   const { max, candidatas } = quentes.opcoes;
   const NOTAS = {
     dia: `As ${max} moedas a negociar mais acima do normal delas nas últimas 24 horas. O normal é o dia do meio dos últimos 30. A última hora diz se ainda está a acontecer. Repara no volume: as que têm pouco são mais difíceis de comprar e vender ao preço que se vê. Não é sinal de compra nem de venda.`,
     hora: `As ${max} moedas com a última hora mais acima do habitual a esta hora do dia, nos últimos 7 dias. Só se vê nas ${candidatas} moedas com o dia mais acima do normal. Não é sinal de compra nem de venda.`,
   };
-  const abas = el('div.abas', { role: 'radiogroup', 'aria-label': 'Que volume comparar com o normal' });
-  for (const [m, nome] of MODOS) abas.append(el('button', { role: 'radio', dataset: { m }, onclick: () => { if (m === modo) return; modo = m; raiz.scrollTop = 0; lista.desenhar(); } }, nome));
+  const abas = el('div.abas.q-modo', { role: 'radiogroup', 'aria-label': 'Que volume comparar com o normal' });
+  for (const [m, nome, curto] of MODOS) abas.append(el('button', { role: 'radio', 'aria-label': nome, dataset: { m }, onclick: () => { if (m === modo) return; modo = m; raiz.scrollTop = 0; lista.desenhar(); } }, el('span.so-largo', {}, nome), el('span.so-movel', {}, curto)));
 
   function nova(moeda) {
     const p = { n: el('span.q-n'), onde: el('small'), px: el('span.q-px'), var: el('span.q-var'), vol: el('span.q-vol'), normal: el('span.q-normal'),
@@ -58,6 +59,6 @@ export function ecraQuentes(raiz, { escolher, saldos, quentes = criarQuentes() }
           : e.semLista ? 'A carregar a lista de moedas…' : aVer ? 'A ver quanto se negoceia em cada moeda…'
             : hora ? 'Agora não há nenhuma moeda com a última hora fora do normal.' : 'Agora não há nenhuma moeda com volume fora do normal.' };
   }
-  const lista = listaDeMoedas(raiz, { id: 'quentes', titulo: 'Hot coins', dados: quentes, colunas: COLUNAS, abas, nova, acertar, ver, saldos });
+  const lista = listaDeMoedas(raiz, { id: 'quentes', titulo: 'Hot coins', dados: quentes, colunas: COLUNAS, abas, nova, acertar, ver, saldos, ir });
   return { mostrar: lista.mostrar };
 }

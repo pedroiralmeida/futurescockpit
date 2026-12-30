@@ -3,7 +3,7 @@
 //
 // Com posições abertas, uma versão nova com um erro não pode deixar ninguém sem app. Por isso só se instala uma versão que tenha chegado
 // inteira, e guarda-se a última que se viu a abrir: se a nova não abrir, volta-se a ela (ver js/arranque.js).
-const VERSAO = 'futurescockpit-v1.11.4';
+const VERSAO = 'futurescockpit-v1.11.5';
 const FIXOS = 'futurescockpit-fixos-2'; // letra, ícones e a biblioteca do gráfico: quase nunca mudam. Se mudarem, sobe este número.
 const NOTAS = 'futurescockpit-notas'; // { boa: a última versão que abriu, recuou: a que não abriu }
 

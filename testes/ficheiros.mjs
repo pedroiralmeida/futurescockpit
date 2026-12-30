@@ -15,6 +15,8 @@ const pedidos = new Set([...ler('index.html').matchAll(/<link rel="modulepreload
 dizer('Faltam no index.html (modulepreload)', [...modulos].filter((f) => f !== 'js/main.js' && !pedidos.has(f))); dizer('Estão a mais no index.html', [...pedidos].filter((f) => !modulos.has(f)));
 // Aqui não há página, por isso quase todos param ao procurá-la. Só conta não haver o ficheiro, ou não haver nele o nome que se pede: isso vê-se antes.
 for (const m of precisos.filter((x) => /^js\/[^/]+\.js$/.test(x))) { const e = await import(new URL(m, raiz)).then(() => null, (x) => x); if (e instanceof SyntaxError || e?.code === 'ERR_MODULE_NOT_FOUND') erros.push(`${m}: ${e.message}`); }
+// Estas medidas contam com a barra de endereço do Chrome, que a app instalada não tem, e ao abrir enganam-se: ver o body, no css
+dizer('Medidas do ecrã que falham na app instalada (usar % ou svh)', [...ler('css/app.css').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/[\d.]+(?:dvh|lvh|vh)\b/g)].map((m) => m[0]));
 if (erros.length) { console.error(erros.join('\n')); process.exit(1); }
 console.log(`${precisos.length} ficheiros, todos guardados; ${modulos.size} módulos no arranque; versão ${v}`);
 process.exit(0); // alguns módulos deixam relógios a andar

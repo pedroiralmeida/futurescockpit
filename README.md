@@ -13,6 +13,7 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 
 ## O que faz
 
+- **Abas** sempre à vista: em cima no PC, em baixo no telemóvel. No telemóvel, Moedas tem as Hot coins e Em alta, e Posições tem também os Resultados.
 - **Gráfico** em direto. Em cima, como nas corretoras: a moeda, o preço em grande (verde se subiu nas últimas 24 horas, vermelho se
   desceu), a variação de 24 horas e o funding da Binance e da MEXC, com o tempo que falta para o próximo pagamento.
 - **Três ferramentas para desenhar** no gráfico. Tocar num desenho mostra uma barra com as opções dele e um caixote do lixo para o apagar.
@@ -124,6 +125,9 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 ## O que mudou na versão 1.11
 
+- **As abas no telemóvel** (1.11.5). Às vezes, ao abrir a app, a barra de baixo não aparecia: o Chrome contava com a barra de endereço dele, que a app
+  instalada não tem, e a página ficava mais alta do que o ecrã. Agora está sempre à vista. E eram oito abas, coladas umas às outras: passam a seis. Hot
+  coins e Em alta estão em Moedas, e os Resultados nas Posições; escolhe-se na linha de cima.
 - **Aba Bot**, nova: um bot com dinheiro a fingir, que trabalha com a app fechada. Precisa do servidor na versão 1.5: na aba está o que correr para o
   instalar ou atualizar.
 - **Servidor 1.5**: o bot, e os avisos no telemóvel. Pede os dados da lista devagar (1.11.1), para não tirar a vez a outros programas na mesma máquina.

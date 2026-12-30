@@ -93,8 +93,18 @@ class Ecra:
             await self.pg.wait_for_timeout(5000)
         return r
     async def ir(self, sitio, ms=500):
-        """Muda de ecrã. No computador as posições já estão à vista em Negociar."""
-        await self.pg.evaluate("q => (document.querySelector(`#${innerWidth >= 1080 ? 'abas' : 'barra'} [data-ir=${q}]`) || document.querySelector('#abas [data-ir=grafico]')).click()", sitio); await self.pg.wait_for_timeout(ms)
+        """Muda de ecrã, pelos botões que se veem. No computador as posições já estão à vista em Negociar. No telemóvel, Em alta está dentro de Moedas e
+        Resultados dentro de Posições: carrega-se em baixo e, se for preciso, em cima."""
+        toca = lambda sel: self.pg.evaluate("s => { const b = document.querySelector(s); b?.click(); return !!b; }", sel)
+        onde = {'quentes': ('quentes', '#alta .q-abas nav button:nth-child(1)'), 'alta': ('quentes', '#quentes .q-abas nav button:nth-child(2)'), 'resultados': ('posicoes', '#posicoes [data-a=resultados]')}
+        if await self.pg.evaluate('innerWidth >= 1080'): await toca(f'#abas [data-ir={sitio}]') or await toca('#abas [data-ir=grafico]')
+        elif sitio not in onde: await toca(f'#barra [data-ir={sitio}]') or await toca('#abas [data-ir=grafico]')
+        elif await self.pg.evaluate('document.body.dataset.ecra') != sitio:
+            await toca(f'#barra [data-ir={onde[sitio][0]}]')
+            for _ in range(40):
+                if await self.pg.evaluate('document.body.dataset.ecra') == sitio or await toca(onde[sitio][1]): break
+                await self.pg.wait_for_timeout(200)
+        await self.pg.wait_for_timeout(ms)
     async def txt(self, sel):
         l = self.pg.locator(sel).first
         return junto(await l.inner_text()) if await l.count() else ''

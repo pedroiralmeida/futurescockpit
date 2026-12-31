@@ -46,6 +46,8 @@ serve cada ficheiro: lê-o antes de mexer.
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
 - `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
+- `servidor/testes/teste_pares.py` prova os pares de funding contra três corretoras a fingir: em meses ao acaso, com respostas que faltam e a máquina a ir abaixo, o
+  funding contado tem de ser o que se cobrou.
 - O Chrome pergunta à pessoa antes de deixar a app falar com o servidor (`autorizacao`, em `js/servidor.js`), mas nunca a uma app servida em localhost: só
   se vê no endereço publicado. `testes/ecra/autorizacao.py` finge esse endereço e as respostas dele.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
@@ -97,12 +99,17 @@ serve cada ficheiro: lê-o antes de mexer.
   (`pede`): mudar isso também é uma decisão do dono.
 - As regras da estratégia (`servidor/estrategia.py`) são as que foram testadas em meses passados. Mudar um número ali é mudar a estratégia: só com um teste
   novo que o justifique.
+- Os pares de funding (`servidor/pares.py`) são só a fingir, e têm dinheiro à parte. Com dinheiro verdadeiro seriam duas ordens ao mesmo tempo em corretoras diferentes:
+  é uma decisão do dono, com confirmação de cada par.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
 
 ## O que já se aprendeu sobre as bolsas
 
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
+- A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
+- O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
+  para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a
   antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`LIGACOES`, em `js/corretoras.js`). Depois dessa
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.

@@ -62,7 +62,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
   estiver aberto) e só sai da app quando já não houver nada para trás.
 - **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
   livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
-  fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. As regras estão mais abaixo.
+  fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. À parte, também com dinheiro a fingir,
+  ganha só com o funding: a mesma moeda comprada numa corretora e vendida noutra. As regras estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -88,6 +89,16 @@ tem nesse instante, com os mínimos, as comissões e o funding dela, e as vendas
 - **O travão.** Deixa de comprar se a conta cair 25 % desde o máximo, ou se passar um mês sem nenhuma destas moedas dobrar em três dias.
 - **Como foi provado.** O código do bot, tal como está aqui, repetiu dia a dia os preços de outubro de 2025 a dezembro de 2026. Foi com esses meses que a
   regra se escolheu, por isso o que rendeu neles não diz o que vai render: é para isso que serve a conta a fingir.
+
+**Só com o funding** (`servidor/pares.py`). Tem o dinheiro dele, também a fingir, e vem desligado. O funding é a taxa que quem está do lado com mais gente paga
+a quem está do outro, e cada corretora tem a sua.
+
+- **O que faz.** Compra uma moeda grande numa corretora e vende a mesma quantidade noutra, onde quem está comprado paga mais. O que o preço tira a uma perna
+  dá-o à outra, e fica a diferença do funding. Usa a Kraken, a Bitstamp e a Hyperliquid, com as moedas que a Bitstamp tem em futuros.
+- **Quando.** Vê de oito em oito horas, depois de as três cobrarem. Abre quando a diferença dos últimos sete dias passa de 0,4 % e o preço é o mesmo nas duas.
+  Fecha quando essa diferença acaba, aos 90 dias, ou se o preço andar 30 %. Até cinco pares, cada perna com 18 % do dinheiro.
+- **Como foi provado.** O código, tal como está aqui, repetiu o que as três cobraram de outubro de 2025 a dezembro de 2026, com comissões e derrapagem: uns 14 %
+  por ano, com quedas até 1,4 %. Também foi com esses meses que a regra se escolheu. Com moedas pequenas, em que os preços se afastam, já não dá.
 
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
 `servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
@@ -122,6 +133,12 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.12
+
+- **Só com o funding**, na aba Bot: pares da mesma moeda, comprada numa corretora e vendida noutra, para ficar com a diferença do funding. Com dinheiro a fingir, à
+  parte do das apostas, e desligado até o ligares. Precisa do servidor na versão 1.6: na aba está o que correr para o atualizar.
+- **Servidor 1.6**: os pares de funding.
 
 ## O que mudou na versão 1.11
 

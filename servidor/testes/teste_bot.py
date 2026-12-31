@@ -29,6 +29,7 @@ import servidor as S
 from aster import HORA_MS, MIN, Aster, AsterAFingir, Caderno, separar
 from bot import Bot, encostar
 from corretoras import Erro, SemResposta
+from teste_pares import Mundo
 
 DIA = 24 * HORA_MS
 maus, feitas = [], 0
@@ -542,9 +543,25 @@ async def rotas():
         ver("e vai assinado para aquele serviço", json.loads(N.de_b64(dados))["aud"] == "https://fcm.googleapis.com" and partes[1] == j["chave"])
         longe.estado = 410; await s.empurra.mandar("outro")
         ver("um dispositivo que já não quer avisos sai da lista", not s.bot.d["inscritos"])
+        # Os pares de funding: estão ao lado, desligados, e têm o dinheiro deles
+        ver("os pares começam desligados", not j["pares"]["ligado"] and j["pares"]["total"] == 1000 and not j["pares"]["abertos"], j["pares"])
+        w = Mundo(); w.t, w.taxa = time.time(), {("bitstamp", "LINK"): 0.0004}; s.pares.p = w
+        await p("PUT", "/pares", {"ligado": True})
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            j = (await p("GET", ""))[1]
+            if j["pares"]["abertos"]:
+                break
+        ver("ligar os pares pela app abre o que há", [(x["moeda"], x["compra"], x["venda"]) for x in j["pares"]["abertos"]] == [("LINK", "kraken", "bitstamp")] and not j["pares"]["erro"] and j["ligado"], j["pares"])
         e, j = await p("POST", "/recomecar", {"capital": 500})
         ver("recomeçar", e == 200 and j["capital"] == 500 and not j["abertas"] and (await p("POST", "/recomecar", {"capital": 5}))[0] == 400, j)
-    # Um ficheiro do bot estragado não deixa o servidor em baixo
+        ver("e os pares também", j["pares"]["capital"] == 500 and not j["pares"]["abertos"] and j["pares"]["ligado"], j["pares"])
+    # Um ficheiro estragado, dos pares ou do bot, não deixa o servidor em baixo
+    for f in ("pares.json", "pares.bak"):
+        (Path(pasta) / f).write_text("{isto não é json")
+    async with TestClient(TestServer(S.Servidor(S.Dados(pasta)).app())) as cli:
+        cab = {"Authorization": "Bearer senha-certa"}; x = await cli.get("/api/bot", headers=cab); j = await x.json(); y = await cli.put("/api/bot/pares", json={"ligado": True}, headers=cab)
+        ver("com o ficheiro dos pares estragado, o bot continua e diz-se porquê", x.status == 200 and j["capital"] == 500 and "pares.json" in j["pares"]["avaria"] and y.status == 400, j.get("pares"))
     for f in ("bot.json", "bot.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     s = S.Servidor(S.Dados(pasta))

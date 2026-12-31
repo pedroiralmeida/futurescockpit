@@ -9,9 +9,11 @@ try:
     from aiohttp.test_utils import TestServer
     from aster import AsterAFingir
     from bot import Bot
+    from pares import Pares
     from teste_bot import Listas, Praca
+    from teste_pares import Mundo
 except ImportError as x: print(f'sem as bibliotecas do servidor ({x.name}), não se prova'); sys.exit(0)
-SENHA = 'senha-de-teste'; Bot.PASSO = 0.4; AsterAFingir.VELHA = 0
+SENHA = 'senha-de-teste'; Bot.PASSO = Pares.PASSO = 0.4; AsterAFingir.VELHA = 0
 
 async def prova(e, p, url):
     T = e.nome + ': '; B, J = '#bot', '#caixa'; S.VERSAO = '1.4'
@@ -52,6 +54,16 @@ async def prova(e, p, url):
     ok(T + 'a lista fica à espera, e nada se compra', 'falta confirmares' in t and 'Confirmar 2 ordens' in t and len(s.bot.abertas()) == 1, t); await pg.locator('.b-hoje:has-text("HOME") input').click(); await e.esperar(300)
     await pg.evaluate("document.querySelector('#bot .b-esq').scrollTop = 0; document.querySelector('#bot').scrollTop = 0"); await e.foto('bot-confirmar'); await e.toque(B + ' .cta:has-text("Confirmar 1 ordem")', 500)
     await e.ate("[...document.querySelectorAll('.b-aposta b')].some(x => x.textContent === 'MAGMA')", segundos=25); t = await e.txt('.b-hoje >> nth=1'); ok(T + 'compra só a que ficou com o visto', sorted(a['moeda'] for a in s.bot.abertas()) == ['FHE', 'MAGMA'] and 'Tiraste-a da lista' in t, (t, [a['moeda'] for a in s.bot.abertas()]))
+    # ---------- Só com o funding ----------
+    P = B + ' .b-bloco:has(h2:text-is("Só com o funding"))'; w = Mundo(); w.t = time.time(); w.taxa = {('bitstamp', 'LINK'): .0004, ('kraken', 'HYPE'): .0003, ('hyperliquid', 'HYPE'): -.0002}; w.preco = {'LINK': 7.8, 'HYPE': 68.9}; s.pares.p = w; t = await e.txt(P)
+    ok(T + 'os pares de funding explicam-se, e estão desligados', 'paga mais funding' in t and 'A fingir' in t and '1 000 $ à parte' in t and not s.pares.d['desde'], t)
+    await pg.evaluate("[...document.querySelectorAll('#bot h2')].find(x => x.textContent === 'Só com o funding').scrollIntoView()"); await e.toque(P + ' button:text-is("Ligar")', 400); await e.ate("document.querySelectorAll('#bot .b-bloco:last-child .fechada').length", lambda n: n == 2, 15); t = await e.txt(P); x = {y['moeda']: y for y in s.pares.abertos()}
+    ok(T + 'ligados, abrem as duas diferenças que há, do lado certo', 'Pares abertos 2 de 5' in t and 'Comprada na Kraken, vendida na Bitstamp' in t and 'Comprada na Hyperliquid, vendida na Kraken' in t and '+0,12 % por dia' in t and '+0,15 % por dia' in t and x['HYPE']['compra'] == 'hyperliquid', t); await e.foto('bot-pares')
+    await e.toque(P + ' .fechada:has-text("LINK")', 500); t = await e.txt(J); ok(T + 'os detalhes de um par', 'LINK, só com o funding' in t and '181,80 $ na Kraken' in t and 'na Bitstamp, a 7,799' in t and 'Diferença por dia' in t and 'Comissões até agora' in t, t); await e.foto('bot-par'); await e.toque(J + ' .d-fim button:has-text("Fechar")', 300)
+    w.taxa[('bitstamp', 'LINK')] = -.002; w.t += 86400 * 4; s.pares.agora = w.agora; await e.ate("[...document.querySelectorAll('#bot button')].some(x => x.textContent === 'Ver o par fechado')", segundos=25); await e.toque(P + ' button:has-text("Ver o par fechado")', 300); t = await e.txt(P)
+    ok(T + 'quando a diferença acaba, fecha', 'Fechados com ganho' in t and 'Esconder os fechados' in t and [y['moeda'] for y in s.pares.d['pares'] if y['estado'] == 'fechado'] == ['LINK'], t); await e.toque(P + ' .fechada:has-text("LINK") >> nth=-1', 400); ok(T + 'e diz porquê', 'a diferença acabou' in await e.txt(J), await e.txt(J)); await e.toque(J + ' .d-fim button:has-text("Fechar")', 300)
+    await e.toque(P + ' button:text-is("Desligar")', 700); t = await e.txt(P); ok(T + 'desligados, acompanham o que está aberto', not s.pares.d['ligado'] and 'não abre mais nenhum' in t and s.pares.abertos(), t)
+    como = s.como_esta; s.como_esta = lambda: S.web.json_response({k: v for k, v in json.loads(como().text).items() if k != 'pares'}); await e.ate("/versão 1\\.6/.test(document.querySelector('#bot').textContent)", segundos=15); t = await e.txt(P); ok(T + 'com um servidor 1.5, diz como o atualizar', 'git pull' in t and 'versão 1.6' in t, t); s.como_esta = como
     # ---------- O travão, recomeçar, desligar, e o servidor em baixo ----------
     s.bot.d['travado'] = 'A conta caiu mais de 25 % desde o máximo.'; await e.ate("!document.querySelector('.b-alarme').hidden", segundos=15); ok(T + 'o travão vê-se', 'O bot travou' in await e.txt('.b-alarme')); await e.foto('bot-travado')
     await e.toque('.b-alarme button', 400); await e.toque(J + ' .d-fim .cta', 700); ok(T + 'e tira-se', not s.bot.d['travado'])

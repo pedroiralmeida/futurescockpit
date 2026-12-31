@@ -11,11 +11,14 @@ serve cada ficheiro: lê-o antes de mexer.
 
 - Tudo em português de Portugal, com frases simples: textos da app, comentários, commits e respostas. Os nomes no código também.
 - Um pedido leva-se até ao fim sem parar para pedir autorização: mudar o código, testar, subir a versão, publicar e confirmar no site.
-- **Este repositório é público.** Nunca pôr aqui chaves, senhas, tokens, nem posições, saldos ou outros dados de quem usa a app.
+- **Este repositório é público.** Nunca pôr aqui chaves, senhas, tokens, nem posições, saldos ou outros dados de quem usa a app. Os commits são todos de
+  `Claude <noreply@anthropic.com>`: com a identidade da máquina, o email do dono ficava à vista.
 - Comentários só para o que não se vê no código: porque é assim, o que já falhou, o que uma bolsa faz de estranho.
-- Antes de mexer, `git pull`: pode haver outra sessão a publicar.
+- Antes de mexer, `/pull`: pode haver outra sessão a publicar.
 
 ## Publicar uma versão
+
+O `/commit` faz isto tudo, pela ordem certa:
 
 1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número, senão a versão não se instala). Sem isto, os dispositivos ficam com a antiga.
 2. Um ficheiro novo entra na lista `CODIGO` do `sw.js`. Se for preciso logo no arranque, entra também num `<link rel="modulepreload">` do
@@ -23,6 +26,16 @@ serve cada ficheiro: lê-o antes de mexer.
 3. No `README.md`: uma linha em "O que mudou na versão…" e, se for o caso, em "O que faz" e na tabela dos ficheiros.
 4. `testes/correr.sh`, e as provas no ecrã do que se mudou.
 5. `git push origin main main:gh-pages`. O site demora um ou dois minutos: confirmar que `js/main.js` já traz a versão nova.
+
+## Skills
+
+Estão em `.claude/skills/`, e são públicas como o resto.
+
+- `/commit` grava e publica; `/pull` traz o que outro dispositivo publicou; `/deploy` atualiza o servidor instalado nesta máquina.
+- `/visual-check` fotografa e mede os ecrãs, no PC e no telemóvel. É para usar em cada mudança de visual, sem ser preciso pedir.
+- `/audit-code` procura erros no código que já cá está; `/grill-me` põe um plano à prova, com perguntas.
+- Os programas delas provam-se com `node testes/skills.test.mjs`. O `puxar.sh` usa o `--autostash` do git de propósito: feito à mão, com um stash e uma junção dos ficheiros a seguir, desfazia
+  em silêncio um commit que ainda não tinha seguido.
 
 ## Testar
 

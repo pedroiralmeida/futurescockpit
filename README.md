@@ -457,11 +457,12 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 | `js/atualizar.js`, `sw.js` | Procurar e instalar versões novas; guardar a app no dispositivo, e voltar à versão anterior se a nova não abrir |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
 | `servidor/` | O servidor das ordens verdadeiras e do bot (Python) |
+| `.claude/skills/` | O que o Claude Code sabe fazer aqui: `/commit` grava e publica, `/pull` traz o que há de novo, `/deploy` atualiza o servidor, `/visual-check` fotografa os ecrãs, `/audit-code` procura erros e `/grill-me` põe um plano à prova |
 | `notas/` | Ideias que se provaram e se puseram de lado, com o que se aprendeu |
 
 ## Mudar alguma coisa
 
-1. Muda os ficheiros. As regras da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code lê sozinho.
+1. Muda os ficheiros. As regras da casa estão no [CLAUDE.md](CLAUDE.md), que o Claude Code lê sozinho. Com ele, o `/commit` faz os passos a seguir.
 2. Sobe `VERSAO` no `sw.js`, e em `js/main.js`. Sem isso, os dispositivos ficam com a versão antiga. Se mudares a letra, um ícone ou
    a biblioteca do gráfico, sobe também `FIXOS`, no `sw.js`.
 3. Corre os testes. Os das contas demoram uns minutos (o dos indicadores precisa de TA-Lib e os do servidor de aiohttp; sem eles, passam à

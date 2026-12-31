@@ -8,8 +8,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Android (Chrome):** abre o link e toca em **Instalar**, na barra de cima. Também dá pelo menu ⋮, em **Instalar app** ou
   **Adicionar ao ecrã principal** e depois **Instalar**. "Criar atalho" só põe um link.
 - **iPhone (Safari):** Partilhar e depois **Adicionar ao ecrã principal**.
-- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço. Para a app ter uma janela só dela, sem os botões
-  nem as extensões do Chrome: no Windows, já instalada, **Conta → Janela só da app → Separar**.
+- **PC (Chrome ou Edge):** ícone de instalar, à direita na barra do endereço. Para a app ficar à parte do teu Chrome e das
+  extensões dele: no Windows, já instalada, **Conta → Janela só da app → Separar**.
 
 ## O que faz
 
@@ -132,9 +132,9 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   instalar ou atualizar.
 - **Servidor 1.5**: o bot, e os avisos no telemóvel. Pede os dados da lista devagar (1.11.1), para não tirar a vez a outros programas na mesma máquina.
 - Uma pergunta aberta a partir de outra janela fechava-se sozinha.
-- **Janela só da app** (1.11.4), no Windows. A janela de uma app instalada é do Chrome: tem os botões dele, e as extensões podem ler o que lá está. Em Conta,
-  "Separar" dá o comando que cria um atalho para uma janela com dados só dela, sem extensões nem botões. Fica no lugar do atalho antigo, que só tirava os
-  botões.
+- **Janela só da app** (1.11.4), no Windows. A janela de uma app instalada é do Chrome onde se instalou, e as extensões dele podem ler o que lá está. Em Conta,
+  "Separar" dá um comando que abre uma janela com dados só dela, sem extensões. Desde a 1.11.6, a app propõe instalar-se nessa janela: afixada sem estar
+  instalada, na barra de tarefas ficava o Chrome em vez dela.
 - **O Permitir do Chrome não respondia** (1.11.3). A app punha o preço no título da janela, e o Chrome ignora os cliques nos pedidos dele enquanto o título
   muda: numa moeda rápida, nunca aceitava. Agora o preço só aparece no título com a app fora da vista.
 - **Ligar ao servidor** (1.11.2): da primeira vez, o Chrome pergunta se a app pode falar com este aparelho ou com a tua rede. A app desistia ao fim de 20

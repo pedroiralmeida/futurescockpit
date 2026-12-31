@@ -194,6 +194,8 @@ export function aviso(texto, tipo = '', acao = null) {
   setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' || acao ? 7000 : 4000);
 }
 
-// A janela só da app, aberta pelo atalho que ela própria manda criar (js/instalar.js)
+// A app separada do Chrome (js/instalar.js). `separada`: estes dados são só dela. `solta`: esta janela abriu-se por um comando ou atalho, e ainda não é a da
+// app instalada
 export const JANELA = 'fc.janela';
-export const separada = () => { try { return sessionStorage.getItem(JANELA) === '1'; } catch { return false; } };
+const marcada = (onde) => { try { return onde().getItem(JANELA) === '1'; } catch { return false; } };
+export const separada = () => marcada(() => localStorage), solta = () => marcada(() => sessionStorage);

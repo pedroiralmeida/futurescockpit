@@ -5,7 +5,7 @@ import { estado, local, mudou, gravarLocal, recomecarSimulacao, mudouLigacao } f
 import * as contas from './contas.js';
 import * as srv from './servidor.js';
 import * as sync from './sincronizar.js';
-import { instalada, instalar, mudouInstalar, porSeparar, separar } from './instalar.js';
+import { instalada, instalar, mudouInstalar, porInstalar, porSeparar, separar } from './instalar.js';
 import { procurar, vista } from './atualizar.js';
 
 // O que cada corretora pede para se ligar. As chaves vão diretas para o teu servidor.
@@ -23,10 +23,10 @@ export function ecraConta(raiz, { caixa, mudouModo, versao, fecharPainel, tradin
   raiz.append(el('div.c-cab.so-largo', {}, el('h2', {}, 'Conta e ligações'), el('button.simples', { onclick: fecharPainel }, 'Fechar')), corpo);
 
   // ---------- Instalar ----------
-  const blocoInstalar = () => !instalada() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Instalar a app'), el('button.simples', { onclick: () => instalar(caixa) }, 'Instalar')),
-    el('p.s', {}, 'Fica com ícone próprio e abre em ecrã inteiro, sem a barra do browser.'));
+  const blocoInstalar = () => porInstalar() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Instalar a app'), el('button.simples', { onclick: () => instalar(caixa) }, 'Instalar')),
+    el('p.s', {}, instalada() ? 'Fica com um ícone só dela, que podes afixar na barra de tarefas. A conta é a mesma.' : 'Fica com ícone próprio e abre em ecrã inteiro, sem a barra do browser.'));
   const blocoBotoes = () => porSeparar() && el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Janela só da app'), el('button.simples', { onclick: () => separar(caixa) }, 'Separar')),
-    el('p.s', {}, 'Sem os botões do browser no topo, e sem as tuas extensões a poderem ler o que aqui está.'));
+    el('p.s', {}, 'Instalada à parte, para as extensões do teu browser não poderem ler o que aqui está.'));
 
   // ---------- Corretoras em uso ----------
   const blocoCorretoras = () => el('section.c-bloco', {}, el('div.c-cab', {}, el('h3', {}, 'Corretoras em uso'), el('button.simples', { onclick: () => verSaldos({ mudar: true }) }, 'Mudar')),

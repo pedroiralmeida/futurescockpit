@@ -24,11 +24,11 @@ import { ecraOrdem } from './ecra-ordem.js';
 import { ecraPosicoes } from './ecra-posicoes.js';
 import { ecraResultados } from './ecra-resultados.js';
 import { ecraConta } from './ecra-conta.js';
-import { barraInstalar } from './instalar.js';
+import { barraInstalar, lembrarInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.11.5';
+const VERSAO = '1.11.6';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -627,7 +627,7 @@ function verLigacao() {
 }
 addEventListener('hashchange', verLigacao);
 
-topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); verLigacao();
+topo(); modo(); mudouLargura(); barraInstalar($('#instalar'), caixa); lembrarInstalar(caixa); verLigacao();
 (async () => {
   document.documentElement.dataset.pronta = '1'; // ver arranque.js: a app abriu
   // Já se sabe de onde vem a moeda da última vez: pedem-se as velas dela antes de mais nada, sem esperar pela lista das moedas todas

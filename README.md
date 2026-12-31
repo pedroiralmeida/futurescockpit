@@ -104,7 +104,7 @@ a quem está do outro, e cada corretora tem a sua.
   vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a XRP a 10 de outubro de 2025: uma perna era liquidada em
   baixo, e a outra ficava sozinha na subida.
 - **Como foi provado.** O código, tal como está aqui, repetiu o que elas cobraram, com comissões e derrapagem. De julho a dezembro de 2026 deu uns 21 % por ano, com
-  quedas até 0,2 %, quase tudo das ações; mas tem vindo a descer, e nos últimos dois meses foram 14 %. De março a junho, quando os futuros de ações ainda se negociavam
+  quedas até 0,5 % vistas de hora a hora, quase tudo das ações (sem a GLD, que entrou depois); mas tem vindo a descer, e nos últimos dois meses foram 14 %. De março a junho, quando os futuros de ações ainda se negociavam
   pouco, 11 %. Só com moedas, uns 7 % por ano desde outubro de 2025. Foi com esses meses que as regras se escolheram.
 - **O que falta para ser a sério.** Os futuros e os tokens de ações estão na lista da Kraken para o Espaço Económico Europeu, mas é cada conta que diz se os tem. E as
   ordens dos tokens ainda não estão no servidor.

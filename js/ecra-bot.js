@@ -9,7 +9,9 @@ import * as srv from './servidor.js';
 
 const CADA = 10000, DEPRESSA = 2500, DIA = 86400000, POUCAS = 10, ULTIMAS = 6;
 const PORQUES = { corte: 'corte a −50 %', prazo: 'fez 60 dias', retirada: 'a Aster retirou a moeda', sumiu: 'desapareceu da corretora' };
-const FECHOU = { acabou: 'a diferença acabou', prazo: 'fez 90 dias', subiu: 'o preço subiu 50 %', calada: 'uma corretora deixou de responder' }; // os pares de funding
+// Os pares de funding: de uma corretora para outra, ou o token de uma ação contra o futuro dela
+const FECHOU = { acabou: 'a diferença acabou', prazo: 'fez 90 dias', subiu: 'o preço subiu 50 %', calada: 'uma corretora deixou de responder' };
+const FECHOU_ACAO = { ...FECHOU, acabou: 'o funding acabou', subiu: 'o preço duplicou', calada: 'a Kraken deixou de responder' };
 const ESTADOS = { 'por fazer': 'à espera', 'a enviar': 'a enviar…', feito: '', falhou: 'não deu', fora: 'ficou de fora' };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const DATA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' }), data = (t) => DATA.format(t).replace('.', '');
@@ -181,26 +183,26 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
   // A mesma moeda comprada numa corretora e vendida noutra (servidor/pares.py). Tem o dinheiro dele, à parte do das apostas.
   const pares = el('div.b-bloco');
   let emparelhados = '';
-  async function ligarPares(sim) { if (await tentar(srv.bot.pares({ ligado: sim })) && !sim && b.pares.abertos.length) aviso('Não abre mais nenhum. Os que estão abertos seguem até a diferença acabar.'); }
+  async function ligarPares(sim) { if (await tentar(srv.bot.pares({ ligado: sim })) && !sim && b.pares.abertos.length) aviso('Não abre mais nenhum. Os que estão abertos seguem até deixarem de render.'); }
   function verPares() {
     const p = b.pares, marca = JSON.stringify([!p, p?.avaria, p?.ligado, p?.erro, p?.a_ver, p?.proxima, p?.contas, p?.abertos?.map((x) => [x.id, x.ganho, x.por_dia]), paresVelhos]);
     if (marca === emparelhados) return;
     emparelhados = marca;
-    const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, 'Só com o funding'), fim), oQue = el('p.s', {}, 'Compra uma moeda grande numa corretora e vende a mesma noutra, onde quem está comprado paga mais funding. O que o preço tira a um lado dá-o ao outro, e fica a diferença.');
-    if (!p) { pares.replaceChildren(cab(), oQue, el('p.s', {}, 'Precisa do servidor na versão 1.6. No VPS, na pasta para onde copiaste o projeto, corre isto:'), comandos(ATUALIZAR)); return; }
+    const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, 'Só com o funding'), fim), oQue = el('p.s', {}, 'Tem uma ação em token na Kraken e vende lá o futuro dela, em que quem está comprado paga funding. O que o preço tira a um lado dá-o ao outro, e fica o funding. Quando as ações não pagam, faz o mesmo com moedas grandes, de uma corretora para a outra.');
+    if (!p) { pares.replaceChildren(cab(), oQue, el('p.s', {}, 'Precisa do servidor na versão 1.8. No VPS, na pasta para onde copiaste o projeto, corre isto:'), comandos(ATUALIZAR)); return; }
     if (p.avaria) { pares.replaceChildren(cab(), el('p.alerta', {}, p.avaria)); return; }
-    const nums = el('dl.sa-nums'), g = p.total - p.capital, linha = (x, ganho, dir) => el('button.fechada', { onclick: () => detalhesPar(x) }, el('b', {}, x.moeda), el(`b.${cor(x.ganho) || 's'}`, {}, ganho), el('span.s', {}, `Comprada na ${nomeCorretora(x.compra)}, vendida na ${nomeCorretora(x.venda)}`), el('span.s', {}, dir));
+    const nums = el('dl.sa-nums'), g = p.total - p.capital, linha = (x, ganho, dir) => el('button.fechada', { onclick: () => detalhesPar(x) }, el('b', {}, x.moeda), el(`b.${cor(x.ganho) || 's'}`, {}, ganho), el('span.s', {}, x.compra === 'token' ? 'Token comprado e futuro vendido, na Kraken' : `Comprada na ${nomeCorretora(x.compra)}, vendida na ${nomeCorretora(x.venda)}`), el('span.s', {}, dir));
     if (p.desde) porContas(nums, [['Valor', dolar(p.total)], ['Ganho', `${dolarSinal(g)} (${pctSinal(g / p.capital, 1)})`, cor(g)], ['Pares abertos', `${p.abertos.length} de ${p.lugares}`], ...(p.contas.fechados ? [['Fechados com ganho', `${p.contas.ganhos} de ${p.contas.fechados}`]] : [])]);
-    const como = p.erro || (!p.desde ? `A fingir, na Kraken, na Bitstamp e na Hyperliquid, com ${dolar(p.capital, 0)} à parte dos das apostas.` : p.a_ver ? 'A ver as três corretoras.' : !p.ligado ? (p.abertos.length ? 'Desligado: não abre mais nenhum. Os que estão abertos seguem até a diferença acabar.' : 'Desligado.')
-      : `${p.abertos.length ? '' : 'Agora não há nenhuma diferença que chegue. '}Volta a ver às ${hora(p.proxima)}, depois de todas cobrarem.`);
+    const como = p.erro || (!p.desde ? `A fingir, na Kraken, na Bitstamp e na Hyperliquid, com ${dolar(p.capital, 0)} à parte dos das apostas.` : p.a_ver ? 'A ver as três corretoras.' : !p.ligado ? (p.abertos.length ? 'Desligado: não abre mais nenhum. Os que estão abertos seguem até deixarem de render.' : 'Desligado.')
+      : `${p.abertos.length ? '' : 'Agora nada paga o que chegue. '}Volta a ver às ${hora(p.proxima)}, depois de todas cobrarem.`);
     pares.replaceChildren(cab(el('button.mini', { onclick: () => ligarPares(!p.ligado) }, p.ligado ? 'Desligar' : 'Ligar')), oQue, ...(p.desde ? [nums] : []), el(`p.b-estado.${p.erro ? 'alerta' : 's'}`, {}, como), ...p.abertos.map((x) => linha(x, dolarSinal(x.ganho), `${pctSinal(x.por_dia, 2)} por dia`)),
       ...(p.fechados.length ? [el('button.simples', { onclick: () => { paresVelhos = !paresVelhos; verPares(); } }, paresVelhos ? 'Esconder os fechados' : p.contas.fechados === 1 ? 'Ver o par fechado' : `Ver os ${Math.min(50, p.contas.fechados)} fechados`)] : []), ...(paresVelhos ? p.fechados.map((x) => linha(x, dolarSinal(x.ganho), data(x.fim))) : []));
   }
   function detalhesPar(x) {
-    const aberto = x.estado === 'aberto', f = x.funding.compra + x.funding.venda, px = x.ganho - f + x.comissao, dl = el('dl.contas');
-    porContas(dl, [['Comprou', `${dolar(x.qtd * x.preco.compra)} na ${nomeCorretora(x.compra)}, a ${preco(x.preco.compra)}`], ['Vendeu', `${dolar(x.valor)} na ${nomeCorretora(x.venda)}, a ${preco(x.preco.venda)}`], ['Abriu', diaHora(x.t)],
-      ...(aberto ? [['Diferença por dia', pctSinal(x.por_dia, 2)]] : [['Fechou', `${data(x.fim)}: ${FECHOU[x.porque] || x.porque}`]]), ['Funding', dolarSinal(f, 3), cor(f)], ['Preço, dos dois lados', dolarSinal(px, 3), cor(px)], [aberto ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 2)})`, cor(x.ganho)]]);
-    caixa.abrir(`${x.moeda}, só com o funding`, [dl], [['Fechar'], ...(moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
+    const aberto = x.estado === 'aberto', acao = x.compra === 'token', f = x.funding.compra + x.funding.venda, px = x.ganho - f + x.comissao, dl = el('dl.contas');
+    porContas(dl, [['Comprou', `${dolar(x.qtd * x.preco.compra)} ${acao ? 'do token na Kraken' : 'na ' + nomeCorretora(x.compra)}, a ${preco(x.preco.compra)}`], ['Vendeu', `${dolar(x.valor)} ${acao ? 'do futuro na Kraken' : 'na ' + nomeCorretora(x.venda)}, a ${preco(x.preco.venda)}`], ['Abriu', diaHora(x.t)],
+      ...(aberto ? [[acao ? 'Funding por dia' : 'Diferença por dia', pctSinal(x.por_dia, 2)]] : [['Fechou', `${data(x.fim)}: ${(acao ? FECHOU_ACAO : FECHOU)[x.porque] || x.porque}`]]), ['Funding', dolarSinal(f, 3), cor(f)], ['Preço, dos dois lados', dolarSinal(px, 3), cor(px)], [aberto ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 2)})`, cor(x.ganho)]]);
+    caixa.abrir(`${x.moeda}, só com o funding`, [dl], [['Fechar'], ...(!acao && moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
   }
 
   // ---------- A lista de vigia ----------

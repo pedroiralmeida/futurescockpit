@@ -16,7 +16,7 @@ from aster import HORA_MS
 from corretoras import Erro
 from pares import Pares, Precos
 
-KR, BS, HL = "kraken", "bitstamp", "hyperliquid"
+KR, BS, HL, TK = "kraken", "bitstamp", "hyperliquid", "token"
 DIA = 24 * HORA_MS
 maus, feitas = [], 0
 
@@ -50,7 +50,7 @@ class Mundo:
 
     def cobrar(self, ate=None):
         """Põe na história as cobranças até agora: de hora a hora, menos na Bitstamp, que é de oito em oito"""
-        for (c, m) in {(c, m) for m in Pares.moedas() for c in P.TAXAS if m in P.MERCADOS[c]}:
+        for (c, m) in {(c, m) for m in Pares.moedas() for c in P.TAXAS if m in P.MERCADOS[c]} | {(KR, m) for m in P.ACOES}:
             v, cada = self.historia.setdefault((c, m), []), 8 if c == BS else 1
             h = v[-1][0] // HORA_MS + cada if v else (int(self.t // 3600) - 200) // 8 * 8
             while h * 3600 <= self.t:
@@ -70,7 +70,7 @@ class Mundo:
         if self.calada(c):
             raise Erro(f"{c} não respondeu")
         self.cobrar()
-        return [(t, x) for t, x in self.historia[c, m] if t > de]
+        return [(t, x) for t, x in self.historia.get((c, m), []) if t > de]
 
 
 async def dias(w, b, n):
@@ -180,6 +180,35 @@ async def cuidados():
     c = Pares(b.k.f.parent, w, agora=w.agora); ver("a máquina volta: está tudo no ficheiro", json.dumps(c.d) == json.dumps(b.d)); await dias(w, c, 1); ver("e continua", all(x["funding"]["venda"] > 0 for x in c.abertos()))
 
 
+async def acoes():
+    """O token comprado e o futuro vendido, os dois na Kraken"""
+    w = Mundo(); w.taxa = {(KR, "NVDA"): 0.0002, (KR, "SPY"): 0.00004, (BS, "LINK"): 0.0009, (KR, "LINK"): 0.0}; b = novo(w); await b.volta()
+    x, y = b.abertos()
+    ver("a ação vai à frente, mesmo quando a moeda paga mais", (x["moeda"], x["compra"], x["venda"]) == ("NVDA", TK, KR) and y["moeda"] == "LINK", b.abertos())
+    ver("a SPY paga menos de 5 % por ano: não abre", "SPY" not in {z["moeda"] for z in b.abertos()})
+    ver("19 % da conta, e só o futuro paga comissão", perto(x["valor"], 190, 1e-3) and perto(x["comissao"], x["qtd"] * 99.99 * 0.0005) and perto(x["por_dia"], 0.0006, 2e-2), x)
+    await dias(w, b, 2)
+    ver("recebe o funding do futuro, e o token não paga nenhum", perto(x["funding"]["venda"], x["qtd"] * 100 * 0.0002 * 6) and x["funding"]["compra"] == 0, x["funding"])
+    limpo = lambda: x["ganho"] - sum(x["funding"].values())
+    antes = limpo()
+    for p in (35.0, 100.0, 195.0):
+        w.preco["NVDA"] = p; await dias(w, b, 1 / 3)
+        ver(f"o preço vai a {p:.0f}: não ganha nem perde com isso, e não fecha", x["estado"] == "aberto" and perto(limpo(), antes, 1e-6), (limpo(), antes))
+    # A ação divide-se por dez, e a Kraken acerta primeiro o futuro
+    w.preco[KR, "NVDA"] = 19.5; g = x["ganho"]; await dias(w, b, 1 / 3); w.t += 700; await b.volta()
+    ver("só um dos lados se dividiu: não se acredita, e espera", x["estado"] == "aberto" and x["ganho"] == g, (x["ganho"], g))
+    w.preco[KR, "NVDA"] = 195.0; await dias(w, b, 1 / 3); ver("quando os dois batem certo, conta o que ficou por contar", perto(x["funding"]["venda"] - 6 * 0.0002 * x["qtd"] * 100, 0.0002 * x["qtd"] * (35 + 100 + 195 + 2 * 195), 1e-6), x["funding"])
+    w.t += 3600; w.preco["NVDA"] = 201.0; w.preco.pop((KR, "NVDA")); await b.volta(); ver("duplicou: fecha", x["estado"] == "fechado" and x["porque"] == "subiu", x.get("porque"))
+    await dias(w, b, 1 / 3); x = next(z for z in b.abertos() if z["moeda"] == "NVDA"); ver("e abre outra vez, ao preço novo", perto(x["preco"]["venda"], 201 * 0.9999))
+    await dias(w, b, 120); ver("ao fim de quatro meses ainda lá está: não tem prazo", x["estado"] == "aberto" and next(z for z in b.d["pares"] if z["moeda"] == "LINK")["porque"] == "prazo")
+    w.cobrar(); w.taxa[KR, "NVDA"] = -0.0002; await dias(w, b, 6.8); ver("deixou de pagar há menos de sete dias: a soma dos catorze ainda é boa", x["estado"] == "aberto"); await dias(w, b, 0.7); ver("e quando a soma acaba, fecha", x["estado"] == "fechado" and x["porque"] == "acabou", x.get("porque"))
+    # Lugares: as cinco que mais pagam, e as moedas só no que sobrar
+    w = Mundo(); w.taxa = {(KR, m): 0.0001 + 0.00001 * i for i, m in enumerate(P.ACOES)} | {(BS, "LINK"): 0.002}; b = novo(w); await b.volta()
+    ver("com nove ações a pagar, ficam as cinco que pagam mais", {z["moeda"] for z in b.abertos()} == set(P.ACOES[-5:]), [z["moeda"] for z in b.abertos()])
+    ver("e cabem todas no dinheiro que há", sum(z["valor"] for z in b.abertos()) < b.total())
+    w = Mundo(); w.fora = {TK}; w.taxa = {(KR, "NVDA"): 0.0002, (BS, "LINK"): 0.0009}; b = novo(w); await b.volta(); ver("sem o livro do token, não abre a ação; a moeda sim", [z["moeda"] for z in b.abertos()] == ["LINK"], b.abertos())
+
+
 class Resposta:
     status = 200
 
@@ -204,6 +233,9 @@ class Rede:
 
     def get(self, url, params=None):
         self.pedidos.append((url, params))
+        if "Depth" in url:
+            return Resposta({"error": [], "result": {"NVDAxUSD": {"asks": [["136.91", "10.0", 1], ["136.95", "3", 2]], "bids": [["136.88", "4", 1], ["136.80", "9", 2]]}}} if params["pair"] == "NVDAxUSD" and params["asset_class"] == "tokenized_asset"
+                            else {"error": ["EQuery:Unknown asset pair"]})
         if "historical-funding" in url:
             return Resposta({"rates": [{"timestamp": f"2026-12-30T{h:02d}:00:00Z", "fundingRate": 9, "relativeFundingRate": h / 1e6} for h in range(24)]})
         if "orderbook" in url:
@@ -233,13 +265,19 @@ async def leitura():
     ver("o da Hyperliquid passa das 500 de cada pedido", len(await p.funding(HL, "LINK", (499640 - 1300) * HORA_MS)) == 1299)
     l = [await p.livro(c, "LINK") for c in (KR, BS, HL)]
     ver("os livros: a melhor primeiro", [(x["compras"][0], x["vendas"][0]) for x in l] == [((7.8, 2.0), (7.81, 4.0)), ((7.811, 204.1), (7.812, 3.5)), ((7.81, 20.0), (7.82, 30.0))], l)
+    l2 = await p.livro(TK, "NVDA"); ver("o livro do token, à vista na Kraken", l2["compras"][0] == (136.88, 4.0) and l2["vendas"] == [(136.91, 10.0), (136.95, 3.0)] and await p.funding(TK, "NVDA", 0) == [], l2)
+    try:
+        await p.livro(TK, "TSLA"); ver("um token que a Kraken não conhece é um erro", False)
+    except Erro as e:
+        ver("um token que a Kraken não conhece é um erro", "TSLAxUSD" in str(e), e)
+    await p.funding(KR, "NVDA", de); await p.livro(KR, "NVDA"); ver("e o futuro dela tem o nome certo", [q["symbol"] for u, q in r.pedidos[-2:]] == ["PF_NVDAXUSD"] * 2, r.pedidos[-2:])
     ver("gastar um livro", perto(P.executar(l[0]["compras"], 5), (7.8 * 2 + 7.79 * 3) / 5) and P.executar(l[1]["vendas"], 5) is None)
     js = (Path(__file__).resolve().parents[2] / "js" / "corretoras.js").read_text("utf-8")
     ver("as comissões são as mesmas da app", all(perto(float(re.search(rf"{c}: {{.*?taker: ([\d.]+)", js)[1]), x) for c, x in P.TAXAS.items()))
 
 
 async def ao_acaso(semente):
-    s = random.Random(semente); w = Mundo(); w.sorte, w.falta = random.Random(semente + 1), s.choice((0, 0.02, 0.1)); moedas = Pares.moedas(); b, pasta, mortes = novo(w), None, 0
+    s = random.Random(semente); w = Mundo(); w.sorte, w.falta = random.Random(semente + 1), s.choice((0, 0.02, 0.1)); moedas = Pares.moedas() + list(P.ACOES); b, pasta, mortes = novo(w), None, 0
     pasta = b.k.f.parent
     for _ in range(3 * 75):
         w.cobrar()  # o que se cobrou até aqui foi com as taxas de antes
@@ -262,7 +300,7 @@ async def ao_acaso(semente):
     nome = f"ao acaso {semente}"
     for x in b.d["pares"]:
         for q, sinal in (("compra", -1), ("venda", 1)):
-            certo = sinal * sum(t for quando, t in w.historia[x[q], x["moeda"]] if x["t"] < quando <= x["contado"]) * x["qtd"] * 100
+            certo = sinal * sum(t for quando, t in w.historia.get((x[q], x["moeda"]), []) if x["t"] < quando <= x["contado"]) * x["qtd"] * 100
             ver(f"{nome}: o funding é o que se cobrou", perto(x["funding"][q], certo, 1e-7), x["moeda"], q, x["funding"][q], certo)
         ver(f"{nome}: o ganho bate certo", perto(x["ganho"], x["qtd"] * ((x["agora"]["compra"] - x["preco"]["compra"]) + (x["preco"]["venda"] - x["agora"]["venda"])) + sum(x["funding"].values()) - x["comissao"]))
     ab = b.abertos()
@@ -273,6 +311,7 @@ async def ao_acaso(semente):
 async def principal():
     await regras()
     await cuidados()
+    await acoes()
     await leitura()
     de, n = (int(x) for x in (sys.argv[1:3] + ["1", "25"][len(sys.argv) - 1:]))
     somas = [await ao_acaso(i) for i in range(de, de + n)]

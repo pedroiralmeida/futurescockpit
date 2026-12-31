@@ -99,10 +99,11 @@ serve cada ficheiro: lê-o antes de mexer.
   (`pede`): mudar isso também é uma decisão do dono.
 - As regras da estratégia (`servidor/estrategia.py`) são as que foram testadas em meses passados. Mudar um número ali é mudar a estratégia: só com um teste
   novo que o justifique.
-- Os pares de funding (`servidor/pares.py`) são só a fingir, e têm dinheiro à parte. Com dinheiro verdadeiro seriam duas ordens ao mesmo tempo em corretoras diferentes:
-  é uma decisão do dono, com confirmação de cada par. Não têm alavancagem de propósito: a 2x, uma queda como a de 10 de outubro de 2025 liquidava uma das pernas.
+- Os pares de funding (`servidor/pares.py`), de ações (o token contra o futuro, na Kraken) e de moedas, são só a fingir, e têm dinheiro à parte. Com dinheiro
+  verdadeiro seriam duas ordens ao mesmo tempo: é uma decisão do dono, com confirmação de cada par. Não têm alavancagem de propósito: a 2x, uma queda como a de 10 de outubro de 2025 liquidava uma das pernas.
 - Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que essa liquidação
-  escapou à primeira.
+  escapou à primeira. E em mercados com pouca gente, as velas de negócios enganam: um negócio feito a um mau preço parece uma diferença entre corretoras que dava
+  para apanhar. Aí provam-se as contas com o preço de referência (`charts/v1/mark` e `spot`, na Kraken) ou com os livros em direto.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
 
@@ -110,6 +111,9 @@ serve cada ficheiro: lê-o antes de mexer.
 
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
+- Kraken, futuros de ações (`PF_NVDAXUSD`…): desde julho de 2026 quem está comprado paga sempre, 10 a 30 % por ano. Os tokens (`NVDAxUSD`, em `api.kraken.com`, com
+  `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e nove deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
+  para o futuro umas horas e acerta-o.
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a

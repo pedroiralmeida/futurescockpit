@@ -1,18 +1,24 @@
-"""Ganhar só com o funding, com dinheiro a fingir: a mesma moeda comprada numa corretora e vendida noutra.
+"""Ganhar só com o funding, com dinheiro a fingir: a mesma coisa comprada num lado e vendida no outro.
 
-O funding é a taxa que, de tempos a tempos, quem está do lado com mais gente paga a quem está do outro. Cada corretora tem a sua. Quando os compradores
-pagam muito mais numa do que noutra, vende-se na primeira e compra-se na segunda: o que o preço tira a uma perna dá-o à outra, e fica a diferença do funding.
+O funding é a taxa que, de tempos a tempos, quem está do lado com mais gente paga a quem está do outro. O que o preço tira a uma perna dá-o à outra, e fica
+o funding. Há duas maneiras, e a primeira vai à frente:
 
-  abre     quando a diferença dos últimos sete dias entre duas corretoras passa de 0,4 %, e o preço é o mesmo nas duas.
-  fecha    quando essa diferença acaba, ao fim de 90 dias, ou se o preço subir 50 %: aí a perna vendida já perdeu metade da margem.
+  ações   compra-se a ação em token na Kraken, à vista, que não paga funding, e vende-se lá o futuro dela, em que quem está comprado paga.
+           abre     quando esse funding, nos últimos catorze dias, passa de 5 % por ano, e o preço do token é o do futuro.
+           fecha    quando ele acaba, ou se o preço duplicar.
+  moedas   compra-se o futuro numa corretora e vende-se o mesmo noutra, onde os compradores pagam muito mais.
+           abre     quando a diferença dos últimos sete dias entre duas corretoras passa de 0,4 %, e o preço é o mesmo nas duas.
+           fecha    quando essa diferença acaba, ao fim de 90 dias, ou se o preço subir 50 %: aí a perna vendida já perdeu metade da margem.
 
-Só entram as moedas que a Bitstamp tem em futuros, que são grandes: nas pequenas o preço afasta-se de uma corretora para a outra e come o ganho. Vê tudo
-de oito em oito horas, depois de as três cobrarem. O dinheiro é à parte do das apostas nos pumps, e também é a fingir.
+Não há alavancagem. Nas ações, a Kraken aceita o próprio token como garantia do futuro: não é preciso mais dinheiro, e como o token sobe com o preço, este tinha
+de ir quase ao triplo para a venda ser liquidada. Nas moedas, cada perna tem de margem tudo o que vale: a 2x ganhava-se o dobro, até ao dia em que o preço cai para
+metade e volta. A 10 de outubro de 2025 a XRP fê-lo numa hora, e a TAO e a DOGE caíram mais: a perna comprada era liquidada em baixo, e a vendida ficava sozinha na subida.
 
-Não há alavancagem: cada perna tem de margem tudo o que vale. A 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta: a 10 de outubro
-de 2025 a XRP fê-lo numa hora, e a TAO e a DOGE caíram mais. A perna comprada era liquidada em baixo, e a vendida ficava sozinha na subida.
+Das ações só entram as que a Kraken aceita como garantia. Das moedas, as que a Bitstamp tem em futuros, que são grandes: nas pequenas o preço afasta-se de uma
+corretora para a outra e come o ganho. Vê tudo de oito em oito horas, depois de todas cobrarem. O dinheiro é à parte do das apostas nos pumps, e também é a fingir.
 
-As regras foram escolhidas e provadas com o que as três cobraram de outubro de 2025 a dezembro de 2026. Mudar um número é mudar a estratégia.
+As regras foram escolhidas e provadas com o que elas cobraram: as moedas de outubro de 2025 a dezembro de 2026, as ações de março a dezembro de 2026 (antes de julho
+negociavam-se pouco). Mudar um número é mudar a estratégia.
 """
 import asyncio
 import logging
@@ -25,15 +31,25 @@ from corretoras import MERCADOS, REDE, Erro
 
 log = logging.getLogger("cockpit")
 DIA_MS = 24 * HORA_MS
-JANELA, ENTRA, PRAZO = 168, 0.004, 90  # horas de funding que se somam, a diferença que faz abrir, e o máximo de dias
-PERTO, SUBIU = 0.01, 0.50  # quanto pode diferir o preço de uma corretora para a outra, e quanto pode subir desde a entrada
-LUGARES, POR_PERNA = 5, 1 / 11  # pares ao mesmo tempo, e a parte da conta que vale cada perna: a 1x, com alguma folga
+JANELA, ENTRA, PRAZO = 168, 0.004, 90  # moedas: horas de funding que se somam, a diferença que faz abrir, e o máximo de dias
+JANELA_ACAO, ENTRA_ACAO = 336, 0.05  # ações: horas que se somam, e o que têm de pagar por ano para abrir
+PERTO, LONGE = 0.01, 0.2  # quanto pode diferir o preço de um lado para o outro ao abrir; e a partir de quanto não se acredita num deles
+SUBIU, SUBIU_ACAO = 0.50, 1.0  # quanto pode subir o preço desde a entrada
+LUGARES = 5  # pares ao mesmo tempo
+POR_PERNA, POR_ACAO = 1 / 11, 0.95 / 5  # a parte da conta que vale cada perna: nas moedas a margem é das duas, nas ações basta o token
 TAXAS = {"kraken": 0.0005, "bitstamp": 0.00015, "hyperliquid": 0.00045}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
+TOKEN = 0.0  # a Kraken não cobra comissão nos tokens de ações, em dólares
+ACOES = ("AAPL", "CRCL", "GOOGL", "HOOD", "MSTR", "NVDA", "QQQ", "SPY", "TSLA")  # com token, futuro, e aceites como garantia (QQQ e SPY são fundos dos índices)
 VAZIO = {"ligado": False, "desde": 0, "capital": 1000.0, "ronda": 0, "pares": []}
 
 
+def simbolo(corretora, moeda):
+    """O nome no sítio onde se negoceia. O token de uma ação é "corretora" à parte: é na Kraken, mas à vista."""
+    return f"{moeda}xUSD" if corretora == "token" else f"PF_{moeda}XUSD" if moeda in ACOES else MERCADOS[corretora][moeda]["s"]
+
+
 class Precos:
-    """O que as três dizem a toda a gente, sem conta: os livros de ordens e o funding que já cobraram."""
+    """O que as corretoras dizem a toda a gente, sem conta: os livros de ordens e o funding que já cobraram."""
 
     def __init__(self, http):
         self.http, self.vagas = http, asyncio.Semaphore(4)
@@ -55,17 +71,22 @@ class Precos:
 
     async def livro(self, corretora, moeda):
         """{compras, vendas}: [(preço, quantidade)], a melhor primeiro, e tudo por uma moeda"""
-        m = MERCADOS[corretora][moeda]
-        if corretora == "kraken":
-            j = (await self.pedir("https://futures.kraken.com/derivatives/api/v3/orderbook", symbol=m["s"]))["orderBook"]
+        s, e = simbolo(corretora, moeda), 1 if moeda in ACOES else MERCADOS[corretora][moeda].get("e", 1)
+        if corretora == "token":
+            j = (await self.pedir("https://api.kraken.com/0/public/Depth", pair=s, count="50", asset_class="tokenized_asset")).get("result")
+            if not j:
+                raise Erro(f"A Kraken não deu o livro do token {s}.")
+            j = next(iter(j.values()))
+            lados = ([x[:2] for x in j[q]] for q in ("bids", "asks"))
+        elif corretora == "kraken":
+            j = (await self.pedir("https://futures.kraken.com/derivatives/api/v3/orderbook", symbol=s))["orderBook"]
             lados = j["bids"], j["asks"]
         elif corretora == "bitstamp":
-            j = await self.pedir(f"https://www.bitstamp.net/api/v2/order_book/{m['s']}/")
+            j = await self.pedir(f"https://www.bitstamp.net/api/v2/order_book/{s}/")
             lados = j["bids"], j["asks"]
         else:
-            j = (await self.pedir("https://api.hyperliquid.xyz/info", {"type": "l2Book", "coin": m["s"]}))["levels"]
+            j = (await self.pedir("https://api.hyperliquid.xyz/info", {"type": "l2Book", "coin": s}))["levels"]
             lados = ([(x["px"], x["sz"]) for x in lado] for lado in j)
-        e = m.get("e", 1)
         compras, vendas = (sorted((float(p) / e, float(q) * e) for p, q in lado) for lado in lados)
         if not compras or not vendas:
             raise Erro(f"Não há ordens de {moeda}.")
@@ -73,7 +94,9 @@ class Precos:
 
     async def funding(self, corretora, moeda, de):
         """[(quando, taxa)] do que se cobrou depois do instante 'de'. Positiva: quem comprou paga a quem vendeu."""
-        s = MERCADOS[corretora][moeda]["s"]
+        s = simbolo(corretora, moeda)
+        if corretora == "token":
+            return []
         if corretora == "kraken":  # dá sempre o ano inteiro
             j = (await self.pedir("https://futures.kraken.com/derivatives/api/v3/historical-funding-rates", symbol=s))["rates"]
             v = [(datetime.fromisoformat(x["timestamp"].replace("Z", "+00:00")).timestamp() * 1000, x["relativeFundingRate"]) for x in j]
@@ -91,9 +114,13 @@ class Precos:
         return sorted((int(t), float(x)) for t, x in v if t > de)
 
 
-def soma(taxas, ate):
-    """O que se cobrou nas últimas JANELA horas até 'ate' (em ms), por 1 de posição"""
-    return sum(x for t, x in taxas if ate - JANELA * HORA_MS < t <= ate)
+def janela(moeda):
+    return JANELA_ACAO if moeda in ACOES else JANELA
+
+
+def soma(moeda, taxas, ate):
+    """O que se cobrou na janela desta moeda até 'ate' (em ms), por 1 de posição"""
+    return sum(x for t, x in taxas if ate - janela(moeda) * HORA_MS < t <= ate)
 
 
 def executar(ordens, qtd):
@@ -178,14 +205,16 @@ class Pares:
             return None
 
     async def livros(self, x):
-        return await asyncio.gather(*(self.tentar(self.p.livro(x[q], x["moeda"])) for q in ("compra", "venda")))
+        """Os dois livros, ou nenhum: se os preços estiverem muito longe, um está estragado, ou a ação dividiu-se e só um lado já o diz"""
+        lc, lv = await asyncio.gather(*(self.tentar(self.p.livro(x[q], x["moeda"])) for q in ("compra", "venda")))
+        return (lc, lv) if lc and lv and abs(meio(lc) / meio(lv) - 1) < LONGE else (None, None)
 
     async def ronda(self, hora):
-        """hora: a das cobranças que já se sabem. Conta o funding do que está aberto, fecha o que já não rende, e abre as maiores diferenças."""
+        """hora: a das cobranças que já se sabem. Conta o funding do que está aberto, fecha o que já não rende, e abre o que mais rende."""
         self.a_ver, d, ate = True, self.d, hora * HORA_MS + 60_000
         try:
-            abertos, onde = self.abertos(), [(c, m) for m in self.moedas() for c in TAXAS if m in MERCADOS[c]]
-            de = lambda c, m: min([ate - JANELA * HORA_MS, *(x["contado"] for x in abertos if x["moeda"] == m and c in (x["compra"], x["venda"]))])
+            abertos, onde = self.abertos(), [(c, m) for m in self.moedas() for c in TAXAS if m in MERCADOS[c]] + [(c, m) for m in ACOES for c in ("token", "kraken")]
+            de = lambda c, m: min([ate - janela(m) * HORA_MS, *(x["contado"] for x in abertos if x["moeda"] == m and c in (x["compra"], x["venda"]))])
             taxas = dict(zip(onde, await asyncio.gather(*(self.tentar(self.p.funding(c, m, de(c, m))) for c, m in onde))))
             faltou = False
             for x in abertos:
@@ -197,8 +226,8 @@ class Pares:
                     continue
                 self.ver(x, lc, lv)
                 self.somar(x, tc, tv, ate)
-                x["por_dia"] = (soma(tv, ate) - soma(tc, ate)) / 7
-                porque = "acabou" if x["por_dia"] <= 0 else "prazo" if ate - x["t"] >= PRAZO * DIA_MS else "subiu" if self.subiu(x) else ""
+                x["por_dia"] = (soma(x["moeda"], tv, ate) - soma(x["moeda"], tc, ate)) / janela(x["moeda"]) * 24
+                porque = "acabou" if x["por_dia"] <= 0 else "prazo" if x["compra"] != "token" and ate - x["t"] >= PRAZO * DIA_MS else "subiu" if self.subiu(x) else ""
                 if porque:
                     self.fechar(x, porque, lc, lv)
                 else:
@@ -219,7 +248,7 @@ class Pares:
     async def marcar(self):
         for x in self.abertos():
             lc, lv = await self.livros(x)
-            if not lc or not lv:
+            if not lc:
                 continue
             self.ver(x, lc, lv)
             if self.subiu(x):  # a perna vendida está a ficar sem margem: não se espera pela próxima ronda
@@ -236,28 +265,32 @@ class Pares:
     # ---------- Abrir, ver e fechar ----------
     async def abrir(self, taxas, ate):
         tem, quais = {x["moeda"] for x in self.abertos()}, []
+        for m in ACOES:  # vão à frente: pelo mesmo dinheiro rendem mais
+            dia = soma(m, taxas.get(("kraken", m)) or [], ate) / JANELA_ACAO * 24
+            if m not in tem and dia * 365 >= ENTRA_ACAO:
+                quais.append((1, dia, m, "token", "kraken"))
         for m in self.moedas():
-            s = {c: soma(taxas[c, m], ate) for c in TAXAS if taxas.get((c, m))}
+            s = {c: soma(m, taxas[c, m], ate) for c in TAXAS if taxas.get((c, m))}
             if m not in tem and len(s) > 1:
                 compra, venda = min(s, key=s.get), max(s, key=s.get)
                 if s[venda] - s[compra] >= ENTRA:
-                    quais.append((s[venda] - s[compra], m, compra, venda))
-        for dif, m, compra, venda in sorted(quais, reverse=True):
+                    quais.append((0, (s[venda] - s[compra]) / JANELA * 24, m, compra, venda))
+        for _, dia, m, compra, venda in sorted(quais, reverse=True):
             if len(self.abertos()) >= LUGARES:
                 return
             x = {"moeda": m, "compra": compra, "venda": venda}
             lc, lv = await self.livros(x)
-            if not lc or not lv or abs(meio(lc) / meio(lv) - 1) >= PERTO:
+            if not lc or abs(meio(lc) / meio(lv) - 1) >= PERTO:
                 continue
-            qtd = self.total() * POR_PERNA / meio(lv)
+            qtd = self.total() * (POR_ACAO if compra == "token" else POR_PERNA) / meio(lv)
             pc, pv = executar(lc["vendas"], qtd), executar(lv["compras"], qtd)
             if not pc or not pv:
                 continue
             x.update(id=f"p{ate // HORA_MS}-{m}", t=int(self.agora() * 1000), contado=max(ate, int(self.agora() * 1000)), qtd=qtd, valor=qtd * pv, preco={"compra": pc, "venda": pv}, agora={"compra": meio(lc), "venda": meio(lv)},
-                     comissao=qtd * (pc * TAXAS[compra] + pv * TAXAS[venda]), funding={"compra": 0.0, "venda": 0.0}, por_dia=dif / 7, estado="aberto")
+                     comissao=qtd * (pc * TAXAS.get(compra, TOKEN) + pv * TAXAS[venda]), funding={"compra": 0.0, "venda": 0.0}, por_dia=dia, estado="aberto")
             self.contas(x)
             self.d["pares"].append(x)
-            log.info("pares: %s vendida na %s e comprada na %s, diferença de %.2f %% em sete dias", m, venda, compra, dif * 100)
+            log.info("pares: %s vendida (%s) e comprada (%s), rende %.3f %% por dia", m, venda, compra, dia * 100)
 
     @staticmethod
     def ver(x, lc, lv):
@@ -265,7 +298,7 @@ class Pares:
 
     @staticmethod
     def subiu(x):
-        return x["agora"]["venda"] >= x["preco"]["venda"] * (1 + SUBIU)
+        return x["agora"]["venda"] >= x["preco"]["venda"] * (1 + (SUBIU_ACAO if x["compra"] == "token" else SUBIU))
 
     @staticmethod
     def somar(x, tc, tv, ate):
@@ -283,7 +316,7 @@ class Pares:
     def fechar(self, x, porque, lc=None, lv=None):
         if lc and lv:  # vende a que comprou e compra a que vendeu, com o que está nos livros
             x["agora"] = {"compra": executar(lc["compras"], x["qtd"]) or x["agora"]["compra"], "venda": executar(lv["vendas"], x["qtd"]) or x["agora"]["venda"]}
-        x["comissao"] += x["qtd"] * sum(x["agora"][q] * TAXAS[x[q]] for q in ("compra", "venda"))
+        x["comissao"] += x["qtd"] * sum(x["agora"][q] * TAXAS.get(x[q], TOKEN) for q in ("compra", "venda"))
         self.contas(x)
         x.update(estado="fechado", fim=int(self.agora() * 1000), porque=porque)
         log.info("pares: fechei %s (%s) com %+.2f $", x["moeda"], porque, x["ganho"])

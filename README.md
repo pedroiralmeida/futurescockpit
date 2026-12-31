@@ -63,7 +63,7 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
   livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
   fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. À parte, também com dinheiro a fingir,
-  ganha só com o funding: a mesma moeda comprada numa corretora e vendida noutra. As regras estão mais abaixo.
+  ganha só com o funding: a mesma coisa comprada num lado e vendida no outro. As regras estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -93,15 +93,21 @@ tem nesse instante, com os mínimos, as comissões e o funding dela, e as vendas
 **Só com o funding** (`servidor/pares.py`). Tem o dinheiro dele, também a fingir, e vem desligado. O funding é a taxa que quem está do lado com mais gente paga
 a quem está do outro, e cada corretora tem a sua.
 
-- **O que faz.** Compra uma moeda grande numa corretora e vende a mesma quantidade noutra, onde quem está comprado paga mais. O que o preço tira a uma perna
-  dá-o à outra, e fica a diferença do funding. Usa a Kraken, a Bitstamp e a Hyperliquid, com as moedas que a Bitstamp tem em futuros.
-- **Quando.** Vê de oito em oito horas, depois de as três cobrarem. Abre quando a diferença dos últimos sete dias passa de 0,4 % e o preço é o mesmo nas duas.
-  Fecha quando essa diferença acaba, aos 90 dias, ou se o preço subir 50 %. Até cinco pares, cada perna com 9 % do dinheiro.
-- **Sem alavancagem.** Cada perna tem de margem tudo o que vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a
-  XRP a 10 de outubro de 2025: uma perna era liquidada em baixo, e a outra ficava sozinha na subida.
-- **Como foi provado.** O código, tal como está aqui, repetiu o que as três cobraram de outubro de 2025 a dezembro de 2026, com comissões e derrapagem: uns 7 %
-  por ano, com quedas até 1,3 %, e metade disso nos últimos dois meses. Também foi com esses meses que a regra se escolheu. Com moedas pequenas, em que os preços
-  se afastam, já não dá.
+- **O que faz.** O que o preço tira a uma perna dá-o à outra, e fica o funding. Há duas maneiras, e a primeira vai à frente:
+  - **Ações.** Compra a ação em token na Kraken, à vista, que não paga funding, e vende lá o futuro dela, em que quem está comprado paga.
+  - **Moedas.** Compra o futuro de uma moeda grande numa corretora e vende a mesma quantidade noutra, onde quem está comprado paga mais. Usa a Kraken, a Bitstamp e
+    a Hyperliquid, com as moedas que a Bitstamp tem em futuros.
+- **Quando.** Vê de oito em oito horas, depois de todas cobrarem. Abre uma ação se o funding dos últimos catorze dias passar de 5 % por ano, e fecha quando ele
+  acabar. Nos lugares que sobrarem abre uma moeda, se a diferença dos últimos sete dias passar de 0,4 % e o preço for o mesmo nas duas; fecha quando essa diferença
+  acaba, aos 90 dias, ou se o preço subir 50 %. São até cinco ao mesmo tempo: uma ação leva 19 % do dinheiro, e uma moeda 9 % em cada perna.
+- **Sem alavancagem.** Nas ações, a Kraken aceita o próprio token como garantia do futuro, e ele sobe com o preço. Nas moedas, cada perna tem de margem tudo o que
+  vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a XRP a 10 de outubro de 2025: uma perna era liquidada em
+  baixo, e a outra ficava sozinha na subida.
+- **Como foi provado.** O código, tal como está aqui, repetiu o que elas cobraram, com comissões e derrapagem. De julho a dezembro de 2026 deu uns 21 % por ano, com
+  quedas até 0,2 %, quase tudo das ações; mas tem vindo a descer, e nos últimos dois meses foram 14 %. De março a junho, quando os futuros de ações ainda se negociavam
+  pouco, 11 %. Só com moedas, uns 7 % por ano desde outubro de 2025. Foi com esses meses que as regras se escolheram.
+- **O que falta para ser a sério.** Os futuros e os tokens de ações estão na lista da Kraken para o Espaço Económico Europeu, mas é cada conta que diz se os tem. E as
+  ordens dos tokens ainda não estão no servidor.
 
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
 `servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
@@ -136,6 +142,12 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.13
+
+- **Só com o funding, também com ações.** Compra a ação em token na Kraken e vende lá o futuro dela, em que quem está comprado paga funding. Nos meses que há para
+  provar rende duas a quatro vezes mais do que os pares de moedas, que ficam para os lugares que sobrarem. Continua a fingir, e desligado até o ligares.
+- **Servidor 1.8**: os pares com ações. Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.12
 

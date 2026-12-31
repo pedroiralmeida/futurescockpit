@@ -32,8 +32,9 @@ from pares import Pares, Precos
 # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial). 1.3: não se perde o que
 # estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar. 1.4: o stop de uma ordem limite só
 # vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou. 1.5: o bot, com dinheiro a fingir (/api/bot).
-# 1.6: os pares de funding do bot, também a fingir (/api/bot/pares). 1.7: os pares sem alavancagem
-VERSAO = "1.7"
+# 1.6: os pares de funding do bot, também a fingir (/api/bot/pares). 1.7: os pares sem alavancagem. 1.8: os pares
+# com ações, o token contra o futuro
+VERSAO = "1.8"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 

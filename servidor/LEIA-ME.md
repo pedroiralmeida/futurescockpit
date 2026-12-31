@@ -110,8 +110,8 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
 - A lista do dia faz-se às 08:00 UTC e leva uns dois minutos: pede os dados devagar, para não tirar a vez a outros programas teus na mesma máquina. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
   recupera o que aconteceu às vendas postas, pelas velas; as compras desses dias perdem-se.
 - O que está a meio fica escrito antes de cada ordem seguir. Se uma resposta se perder, ou a máquina for abaixo, vai ver o que ficou antes de repetir.
-- Os pares de funding (desde a versão 1.6; sem alavancagem desde a 1.7) ligam-se à parte, na mesma aba. Também são a fingir e só leem dados públicos, da Kraken, da Bitstamp e da Hyperliquid, às
-  00:05, 08:05 e 16:05 UTC. Uma resposta que falte pede-se outra vez, e o funding que ficou por contar conta-se depois. Dois dias sem se ver uma das corretoras, e o par
+- Os pares de funding (desde a versão 1.6; sem alavancagem desde a 1.7; com ações desde a 1.8) ligam-se à parte, na mesma aba. Também são a fingir e só leem dados
+  públicos, da Kraken (o futuro e o token de cada ação), da Bitstamp e da Hyperliquid, às 00:05, 08:05 e 16:05 UTC. Uma resposta que falte pede-se outra vez, e o funding que ficou por contar conta-se depois. Dois dias sem se ver uma das corretoras, e o par
   dá-se por fechado.
 - Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta) e `pares.json` (os pares de funding), ao lado do das chaves.
 - Os avisos no telemóvel vão pelo serviço do browser (o da Google, no Chrome), cifrados: ele entrega-os sem os poder ler.

@@ -96,9 +96,12 @@ a quem está do outro, e cada corretora tem a sua.
 - **O que faz.** Compra uma moeda grande numa corretora e vende a mesma quantidade noutra, onde quem está comprado paga mais. O que o preço tira a uma perna
   dá-o à outra, e fica a diferença do funding. Usa a Kraken, a Bitstamp e a Hyperliquid, com as moedas que a Bitstamp tem em futuros.
 - **Quando.** Vê de oito em oito horas, depois de as três cobrarem. Abre quando a diferença dos últimos sete dias passa de 0,4 % e o preço é o mesmo nas duas.
-  Fecha quando essa diferença acaba, aos 90 dias, ou se o preço andar 30 %. Até cinco pares, cada perna com 18 % do dinheiro.
-- **Como foi provado.** O código, tal como está aqui, repetiu o que as três cobraram de outubro de 2025 a dezembro de 2026, com comissões e derrapagem: uns 14 %
-  por ano, com quedas até 1,4 %. Também foi com esses meses que a regra se escolheu. Com moedas pequenas, em que os preços se afastam, já não dá.
+  Fecha quando essa diferença acaba, aos 90 dias, ou se o preço subir 50 %. Até cinco pares, cada perna com 9 % do dinheiro.
+- **Sem alavancagem.** Cada perna tem de margem tudo o que vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a
+  XRP a 10 de outubro de 2025: uma perna era liquidada em baixo, e a outra ficava sozinha na subida.
+- **Como foi provado.** O código, tal como está aqui, repetiu o que as três cobraram de outubro de 2025 a dezembro de 2026, com comissões e derrapagem: uns 7 %
+  por ano, com quedas até 1,3 %, e metade disso nos últimos dois meses. Também foi com esses meses que a regra se escolheu. Com moedas pequenas, em que os preços
+  se afastam, já não dá.
 
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
 `servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
@@ -138,7 +141,10 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 - **Só com o funding**, na aba Bot: pares da mesma moeda, comprada numa corretora e vendida noutra, para ficar com a diferença do funding. Com dinheiro a fingir, à
   parte do das apostas, e desligado até o ligares. Precisa do servidor na versão 1.6: na aba está o que correr para o atualizar.
-- **Servidor 1.6**: os pares de funding.
+- **Os pares sem alavancagem** (1.12.1). Na primeira versão cada perna ia a 2x, e uma queda brusca que voltasse atrás liquidava uma delas. Agora vão a 1x: rendem
+  metade, e aguentam essas quedas. Se o preço subir 50 %, o par fecha em dez minutos, sem esperar pelas próximas cobranças. E desligar e voltar a ligar já não conta
+  funding de antes de o par abrir.
+- **Servidor 1.7**: os pares de funding.
 
 ## O que mudou na versão 1.11
 

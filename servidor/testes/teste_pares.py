@@ -98,13 +98,14 @@ async def regras():
     x = b.abertos()
     ver("abre a que tem diferença que chegue, do lado certo: compra onde se paga menos e vende onde se paga mais", [(y["moeda"], y["compra"], y["venda"]) for y in x] == [("LINK", KR, BS)], x)
     x = x[0]
-    ver("as duas pernas têm a mesma quantidade, 18 % da conta cada uma, e pagam as comissões e a derrapagem", perto(x["valor"], 1000 / 5.5, 1e-3) and perto(x["preco"]["compra"], 100.01) and perto(x["preco"]["venda"], 99.99)
+    ver("as duas pernas têm a mesma quantidade, 9 % da conta cada uma, e pagam as comissões e a derrapagem", perto(x["valor"], 1000 / 11, 1e-3) and perto(x["preco"]["compra"], 100.01) and perto(x["preco"]["venda"], 99.99)
         and perto(x["comissao"], x["qtd"] * (100.01 * 0.0005 + 99.99 * 0.00015)) and perto(x["ganho"], -x["comissao"] - x["qtd"] * 0.02), x)
     ver("por dia, a diferença que se viu", perto(x["por_dia"], 0.00041 * 3, 1e-2), x["por_dia"])
     b2 = novo(w)
     b2.d["capital"] = 550.0
     await b2.volta()
-    ver("o tamanho segue o dinheiro que há", perto(b2.abertos()[0]["valor"], 100, 1e-3))
+    ver("o tamanho segue o dinheiro que há", perto(b2.abertos()[0]["valor"], 50, 1e-3))
+    ver("sem alavancagem: cinco pares, com as duas pernas pagas por inteiro, cabem na conta", 2 * P.LUGARES * P.POR_PERNA < 1)
     # O preço anda nas duas: não muda o ganho. O funding conta-se uma vez, dos dois lados
     antes = x["ganho"]
     w.preco["LINK"] = 120.0
@@ -133,7 +134,7 @@ async def cuidados():
     w = Mundo(); w.taxa = dict(taxa); w.preco = {(BS, "LINK"): 101.5, "LINK": 100.0}
     b = novo(w); await b.volta()
     ver("preços a mais de 1 % um do outro: não abre", not b.d["pares"])
-    w.preco = {"LINK": 100.0}; w.livre = 1.0; await dias(w, b, 1 / 3)
+    w.preco = {"LINK": 100.0}; w.livre = 0.5; await dias(w, b, 1 / 3)
     ver("sem ordens que cheguem do outro lado: não abre", not b.d["pares"])
     w.livre = 1e9; w.fora = {BS}; await dias(w, b, 1 / 3)
     ver("sem a Bitstamp a responder, não há diferença que se veja", not b.d["pares"])
@@ -145,9 +146,18 @@ async def cuidados():
     w.t += 220; await b.volta(); ver("à segunda conta tudo", not b.erro and perto(x["funding"]["venda"], x["qtd"] * 100 * 0.0004), (b.erro, x["funding"]))
     w.fora = {KR}; await dias(w, b, 1); w.fora = set(); await dias(w, b, 1 / 3)
     ver("um dia sem a ver: no fim está tudo contado", perto(x["funding"]["venda"], x["qtd"] * 100 * 0.0004 * 5), x["funding"])
-    # Andou 30 %, 90 dias, calada dois dias
-    w.preco["LINK"] = 131.0; await dias(w, b, 1 / 3); ver("andou 30 %: fecha", x["estado"] == "fechado" and x["porque"] == "andou", x["porque"] if "porque" in x else x)
-    await dias(w, b, 1 / 3); y = b.abertos()[0]; ver("e abre outra vez, ao preço novo", y["moeda"] == "LINK" and perto(y["preco"]["compra"], 131 * 1.0001), y["preco"])
+    # O preço cai para um terço e volta (10 de outubro de 2025): sem alavancagem ninguém é liquidado, e o par não dá por nada
+    limpo = lambda: x["ganho"] - sum(x["funding"].values())
+    antes = limpo(); w.preco["LINK"] = 35.0; await dias(w, b, 1 / 3); baixo = limpo(); w.preco["LINK"] = 100.0; await dias(w, b, 1 / 3)
+    ver("cai 65 % e volta: continua aberto, sem ganhar nem perder com o preço", x["estado"] == "aberto" and perto(baixo, antes, 1e-6) and perto(limpo(), antes, 1e-6), (antes, baixo, limpo()))
+    # Sobe 50 % a meio das oito horas: a perna vendida fica sem margem, e não se espera pela ronda
+    w.preco["LINK"] = 149.0; await dias(w, b, 1 / 3); ver("sobe 49 %: continua", x["estado"] == "aberto")
+    w.cobrar(); w.taxa[KR, "LINK"] = -0.00008; ronda, f = b.d["ronda"], x["funding"]["compra"]
+    w.t += 3 * 3600; w.preco["LINK"] = 151.0; w.fora = {BS}; await b.volta(); ver("sobe 51 % com uma calada: não se pode fechar, espera", x["estado"] == "aberto")
+    w.fora = set(); w.t += 700; await b.volta()
+    ver("sobe 51 %: fecha logo, com o funding contado até essa hora", x["estado"] == "fechado" and x["porque"] == "subiu" and b.d["ronda"] == ronda and x["contado"] == int(w.t * 1000) and perto(x["funding"]["compra"] - f, 3 * 0.00001 * x["qtd"] * 151, 1e-6), (x.get("porque"), x["funding"]["compra"] - f, 3 * 0.00001 * x["qtd"] * 151))
+    ver("e fica escrito", Pares(b.k.f.parent, w, agora=w.agora).d["pares"][0]["porque"] == "subiu")
+    w.taxa[KR, "LINK"] = 0.0; await dias(w, b, 1 / 3); y = b.abertos()[0]; ver("e abre outra vez na ronda seguinte, ao preço novo", y["moeda"] == "LINK" and perto(y["preco"]["compra"], 151 * 1.0001), y["preco"])
     await dias(w, b, 89); ver("ao fim de 89 dias ainda lá está", y["estado"] == "aberto"); await dias(w, b, 1.4); ver("aos 90 dias fecha", y["estado"] == "fechado" and y["porque"] == "prazo", y.get("porque"))
     z = b.abertos()[0]; w.fora = {BS}
     for _ in range(3 * 3):
@@ -161,6 +171,9 @@ async def cuidados():
     w.taxa[BS, "LINK"] = -0.002; await dias(w, b, 7); ver("e fecha quando a diferença acaba", x["estado"] == "fechado" and not b.abertos()); r, w.taxa[BS, "LINK"] = b.d["ronda"], 0.0; w.cobrar(); await dias(w, b, 8); ver("desligado e sem nada aberto, nem pergunta", b.d["ronda"] == r)
     b.mudar({"ligado": True}); await b.volta(); ver("ligar outra vez vê logo", [y["moeda"] for y in b.abertos()] == ["ETH"], b.abertos())
     await b.recomecar(300); ver("recomeçar limpa tudo e fica ligado", b.d["ligado"] and not b.d["pares"] and b.total() == 300)
+    # Ligar a meio das oito horas, desligar e ligar outra vez: não se conta o que se cobrou antes de abrir
+    w = Mundo(); w.t += 3.5 * 3600; w.taxa = {(BS, "LINK"): 0.0004, (KR, "LINK"): -0.00008}; b = novo(w); await b.volta(); x = b.abertos()[0]; w.t += 700; b.mudar({"ligado": False}); b.mudar({"ligado": True}); await b.volta(); await dias(w, b, 1 / 3)
+    ver("ligado a meio, desligado e ligado: só conta desde que abriu", perto(x["funding"]["compra"], 5 * 0.00001 * x["qtd"] * 100, 1e-6), (x["funding"], 5 * 0.00001 * x["qtd"] * 100))
     # Lugares, e as maiores primeiro
     w = Mundo(); quais = [m for m in Pares.moedas() if m in P.MERCADOS[KR]][:9]; w.taxa = {(BS, m): 0.0003 + 0.0001 * i for i, m in enumerate(quais)}; b = novo(w); await b.volta()
     ver("no máximo cinco, e são as de maior diferença", {x["moeda"] for x in b.abertos()} == set(quais[-5:]) and len({x["moeda"] for x in b.abertos()}) == 5, [x["moeda"] for x in b.abertos()])

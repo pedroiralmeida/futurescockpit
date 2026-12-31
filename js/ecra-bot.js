@@ -9,7 +9,7 @@ import * as srv from './servidor.js';
 
 const CADA = 10000, DEPRESSA = 2500, DIA = 86400000, POUCAS = 10, ULTIMAS = 6;
 const PORQUES = { corte: 'corte a −50 %', prazo: 'fez 60 dias', retirada: 'a Aster retirou a moeda', sumiu: 'desapareceu da corretora' };
-const FECHOU = { acabou: 'a diferença acabou', prazo: 'fez 90 dias', andou: 'o preço andou 30 %', calada: 'uma corretora deixou de responder' }; // os pares de funding
+const FECHOU = { acabou: 'a diferença acabou', prazo: 'fez 90 dias', subiu: 'o preço subiu 50 %', calada: 'uma corretora deixou de responder' }; // os pares de funding
 const ESTADOS = { 'por fazer': 'à espera', 'a enviar': 'a enviar…', feito: '', falhou: 'não deu', fora: 'ficou de fora' };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const DATA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' }), data = (t) => DATA.format(t).replace('.', '');

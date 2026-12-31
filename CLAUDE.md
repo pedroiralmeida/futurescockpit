@@ -100,7 +100,9 @@ serve cada ficheiro: lê-o antes de mexer.
 - As regras da estratégia (`servidor/estrategia.py`) são as que foram testadas em meses passados. Mudar um número ali é mudar a estratégia: só com um teste
   novo que o justifique.
 - Os pares de funding (`servidor/pares.py`) são só a fingir, e têm dinheiro à parte. Com dinheiro verdadeiro seriam duas ordens ao mesmo tempo em corretoras diferentes:
-  é uma decisão do dono, com confirmação de cada par.
+  é uma decisão do dono, com confirmação de cada par. Não têm alavancagem de propósito: a 2x, uma queda como a de 10 de outubro de 2025 liquidava uma das pernas.
+- Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que essa liquidação
+  escapou à primeira.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
 

@@ -4,10 +4,13 @@ O funding é a taxa que, de tempos a tempos, quem está do lado com mais gente p
 pagam muito mais numa do que noutra, vende-se na primeira e compra-se na segunda: o que o preço tira a uma perna dá-o à outra, e fica a diferença do funding.
 
   abre     quando a diferença dos últimos sete dias entre duas corretoras passa de 0,4 %, e o preço é o mesmo nas duas.
-  fecha    quando essa diferença acaba, ao fim de 90 dias, ou se o preço andar 30 %: aí uma das pernas já estaria curta de margem.
+  fecha    quando essa diferença acaba, ao fim de 90 dias, ou se o preço subir 50 %: aí a perna vendida já perdeu metade da margem.
 
 Só entram as moedas que a Bitstamp tem em futuros, que são grandes: nas pequenas o preço afasta-se de uma corretora para a outra e come o ganho. Vê tudo
 de oito em oito horas, depois de as três cobrarem. O dinheiro é à parte do das apostas nos pumps, e também é a fingir.
+
+Não há alavancagem: cada perna tem de margem tudo o que vale. A 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta: a 10 de outubro
+de 2025 a XRP fê-lo numa hora, e a TAO e a DOGE caíram mais. A perna comprada era liquidada em baixo, e a vendida ficava sozinha na subida.
 
 As regras foram escolhidas e provadas com o que as três cobraram de outubro de 2025 a dezembro de 2026. Mudar um número é mudar a estratégia.
 """
@@ -23,8 +26,8 @@ from corretoras import MERCADOS, REDE, Erro
 log = logging.getLogger("cockpit")
 DIA_MS = 24 * HORA_MS
 JANELA, ENTRA, PRAZO = 168, 0.004, 90  # horas de funding que se somam, a diferença que faz abrir, e o máximo de dias
-PERTO, ANDOU = 0.01, 0.30  # quanto pode diferir o preço de uma corretora para a outra, e quanto pode andar desde a entrada
-LUGARES, POR_PERNA = 5, 1 / 5.5  # pares ao mesmo tempo, e a parte da conta que vale cada perna: a 2x, com alguma folga
+PERTO, SUBIU = 0.01, 0.50  # quanto pode diferir o preço de uma corretora para a outra, e quanto pode subir desde a entrada
+LUGARES, POR_PERNA = 5, 1 / 11  # pares ao mesmo tempo, e a parte da conta que vale cada perna: a 1x, com alguma folga
 TAXAS = {"kraken": 0.0005, "bitstamp": 0.00015, "hyperliquid": 0.00045}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
 VAZIO = {"ligado": False, "desde": 0, "capital": 1000.0, "ronda": 0, "pares": []}
 
@@ -193,10 +196,9 @@ class Pares:
                         self.fechar(x, "calada")
                     continue
                 self.ver(x, lc, lv)
-                for q, ts, sinal in (("compra", tc, -1), ("venda", tv, 1)):
-                    x["funding"][q] += sinal * sum(t for quando, t in ts if x["contado"] < quando <= ate) * x["qtd"] * x["agora"][q]
-                x["contado"], x["por_dia"] = ate, (soma(tv, ate) - soma(tc, ate)) / 7
-                porque = "acabou" if x["por_dia"] <= 0 else "prazo" if ate - x["t"] >= PRAZO * DIA_MS else "andou" if abs(x["agora"]["venda"] / x["preco"]["venda"] - 1) >= ANDOU else ""
+                self.somar(x, tc, tv, ate)
+                x["por_dia"] = (soma(tv, ate) - soma(tc, ate)) / 7
+                porque = "acabou" if x["por_dia"] <= 0 else "prazo" if ate - x["t"] >= PRAZO * DIA_MS else "subiu" if self.subiu(x) else ""
                 if porque:
                     self.fechar(x, porque, lc, lv)
                 else:
@@ -217,9 +219,18 @@ class Pares:
     async def marcar(self):
         for x in self.abertos():
             lc, lv = await self.livros(x)
-            if lc and lv:
-                self.ver(x, lc, lv)
-                self.contas(x)
+            if not lc or not lv:
+                continue
+            self.ver(x, lc, lv)
+            if self.subiu(x):  # a perna vendida está a ficar sem margem: não se espera pela próxima ronda
+                ate = int(self.agora() * 1000)
+                tc, tv = await asyncio.gather(*(self.tentar(self.p.funding(x[q], x["moeda"], x["contado"])) for q in ("compra", "venda")))
+                if tc is not None and tv is not None:
+                    self.somar(x, tc, tv, ate)
+                    self.fechar(x, "subiu", lc, lv)
+                    self.k.gravar()
+                    continue
+            self.contas(x)
         self.visto = self.agora()
 
     # ---------- Abrir, ver e fechar ----------
@@ -251,6 +262,17 @@ class Pares:
     @staticmethod
     def ver(x, lc, lv):
         x["agora"] = {"compra": meio(lc), "venda": meio(lv)}
+
+    @staticmethod
+    def subiu(x):
+        return x["agora"]["venda"] >= x["preco"]["venda"] * (1 + SUBIU)
+
+    @staticmethod
+    def somar(x, tc, tv, ate):
+        """Junta o funding que cada perna pagou ou recebeu desde a última vez que se contou"""
+        for q, ts, sinal in (("compra", tc, -1), ("venda", tv, 1)):
+            x["funding"][q] += sinal * sum(t for quando, t in ts if x["contado"] < quando <= ate) * x["qtd"] * x["agora"][q]
+        x["contado"] = max(x["contado"], ate)  # uma ronda repetida não volta atrás, ao que se cobrou antes de abrir
 
     @staticmethod
     def contas(x):

@@ -216,10 +216,10 @@ function trocarToken() {
 }
 
 // ---------- Ligar outro dispositivo ----------
-// A ligação leva o repositório e o token depois do #: essa parte do endereço nunca sai do browser. No outro dispositivo, a app tira-a
-// logo do endereço (ver main.js).
-export const ligacaoParaOutro = () => `${location.origin}${location.pathname}#ligar=${local.sync.repo}:${local.sync.token}`;
+// A ligação leva o repositório e o token depois do #: essa parte do endereço nunca sai do browser. Se houver um servidor onde os outros dispositivos
+// cheguem, leva também o endereço e a senha dele, e é assim que o bot passa a ver-se em todos. No outro dispositivo, a app tira-a logo do endereço (ver main.js).
+export const ligacaoParaOutro = (s) => `${location.origin}${location.pathname}#ligar=${local.sync.repo}:${local.sync.token}${s ? `&servidor=${s.url}&senha=${s.chave}` : ''}`;
 export function lerLigacao(t) {
-  const m = String(t || '').trim().match(/(?:#ligar=|^)([\w.-]+\/[\w.-]+):([\w-]{20,})$/);
-  return m ? { repo: m[1], token: m[2] } : null;
+  const m = String(t || '').trim().match(/(?:#ligar=|^)([\w.-]+\/[\w.-]+):([\w-]{20,})(?:&servidor=(https:\/\/[\w.:-]+)&senha=([\w-]{16,}))?$/);
+  return m ? { repo: m[1], token: m[2], servidor: m[3] ? { url: m[3], chave: m[4] } : null } : null;
 }

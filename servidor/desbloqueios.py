@@ -1,4 +1,4 @@
-"""Vender as moedas antes dos grandes desbloqueios, com dinheiro a fingir.
+"""O bot também vende as moedas a descoberto antes dos grandes desbloqueios. Só com dinheiro a fingir.
 
 Muitas moedas têm datas marcadas em que saem de uma vez as da equipa, dos investidores ou dos prémios. Nos dias antes, o preço costuma cair mais do que o das outras.
 
@@ -6,7 +6,7 @@ Muitas moedas têm datas marcadas em que saem de uma vez as da equipa, dos inves
            em cada uma. Na mesma corretora compra o mesmo valor de Bitcoin: assim só conta o que a moeda cair a mais do que o mercado.
   fecha    as duas coisas no próprio dia, às 00:00 UTC, ou antes se a moeda subir 50 %.
 
-As datas estão em dados/desbloqueios.json (ferramentas/desbloqueios.py refaz a lista). O dinheiro é à parte do das apostas nos pumps.
+As datas estão em dados/desbloqueios.json (ferramentas/desbloqueios.py refaz a lista). A conta é a mesma das apostas nos pumps, como nas retiradas (ver retiradas.py).
 
 A regra foi provada com 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026: 6 % por caso, já com custos e funding, ganho em sete de cada dez, e positivo em todos os
 anos. As mesmas moedas noutros dias quase não davam nada, com desbloqueios mais pequenos dá menos, e depois do dia já não há nada a ganhar. Medir o tamanho de outras maneiras dá o mesmo.
@@ -18,8 +18,8 @@ import logging
 from pathlib import Path
 
 from aster import HORA_MS
-from pares import executar, meio
-from retiradas import LARGO, MAXIMO, ONDE, PARTE, SUBIU, TAXAS, Retiradas
+from precos import executar, meio
+from retiradas import ESPERA, LARGO, MAXIMO, ONDE, SUBIU, TAXAS, Retiradas
 
 log = logging.getLogger("cockpit")
 DIA_MS = 24 * HORA_MS
@@ -41,16 +41,16 @@ def ler_datas(f=DATAS):
 class Desbloqueios(Retiradas):
     FICHEIRO, PASSO = "desbloqueios.json", 60
 
-    def __init__(self, pasta, sitios, datas=None, **mais):
-        super().__init__(pasta, None, sitios, **mais)
+    def __init__(self, pasta, sitios, bot, datas=None, **mais):
+        super().__init__(pasta, None, sitios, bot, **mais)
         self.datas, self.onde, self.visto = ler_datas() if datas is None else datas, {}, 0
 
     async def volta(self):
-        if not self.d["desde"] or not (self.d["ligado"] or self.abertas()):
+        if not (self.anda() or self.abertas()):
             return
         async with self.trinco:
             await self.acompanhar()
-            if self.d["ligado"]:
+            if self.anda():
                 await self.ver_onde()
                 await self.vender()
             self.erro = ""
@@ -72,7 +72,7 @@ class Desbloqueios(Retiradas):
             nome = f"{moeda}-{dia}"
             if nome in self.d["vistos"] or not MINIMO <= dia - hoje <= ANTES:
                 continue
-            fora = "já a tinha vendida" if any(x["moeda"] == moeda for x in self.abertas()) else f"já havia {MAXIMO} vendidas" if len(self.abertas()) >= MAXIMO else await self.abrir(nome, dia, moeda, parte)
+            fora = self.bot.ocupada(moeda) or (f"já havia {MAXIMO} vendidas" if len(self.abertas()) >= MAXIMO else await self.abrir(nome, dia, moeda, parte))
             if fora is None:  # uma corretora não respondeu: tenta-se outra vez na próxima volta, enquanto faltarem dias que cheguem
                 continue
             mudou = True
@@ -84,7 +84,7 @@ class Desbloqueios(Retiradas):
 
     async def abrir(self, nome, dia, moeda, parte):
         """Vende a moeda e compra a Bitcoin. Devolve porque não deu, "" se deu, ou None se é para tentar outra vez."""
-        falhou, havia, valor = False, False, self.total() * PARTE
+        falhou, havia = False, False
         for c in ONDE:
             tem = await self.tentar(self.s.tem(c, moeda), None)
             if not tem:
@@ -96,18 +96,21 @@ class Desbloqueios(Retiradas):
                 continue
             if l["vendas"][0][0] / l["compras"][0][0] - 1 > LARGO:
                 continue
+            # Daqui para baixo não se espera por ninguém: o dinheiro que se vê livre é o que se usa
+            if not self.anda():  # desligou-se enquanto elas respondiam
+                return None
+            valor, ocupada = self.tamanho(self.bot.saldo()["total"], 2), self.bot.ocupada(moeda)
+            if ocupada or not valor:
+                return ocupada or "não havia dinheiro livre"
             q, qb = valor / meio(l), valor / meio(b)
             px, pb, volta, volta_b = executar(l["compras"], q), executar(b["vendas"], qb), executar(l["vendas"], q), executar(b["compras"], qb)
             if not (px and pb and volta and volta_b):
                 continue
-            if not self.d["ligado"]:  # desligou-se enquanto elas respondiam
-                return None
             x = {"id": nome, "moeda": moeda, "onde": c, "dia": dia, "parte": parte, "t": self.ms(), "contado": self.ms(), "qtd": q, "valor": q * px, "preco": px, "agora": meio(l),
                  "btc": {"qtd": qb, "preco": pb, "agora": meio(b)}, "comissao": (q * px + qb * pb) * TAXAS[c], "funding": 0.0, "estado": "aberta"}
             self.acertar(x, volta, volta_b)
             self.d["vendas"].append(x)
-            if self.avisar:
-                self.avisar(f"Vendi a {moeda}, a fingir: daqui a {dia - self.ms() // DIA_MS} dias saem {parte * 100:.0f} % das que há.")
+            self.bot.disse(f"Vendi a descoberto a {moeda}, contra a Bitcoin: daqui a {dia - self.ms() // DIA_MS} dias saem {parte * 100:.0f} % das que há.")
             return ""
         return None if falhou else "não havia ordens que chegassem" if havia else "não está em nenhuma das três"
 
@@ -121,11 +124,12 @@ class Desbloqueios(Retiradas):
                     self.acabar(x, "calada", x["fecho"], x["btc"]["fecho"])
                 continue
             x["agora"], x["btc"]["agora"] = meio(l), meio(b)
-            subiu = px >= x["preco"] * (1 + SUBIU)
-            contou = agora - x["contado"] < CONTAR and not (acabou or subiu) or await self.contar(x, agora, px, pb)
+            subiu, a_mao = px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
+            contou = agora - x["contado"] < CONTAR and not (acabou or subiu or a_mao) or await self.contar(x, agora, px, pb)
             self.acertar(x, px, pb)
-            if subiu or acabou and (contou or agora - x["dia"] * DIA_MS >= HORA_MS):  # o funding ainda pode vir: tenta-se durante uma hora
-                self.acabar(x, "subiu" if subiu else "dia", px, pb)
+            # O funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
+            if subiu or (acabou or a_mao) and (contou or agora >= (a_mao + ESPERA if a_mao else x["dia"] * DIA_MS + HORA_MS)):
+                self.acabar(x, "subiu" if subiu else "à mão" if a_mao else "dia", px, pb)
 
     async def contar(self, x, agora, px, pb):
         """O funding desde a última vez, dos dois lados. Quem vendeu recebe a taxa, e quem comprou paga-a."""

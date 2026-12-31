@@ -194,6 +194,9 @@ export function aviso(texto, tipo = '', acao = null) {
   setTimeout(() => { a.classList.add('sai'); setTimeout(() => a.remove(), 250); }, tipo === 'erro' || acao ? 7000 : 4000);
 }
 
+// O que é para correr noutro sítio, com um botão que o copia
+export const comandos = (t) => el('div.b-comandos', {}, el('pre', {}, t), el('button.mini', { type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(t); aviso('Copiado.', 'bom'); } catch { aviso('Copia tu os comandos que estão na caixa.'); } } }, 'Copiar'));
+
 // A app separada do Chrome (js/instalar.js). `separada`: estes dados são só dela. `solta`: esta janela abriu-se por um comando ou atalho, e ainda não é a da
 // app instalada
 export const JANELA = 'fc.janela';

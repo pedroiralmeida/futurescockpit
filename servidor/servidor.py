@@ -28,17 +28,17 @@ from corretoras import CORRETORAS, REDE, Erro, SemResposta, Sobrou
 from desbloqueios import Desbloqueios
 from estrategia import Estrategia
 from notificar import Avisos
-from pares import Pares, Precos
-from retiradas import Anuncios, Retiradas, Sitios
+from precos import Sitios
+from retiradas import Anuncios, Retiradas
 
 # 1.1: ordens limite que só fecham (rota /api/posicoes/fechar-limite). 1.2: stops parciais (/api/posicoes/stop-parcial). 1.3: não se perde o que
 # estava a meio (uma resposta que não veio, o servidor que foi abaixo), e um stop por pôr volta a tentar-se até ficar. 1.4: o stop de uma ordem limite só
 # vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou. 1.5: o bot, com dinheiro a fingir (/api/bot).
-# 1.6: os pares de funding do bot, também a fingir (/api/bot/pares). 1.7: os pares sem alavancagem. 1.8: os pares
-# com ações, o token contra o futuro. 1.9: vender, a fingir, as moedas que a Binance vai retirar (/api/bot/retiradas). 2.0: e as que vão ter um grande
-# desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). 2.1: nos desbloqueios só conta o que vai para o mercado. A app compara as versões como números:
-# nada de 1.10, que ficava antes da 1.5
-VERSAO = "2.1"
+# 1.6 a 1.8: os pares de funding, que saíram na 2.2 (ver notas/so-com-o-funding.md). 1.9: vender, a fingir, as moedas que a Binance vai retirar
+# (/api/bot/retiradas). 2.0: e as que vão ter um grande desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). 2.1: nos desbloqueios só conta o que vai
+# para o mercado. 2.2: as duas passam a ser do bot, na mesma conta, e o servidor diz o endereço dele para os outros dispositivos. A app compara as
+# versões como números: nada de 1.10, que ficava antes da 1.5
+VERSAO = "2.2"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -104,9 +104,7 @@ class Servidor:
         self.com_fechos, self.vazia, self.avisos = set(CORRETORAS), {}, {}
         self.http, self.acorda = None, asyncio.Event()
         self.bot, self.empurra, self.bot_erro, self.por_dizer, self.a_dizer = None, None, "", [], None
-        self.pares, self.pares_erro = None, ""
-        self.retiradas, self.retiradas_erro = None, ""
-        self.desbloqueios, self.desbloqueios_erro = None, ""
+        self.outros, self.outros_erro = {}, {}  # o que o bot faz além dos pumps: retiradas e desbloqueios
 
     async def arrancar(self, app):
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15, connect=6))
@@ -115,31 +113,23 @@ class Servidor:
         self.tarefas = [asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())]
         # O bot lê muito mais dados do que uma ordem, e pode esperar mais por eles: tem ligações só dele
         self.http_bot, pasta = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40, connect=10)), self.dados.f.parent
+        aster = Aster(self.http_bot)
+        sitios = Sitios(self.http_bot, aster)
         try:
-            self.bot = Bot(pasta, AsterAFingir(Aster(self.http_bot), pasta), Estrategia(self.http_bot), avisar=self.empurrar)
+            self.bot = Bot(pasta, AsterAFingir(aster, pasta), Estrategia(self.http_bot), avisar=self.empurrar)
             self.empurra = Avisos(self.http_bot, self.bot.k)
-            self.tarefas.append(asyncio.create_task(self.bot.andar()))
         except Erro as e:  # um ficheiro do bot estragado não pode deixar as ordens verdadeiras sem servidor
             self.bot, self.bot_erro = None, str(e)
             log.error("bot: %s", e)
-        try:
-            self.pares = Pares(pasta, Precos(self.http_bot))
-            self.tarefas.append(asyncio.create_task(self.pares.andar()))
-        except Erro as e:
-            self.pares_erro = str(e)
-            log.error("pares: %s", e)
-        try:
-            self.retiradas = Retiradas(pasta, Anuncios(self.http_bot), Sitios(Aster(self.http_bot), Precos(self.http_bot)), avisar=self.empurrar if self.bot else None)
-            self.tarefas.append(asyncio.create_task(self.retiradas.andar()))
-        except Erro as e:
-            self.retiradas_erro = str(e)
-            log.error("retiradas: %s", e)
-        try:
-            self.desbloqueios = Desbloqueios(pasta, Sitios(Aster(self.http_bot), Precos(self.http_bot)), avisar=self.empurrar if self.bot else None)
-            self.tarefas.append(asyncio.create_task(self.desbloqueios.andar()))
-        except Erro as e:
-            self.desbloqueios_erro = str(e)
-            log.error("desbloqueios: %s", e)
+            return
+        for nome, criar in (("retiradas", lambda: Retiradas(pasta, Anuncios(self.http_bot), sitios, self.bot)), ("desbloqueios", lambda: Desbloqueios(pasta, sitios, self.bot))):
+            try:
+                self.outros[nome] = criar()
+                self.bot.juntar(self.outros[nome])
+            except Erro as e:
+                self.outros_erro[nome] = str(e)
+                log.error("%s: %s", nome, e)
+        self.tarefas += [asyncio.create_task(x.andar()) for x in (self.bot, *self.outros.values())]
 
     async def parar(self, app):
         for x in self.tarefas:
@@ -243,8 +233,15 @@ class Servidor:
         self.dados.gravar()
 
     # ---------- Rotas ----------
+    def endereco(self):
+        """O do Tailscale, escrito pelo instalador, ou "". É o que serve aos outros dispositivos, quando a app do PC está ligada por localhost."""
+        try:
+            return (self.dados.f.parent / "endereco").read_text("utf-8").strip()
+        except OSError:
+            return ""
+
     async def estado(self, req):
-        return web.json_response({"versao": VERSAO, "limites": self.d["limites"],
+        return web.json_response({"versao": VERSAO, "limites": self.d["limites"], "endereco": self.endereco(),
                                   "corretoras": {i: {"ligada": i in self.ligadas, "ambiente": self.d["corretoras"].get(i, {}).get("ambiente", "real")} for i in CORRETORAS}})
 
     async def ligar(self, req):
@@ -772,9 +769,7 @@ class Servidor:
 
     def como_esta(self):
         return web.json_response({**self.o_bot().resumo(), "chave": self.empurra.publica, "inscritos": [x["endpoint"] for x in self.bot.d["inscritos"]],
-                                  "pares": self.pares.resumo() if self.pares else {"avaria": self.pares_erro},
-                                  "retiradas": self.retiradas.resumo() if self.retiradas else {"avaria": self.retiradas_erro},
-                                  "desbloqueios": self.desbloqueios.resumo() if self.desbloqueios else {"avaria": self.desbloqueios_erro}})
+                                  "versao": VERSAO, **{k: self.outros[k].resumo() if k in self.outros else {"avaria": self.outros_erro.get(k, "")} for k in ("retiradas", "desbloqueios")}})
 
     async def ver_bot(self, req):
         return self.como_esta()
@@ -793,34 +788,16 @@ class Servidor:
         return self.como_esta()
 
     async def recomecar_bot(self, req):
-        capital = self.num(await self.corpo(req), "capital", 99.99, 1e6)
-        await self.o_bot().recomecar(capital)
-        if self.pares:
-            await self.pares.recomecar(capital)
-        for x in (self.retiradas, self.desbloqueios):
-            if x:
-                await x.recomecar(capital)
+        await self.o_bot().recomecar(self.num(await self.corpo(req), "capital", 99.99, 1e6))
         return self.como_esta()
 
-    async def mudar_pares(self, req):
-        j = await self.corpo(req)
-        if not self.pares:
-            raise Erro(self.pares_erro)
-        self.pares.mudar(j)
-        return self.como_esta()
-
-    async def mudar_retiradas(self, req):
-        j = await self.corpo(req)
-        if not self.retiradas:
-            raise Erro(self.retiradas_erro)
-        self.retiradas.mudar(j)
-        return self.como_esta()
-
-    async def mudar_desbloqueios(self, req):
-        j = await self.corpo(req)
-        if not self.desbloqueios:
-            raise Erro(self.desbloqueios_erro)
-        self.desbloqueios.mudar(j)
+    async def mudar_outro(self, req):
+        """Ligar e desligar as retiradas ou os desbloqueios"""
+        j, nome = await self.corpo(req), req.path.rsplit("/", 1)[1]
+        self.o_bot()
+        if nome not in self.outros:
+            raise Erro(self.outros_erro[nome])
+        self.outros[nome].mudar(j)
         return self.como_esta()
 
     async def avisos_bot(self, req):
@@ -841,8 +818,8 @@ class Servidor:
                       web.post("/api/ordens", self.abrir), web.post("/api/ordens/cancelar", self.cancelar),
                       web.post("/api/posicoes/fechar", self.fechar), web.post("/api/posicoes/fechar-limite", self.fechar_limite), web.post("/api/posicoes/stop-parcial", self.stop_parcial), web.post("/api/posicoes/ajustar", self.ajustar),
                       web.get("/api/bot", self.ver_bot), web.put("/api/bot", self.mudar_bot), web.post("/api/bot/confirmar", self.confirmar_bot), web.post("/api/bot/vender", self.vender_bot),
-                      web.post("/api/bot/recomecar", self.recomecar_bot), web.put("/api/bot/avisos", self.avisos_bot), web.put("/api/bot/pares", self.mudar_pares),
-                      web.put("/api/bot/retiradas", self.mudar_retiradas), web.put("/api/bot/desbloqueios", self.mudar_desbloqueios),
+                      web.post("/api/bot/recomecar", self.recomecar_bot), web.put("/api/bot/avisos", self.avisos_bot),
+                      web.put("/api/bot/retiradas", self.mudar_outro), web.put("/api/bot/desbloqueios", self.mudar_outro),
                       web.route("OPTIONS", "/{tudo:.*}", self.estado)])
         a.on_startup.append(self.arrancar)
         a.on_cleanup.append(self.parar)

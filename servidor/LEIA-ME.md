@@ -9,19 +9,24 @@ O que ele não faz: não levanta nem transfere dinheiro, e recusa ordens acima d
 
 ## Instalar num VPS (Ubuntu ou Debian)
 
-1. **Tailscale.** É uma rede privada entre os teus aparelhos: o servidor fica acessível ao teu telemóvel e ao teu PC, e a mais
-   ninguém. Instala-o no VPS, no telemóvel e no PC a partir de <https://tailscale.com/download> e entra com a mesma conta nos três.
-2. No VPS, copia o projeto e corre o instalador:
+1. No VPS, copia o projeto e corre o instalador:
 
    ```
    git clone https://github.com/pedroiralmeida/futurescockpit
-   sudo bash futurescockpit/servidor/instalar.sh
+   sudo bash futurescockpit/servidor/instalar.sh --telemovel
    ```
 
-3. No fim aparecem o **endereço** e a **senha de acesso**. Escreve-os na app, em Conta, Ligar às corretoras. A senha só aparece uma vez.
+   Com `--telemovel` instala também o **Tailscale**, uma rede privada entre os teus aparelhos: o servidor fica acessível ao teu telemóvel e ao teu PC, e a mais ninguém. Aparecem uma ou duas
+   ligações para abrires no browser: a primeira é para entrares com a tua conta, a segunda para autorizares o HTTPS. O DNS da máquina fica como está.
+2. No fim aparecem o **endereço** e a **senha de acesso**. Escreve-os na app, em Conta, Ligar às corretoras. A senha só aparece uma vez.
+3. No telemóvel, instala a app [Tailscale](https://tailscale.com/download) e entra com a mesma conta. Na app onde já ligaste o servidor, em Conta, carrega em "Ligar outro dispositivo", e lê o código
+   com a app do telemóvel (Bot, Ler o código). Passa a ter a mesma conta e o mesmo bot, sem escreveres nada.
 
-Para ver só no PC, sem o Tailscale: deixa aberta uma janela com `ssh -L 8787:localhost:8787 o-teu-vps` e escreve na app o endereço
-`http://localhost:8787`. O bot e o servidor trabalham na mesma com ela fechada.
+Ao fim de 180 dias o Tailscale pede para entrar outra vez em cada máquina, e o servidor deixava de se ver. Para não acontecer: em <https://login.tailscale.com/admin/machines>, nos três pontos do
+VPS, "Disable key expiry".
+
+Para ver só no PC, sem o Tailscale: corre o instalador sem `--telemovel`, deixa aberta uma janela com `ssh -L 8787:localhost:8787 o-teu-vps` e escreve na app o endereço
+`http://localhost:8787`. O bot e o servidor trabalham na mesma com ela fechada. Quando quiseres os outros dispositivos, corre o instalador outra vez com `--telemovel`; a senha fica a mesma.
 
 Da primeira vez, o Chrome pergunta se o site pode aceder a outras apps deste dispositivo (com o `localhost`) ou à tua rede local (com o
 Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão não responder, ou se o bloqueaste sem querer, abre
@@ -29,7 +34,7 @@ Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão nã
 "Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 1.5).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.2).
 
 ## Experimentar no próprio PC
 
@@ -110,19 +115,18 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
 - A lista do dia faz-se às 08:00 UTC e leva uns dois minutos: pede os dados devagar, para não tirar a vez a outros programas teus na mesma máquina. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
   recupera o que aconteceu às vendas postas, pelas velas; as compras desses dias perdem-se.
 - O que está a meio fica escrito antes de cada ordem seguir. Se uma resposta se perder, ou a máquina for abaixo, vai ver o que ficou antes de repetir.
-- Os pares de funding (desde a versão 1.6; sem alavancagem desde a 1.7; com ações desde a 1.8) ligam-se à parte, na mesma aba. Também são a fingir e só leem dados
-  públicos, da Kraken (o futuro e o token de cada ação), da Bitstamp e da Hyperliquid, às 00:05, 08:05 e 16:05 UTC. Uma resposta que falte pede-se outra vez, e o funding que ficou por contar conta-se depois. Dois dias sem se ver uma das corretoras, e o par
-  dá-se por fechado.
-- As moedas que a Binance retira (desde a versão 1.9) também se ligam à parte. De meio em meio minuto pergunta-lhe pelos anúncios, na página que toda a gente vê. Se a máquina estiver
+- Além dos pumps, vende a descoberto as moedas que a Binance retira e as que vão ter um grande desbloqueio. Desde a versão 2.2 fazem parte dele: andam quando ele está ligado, na mesma conta, e cada
+  uma pode desligar-se à parte. Quem vem de uma versão anterior fica com as duas ligadas, e o que elas tinham ganho passa para a conta do bot.
+- As moedas que a Binance retira: de dois em dois minutos pergunta-lhe pelos anúncios, na página que toda a gente vê. Se a máquina estiver
   desligada quando sai um, ainda serve durante meia hora. Se uma corretora não responder à hora de vender, tenta outra vez até lá.
-- As vendas antes dos grandes desbloqueios (desde a versão 2.0) também se ligam à parte. As datas vêm com o programa (`dados/desbloqueios.json`), e atualizam-se com ele. Se a máquina
+- As vendas antes dos grandes desbloqueios: as datas vêm com o programa (`dados/desbloqueios.json`), e atualizam-se com ele. Se a máquina
   estiver desligada no dia de vender, ainda vende até cinco dias antes do desbloqueio; se estiver no dia de fechar, fecha quando voltar.
-- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `pares.json` (os pares de funding), `retiradas.json` (as moedas que a Binance retira) e
-  `desbloqueios.json` (as vendas antes dos desbloqueios), ao lado do das chaves.
+- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `retiradas.json` (as moedas que a Binance retira) e `desbloqueios.json` (as vendas
+  antes dos desbloqueios), ao lado do das chaves. Um `pares.json` que lá esteja é de uma versão antiga, e já não serve para nada. O `endereco` é o do Tailscale, escrito pelo instalador.
 - Os avisos no telemóvel vão pelo serviço do browser (o da Google, no Chrome), cifrados: ele entrega-os sem os poder ler.
 
 Por dentro: `GET /api/bot` diz como ele está; `PUT /api/bot` muda os ajustes (`ligado`, `confirmar`, `fresca`, `gasta`, `niveis`, `destravar`); e há
-`POST /api/bot/confirmar`, `/vender` e `/recomecar`, `PUT /api/bot/avisos`, e `PUT /api/bot/pares`, `/retiradas` e `/desbloqueios` (`ligado`).
+`POST /api/bot/confirmar`, `/vender` e `/recomecar`, `PUT /api/bot/avisos`, e `PUT /api/bot/retiradas` e `/desbloqueios` (`ligado`).
 
 ## Chaves das corretoras
 
@@ -156,7 +160,7 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
   acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
-  cifrados. As dos pares de funding estão em `testes/teste_pares.py`, as das moedas retiradas em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
+  cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem

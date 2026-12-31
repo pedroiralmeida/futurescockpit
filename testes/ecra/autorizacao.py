@@ -32,7 +32,7 @@ async def prova(e, p, url):
     await pg.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))"); t = await pg.title(); ok(T + 'fora da vista traz o preço', any(x.isdigit() for x in t), t)
     await pg.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))"); t = await pg.title(); ok(T + 'e ao voltar fica quieto outra vez', t == 'BTC | Futures Cockpit', t)
 
-    await e.ir('bot', 700); await e.toque('#bot .cta', 500)
+    await e.ir('bot', 700); await e.toque('#bot button:has-text("Já instalei")', 500)
     async def tentar(estado, faz, casa='http://localhost:8787', ms=900):
         como['v'] = faz; await pg.evaluate('s => __responder(s)', estado)
         if not await pg.evaluate("!!document.querySelector('#caixa[open]')"): await e.toque('#conta button:has-text("Já instalei")', 400)

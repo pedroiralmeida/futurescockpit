@@ -137,6 +137,15 @@ class AsterAFingir(Corretora):
         self.tk = {m["s"]: m["tk"] for m in self.mercados.values() if m.get("tk")}
         self.alav, self._visto, self._marcas, self._marcas_t = 1, 0.0, {}, 0.0
         self.trinco, self.vagas = asyncio.Lock(), asyncio.Semaphore(6)
+        self.juntos = []  # as vendas a descoberto do bot (retiradas.py e desbloqueios.py), que usam este mesmo dinheiro
+
+    def saldo(self):
+        """O valor da conta e o que está livre, aos últimos preços que se viram. O que as vendas a descoberto têm preso não está livre, e o que ganham conta."""
+        pos = self.c.d["posicoes"]
+        preso = sum(p["margem"] for p in pos.values()) + sum(x.preso() for x in self.juntos)
+        aberto = sum(float(p["qtd"]) * ((self._marcas.get(s) or p["ultimo"]) - p["entrada"]) for s, p in pos.items()) + sum(x.ganho("aberta") for x in self.juntos)
+        tem = self.c.d["dinheiro"] + sum(x.ganho("fechada") for x in self.juntos)
+        return {"total": tem + aberto, "livre": max(0.0, tem - preso), "preso": preso, "aberto": aberto}
 
     def recomecar(self, capital):
         self.c.d = {"dinheiro": float(capital), "posicoes": {}, "ordens": [], "movimentos": [], "n": self.c.d["n"]}
@@ -166,8 +175,7 @@ class AsterAFingir(Corretora):
             q, px, moeda = float(p["qtd"]), marcas.get(s) or p["ultimo"], p["moeda"]
             pos.append({"id": f"{self.id}:{moeda}", "corretora": self.id, "moeda": moeda, "lado": "long", "qtd": q * m["e"], "qtd_mercado": q, "entrada": p["entrada"] / m["e"], "alav": p["alav"],
                         "margem": p["margem"], "stop": None, "alvo": None, "saidas": [], "marca": px / m["e"], "ganho": q * (px - p["entrada"])})
-        margens = sum(p["margem"] for p in d["posicoes"].values())
-        return {"saldo": {"total": d["dinheiro"] + sum(p["ganho"] for p in pos), "livre": max(0.0, d["dinheiro"] - margens)}, "posicoes": pos,
+        return {"saldo": self.saldo(), "posicoes": pos,
                 "ordens": [{**fecho(self.id, o["id"], o["moeda"], "long", o["preco"], float(o["qtd"]), o["e"], o["criada"]), "pedido": o["pedido"]} for o in d["ordens"]], "sobras": {}}
 
     async def movimentos(self, depois=0):
@@ -198,10 +206,10 @@ class AsterAFingir(Corretora):
             pedida = min(await self.quantidade(o, livro[0][0]), Decimal(str(r["max_qtd"])))
             q, custo = self.andar(livro, pedida, livro[0][0] * (1 + self.PIOR), r["lote"], comprar=True)
             alav = self.alav
-            taxa, margens = custo * self.tk.get(s, self.TAXAS["taker"]), sum(p["margem"] for p in self.c.d["posicoes"].values())
+            taxa = custo * self.tk.get(s, self.TAXAS["taker"])
             if q <= 0 or custo < r["min_valor"] * 0.5:
                 raise Erro(f"Não há ordens que cheguem do outro lado em {o['moeda']}.")
-            if custo / alav + taxa > self.c.d["dinheiro"] - margens + 1e-9:
+            if custo / alav + taxa > self.saldo()["livre"] + 1e-9:
                 raise Erro("Não há dinheiro livre que chegue.")
             t, p = self.ms(), self.c.d["posicoes"].get(s)
             if p:

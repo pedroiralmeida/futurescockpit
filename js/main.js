@@ -28,7 +28,7 @@ import { barraInstalar, lembrarInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.15.0';
+const VERSAO = '1.16.0';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -113,7 +113,7 @@ let bot = null;
 async function verBot() {
   if (!bot && ecra() !== 'bot') return;
   try {
-    bot ||= import('./ecra-bot.js').then((m) => m.ecraBot($('#bot'), { caixa, verGrafico: verNoGrafico, irConta: () => ir('conta') }));
+    bot ||= import('./ecra-bot.js').then((m) => m.ecraBot($('#bot'), { caixa, verGrafico: verNoGrafico, irConta: () => ir('conta'), lerCodigo: ecras.conta.lerCodigo }));
     (await bot).mostrar(ecra() === 'bot' && !document.hidden);
   } catch (e) { console.warn(e); bot = null; if (ecra() === 'bot') aviso('Não consegui abrir o bot. Tenta outra vez.', 'erro'); }
 }

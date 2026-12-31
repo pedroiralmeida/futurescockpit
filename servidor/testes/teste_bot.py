@@ -29,7 +29,8 @@ import servidor as S
 from aster import HORA_MS, MIN, Aster, AsterAFingir, Caderno, separar
 from bot import Bot, encostar
 from corretoras import Erro, SemResposta
-from teste_pares import Mundo
+from desbloqueios import Desbloqueios
+from retiradas import Retiradas
 from teste_retiradas import Mundo as Retira
 
 DIA = 24 * HORA_MS
@@ -372,6 +373,102 @@ async def cuidados():
     ver("vende logo a metade cujo alvo já passou", a["alvos"][0]["feito"] and a["saidas"][0]["porque"] == "+200 %" and a["saidas"][0]["preco"] > 3.4 and a["alvos"][1]["ordem"] and k.bate_certo(), a)
 
 
+async def juntos():
+    """Os pumps, os desbloqueios e as retiradas na mesma conta e ao mesmo tempo"""
+    k = Casa({"AAAUSDT": 1.0, "BBBUSDT": 1.0, "CCCUSDT": 1.0}); w = Retira(); w.agora = k.r; w.tem_["aster"] = {"XPL", "HEI", "BBB"}; w.preco = {"BTC": 80000.0, "XPL": 1.0, "HEI": 1.0, "BBB": 1.0}
+    k.l.sinais = {k.dia: [("AAA", True)], k.dia + 1: [("BBB", True), ("XPL", True), ("CCC", True)]}; k.p.px["XPLUSDT"], k.p.estado["XPLUSDT"] = [(0, 1.0)], "TRADING"
+    r, d = Retiradas(k.pasta, w, w, k.b, agora=k.r), Desbloqueios(k.pasta, w, k.b, [(k.dia + 7, "XPL", 0.5), (k.dia + 7, "AAA", 0.5)], agora=k.r); k.b.juntar(r, d)
+
+    async def volta():
+        for x in (k.b, r, d):
+            await x.volta()
+    await volta(); ver("com o bot desligado, nenhum dos três faz nada", not k.b.abertas() and not r.d["vistos"] and not d.d["vendas"])
+    k.b.mudar({"ligado": True}); await volta(); s = k.b.resumo()["conta"]; x = d.abertas()[0]
+    ver("ligado, compra o pump e vende o do desbloqueio, na mesma conta", [a["moeda"] for a in k.b.abertas()] == ["AAA"] and [y["moeda"] for y in d.abertas()] == ["XPL"] and math.isclose(s["preso"], k.b.abertas()[0]["valor"] + x["valor"] + x["btc"]["qtd"] * x["btc"]["preco"]) and math.isclose(s["livre"], k.c.c.d["dinheiro"] - s["preso"]), s)
+    ver("a que o bot tem comprada não se vende a descoberto", [(x["moeda"], x["fora"]) for x in d.d["anuncios"]] == [("XPL", ""), ("AAA", "o bot tem-na comprada")], d.d["anuncios"])
+    ver("o total é o dinheiro, mais o que está aberto nos dois", math.isclose(s["total"], k.c.c.d["dinheiro"] + s["aberto"]) and math.isclose(s["aberto"], x["ganho"] + k.b.abertas()[0]["qtd"] * (1 - 1.001)), s)
+    k.r.ate(1, 5); w.t = k.r.t; await volta(); w.anuncia("Binance Will Delist BBB, HEI on 2026-12-30", ha=60); k.r.t += 40; await volta(); k.r.t += 600; await volta(); ver("e vende as que a Binance retira", [y["moeda"] for y in r.abertas()] == ["BBB", "HEI"], r.d)
+    w.preco["XPL"] = 0.5; k.r.ate(0, 8.02); await volta(); p = k.b.d["plano"]["compras"]
+    ver("um pump numa moeda que está vendida a descoberto não se compra; os outros sim", [(y["moeda"], y["estado"], y["erro"]) for y in p] == [("BBB", "fora", "Está vendida a descoberto."), ("XPL", "fora", "Está vendida a descoberto."), ("CCC", "feito", "")], p)
+    k.r.ate(0, 12); await volta(); s = k.b.saldo(); total = s["total"]; ver("o que eles ganham conta para o tamanho das apostas", total > 1020 and not r.abertas() and s["livre"] < total, s)
+    k.l.sinais[k.dia + 1] = [("BBB", True)]; await k.dias(1); a = k.b.abertas()[-1]; ver("e a moeda fica outra vez livre para o bot, quando se compra de volta", a["moeda"] == "BBB" and abs(a["valor"] / (total * .02) - 1) < .06, a)
+    ver("o diário tem o que fizeram os três", all(any(y in n["texto"] for n in k.b.d["notas"]) for y in ("Comprei 20", "Vendi a descoberto a XPL", "A Binance vai retirar a BBB e a HEI", "Comprei de volta a HEI")), [n["texto"] for n in k.b.d["notas"]])
+    k.b.largar(x["id"]); await volta(); ver("fechar já serve para qualquer uma", x["porque"] == "à mão" and k.b.abertas())
+    k.c.c.d["dinheiro"] -= 400; await k.dias(1); ver("o travão da conta pára os três", k.b.d["travado"].startswith("A conta caiu") and not k.b.anda and "Não abro mais nada" in k.b.d["notas"][-2]["texto"], k.b.d["notas"][-2:])
+    k.b.mudar({"destravar": True}); k.l.vivas = 0; await k.dias(1); ver("o de não haver pumps só pára as compras deles", "Há um mês" in k.b.d["travado"] and k.b.anda and any("Não compro mais nenhuma destas" in n["texto"] for n in k.b.d["notas"][-3:]), k.b.d["notas"][-3:])
+    await k.b.recomecar(700); s = k.b.saldo(); ver("recomeçar limpa os três", s == {"total": 700, "livre": 700, "preso": 0, "aberto": 0} and not r.d["vendas"] and not d.d["vendas"], s)
+    # A comprar com o dinheiro que os outros já têm preso
+    k = Casa({"AAAUSDT": 1.0}); r = Retiradas(k.pasta, None, None, k.b, agora=k.r); k.b.juntar(r); r.d["vendas"].append({"id": "x", "moeda": "ZZZ", "estado": "aberta", "valor": 985.0, "ganho": 0.0}); k.l.sinais = {k.dia: [("AAA", True)]}; k.b.mudar({"ligado": True}); await k.b.volta()
+    ver("só compra com o que está livre", len(k.b.abertas()) == 1 and 13.5 < k.b.abertas()[0]["valor"] < 15 and k.b.saldo()["livre"] >= 0, k.b.d["plano"])
+
+
+async def juntos_ao_acaso(semente):
+    """Três meses com os três na mesma conta, com as mesmas moedas, respostas que faltam e a máquina a ir abaixo ao gravar qualquer um dos ficheiros"""
+    g = random.Random(semente); moedas = [f"C{i}" for i in range(10)]; k = Casa({f"{m}USDT": g.uniform(.01, 9) for m in moedas}); w = Retira(); w.sorte, w.falta = random.Random(semente + 1), g.choice([0, .05, .2])
+    w.preco = {"BTC": 80000.0}; w.tem_["aster"] = {m for m in moedas if g.random() < .8}; w.tem_["kraken"] = {m for m in moedas if g.random() < .5}; mal, morre, calmo, quedas, tudo = g.choice([0, .05]), g.choice([0, .01, .04]), [False], 0, {}
+    datas = sorted({(k.dia + g.randint(4, 85), g.choice(moedas), .3) for _ in range(25)}); gravar = Caderno.gravar; nome = f"os três ao acaso {semente}"
+
+    def falha(rota):
+        if not calmo[0] and g.random() < mal:
+            raise Erro("A Aster respondeu com o erro 503.")
+
+    def gravar_ou_morrer(self):
+        x = g.random()
+        if calmo[0] or x > morre:
+            return gravar(self)
+        if x < morre / 2:
+            gravar(self)
+        raise Morreu
+
+    def levantar():
+        while True:
+            try:
+                k.levantar(); tudo.update(r=Retiradas(k.pasta, w, w, k.b, agora=k.r), d=Desbloqueios(k.pasta, w, k.b, datas, agora=k.r)); k.b.juntar(tudo["r"], tudo["d"])
+                return
+            except Morreu:
+                pass
+    k.p.falha = falha; levantar(); k.b.d["ligado"], k.b.d["desde"] = True, 1; k.b.k.gravar(); Caderno.gravar = gravar_ou_morrer
+    try:
+        for _ in range(85):
+            if g.random() < .35:
+                k.l.sinais[k.dia + 1] = [(m, g.random() < .6) for m in g.sample(moedas, g.choice([1, 2, 3]))]
+            k.r.ate(1, 0.2)
+            for h in sorted([8.02, 8.05, *(g.uniform(.3, 23.9) for _ in range(9))]):
+                k.r.ate(0, h); w.t = k.r.t
+                if h != 8.02:
+                    m = g.choice(moedas); k.p.por(m + "USDT", k.p.preco(m + "USDT", k.r.t * 1000) * math.exp(g.gauss(0, .15) + (g.random() < .06) * g.choice([1.3, 2.1, -.8])))
+                    w.preco["BTC"] *= math.exp(g.gauss(0, .01))
+                    if g.random() < .06:
+                        w.anuncia(f"Binance Will Delist {', '.join(g.sample(moedas, g.randint(1, 3)))} on 2026-12-30", ha=g.choice([60, 700]))
+                for m in moedas:
+                    w.preco[m] = k.p.preco(m + "USDT", k.r.t * 1000)
+                for passo in range(3):
+                    for x in ("b", "r", "d"):
+                        antes = len(k.b.abertas()) + len(tudo["r"].abertas()) + len(tudo["d"].abertas())
+                        try:
+                            await (k.b if x == "b" else tudo[x]).volta()
+                        except Morreu:
+                            quedas += 1; levantar()
+                        except (Erro, asyncio.TimeoutError):
+                            pass
+                        abertas = [a["moeda"] for a in (*k.b.abertas(), *tudo["r"].abertas(), *tudo["d"].abertas())]; s = k.b.saldo(); tem = s["total"] - s["aberto"]
+                        ver(f"{nome}: nenhuma moeda tem duas posições", len(abertas) == len(set(abertas)), abertas)
+                        ver(f"{nome}: quando se abre alguma, o dinheiro chegava", len(abertas) <= antes or s["preso"] <= tem + 1e-6, s)
+                    k.r.t += 40 if passo else 600; w.t = k.r.t
+        calmo[0], w.falta = True, 0.0; levantar(); k.r.ate(12, 8.02)
+        for _ in range(40):
+            k.r.t += 61; w.t = k.r.t
+            for x in (k.b, tudo["r"], tudo["d"]):
+                await x.volta()
+        s, fechados = k.b.saldo(), sum(x["ganho"] for x in (*k.b.d["apostas"], *tudo["r"].d["vendas"], *tudo["d"].d["vendas"]) if x["estado"] == "fechada")
+        meio = sum(sum(y["qtd"] * (y["preco"] - a["preco"]) - y["comissao"] for y in a["saidas"]) + a["funding"] - a["comissao"] for a in k.b.abertas())
+        ver(f"{nome}: o dinheiro da conta é o do princípio, mais o que se ganhou em cada posição", k.bate_certo() and math.isclose(s["total"] - s["aberto"], 1000 + fechados + meio, abs_tol=1e-6) and not tudo["r"].abertas(), s, fechados, meio)
+        ids = [x["id"] for x in (*tudo["r"].d["vendas"], *tudo["d"].d["vendas"])]; ver(f"{nome}: cada venda uma vez só", len(ids) == len(set(ids)), ids)
+        return len(k.b.d["apostas"]), len(ids), quedas
+    finally:
+        Caderno.gravar = gravar
+
+
 async def ao_acaso(semente, falar=False):
     """Meses inventados, com tudo a falhar. No fim, sem falhas: as contas batem, cada sinal foi comprado uma vez, e cada aposta aberta tem as vendas postas."""
     g = random.Random(semente)
@@ -544,49 +641,38 @@ async def rotas():
         ver("e vai assinado para aquele serviço", json.loads(N.de_b64(dados))["aud"] == "https://fcm.googleapis.com" and partes[1] == j["chave"])
         longe.estado = 410; await s.empurra.mandar("outro")
         ver("um dispositivo que já não quer avisos sai da lista", not s.bot.d["inscritos"])
-        # Os pares de funding: estão ao lado, desligados, e têm o dinheiro deles
-        ver("os pares começam desligados", not j["pares"]["ligado"] and j["pares"]["total"] == 1000 and not j["pares"]["abertos"], j["pares"])
-        w = Mundo(); w.t, w.taxa = time.time(), {("bitstamp", "LINK"): 0.0004}; s.pares.p = w
-        await p("PUT", "/pares", {"ligado": True})
-        for _ in range(100):
-            await asyncio.sleep(0.05)
-            j = (await p("GET", ""))[1]
-            if j["pares"]["abertos"]:
-                break
-        ver("ligar os pares pela app abre o que há", [(x["moeda"], x["compra"], x["venda"]) for x in j["pares"]["abertos"]] == [("LINK", "kraken", "bitstamp")] and not j["pares"]["erro"] and j["ligado"], j["pares"])
-        # E as moedas que a Binance retira, também ao lado e desligadas
-        ver("as retiradas começam desligadas", not j["retiradas"]["ligado"] and j["retiradas"]["total"] == 1000 and not j["retiradas"]["abertas"], j["retiradas"])
-        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"HEI"}; w.anuncia("Binance Will Delist HEI on 2027-01-15", ha=660); s.retiradas.a = s.retiradas.s = w; s.retiradas.PASSO = 0.1; s.retiradas.PERGUNTA = 0
-        await p("PUT", "/retiradas", {"ligado": True})
-        for _ in range(100):
-            await asyncio.sleep(0.05)
-            j = (await p("GET", ""))[1]
-            if j["retiradas"]["abertas"]:
-                break
-        ver("ligá-las pela app vende o que há", [(x["moeda"], x["onde"]) for x in j["retiradas"]["abertas"]] == [("HEI", "aster")] and not j["retiradas"]["erro"] and j["pares"]["ligado"], j["retiradas"])
-        # E as que vão ter um grande desbloqueio
-        ver("os desbloqueios começam desligados, com as datas lidas", not j["desbloqueios"]["ligado"] and j["desbloqueios"]["total"] == 1000 and not j["desbloqueios"]["proximos"] and len(s.desbloqueios.datas) > 10, j["desbloqueios"])
-        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"XPL"}; w.preco["BTC"] = 80000.0; s.desbloqueios.s, s.desbloqueios.datas, s.desbloqueios.PASSO = w, [(int(w.t // 86400) + 7, "XPL", 0.63)], 0.1
-        await p("PUT", "/desbloqueios", {"ligado": True})
-        for _ in range(100):
-            await asyncio.sleep(0.05)
-            j = (await p("GET", ""))[1]
-            if j["desbloqueios"]["abertas"]:
-                break
-        ver("ligá-los pela app vende contra a Bitcoin", [(x["moeda"], x["onde"], round(x["btc"]["qtd"] * 80000)) for x in j["desbloqueios"]["abertas"]] == [("XPL", "aster", 50)] and not j["desbloqueios"]["erro"], j["desbloqueios"])
+        # As moedas que a Binance retira e as dos desbloqueios: ligadas com o bot, na mesma conta
+        ver("as retiradas e os desbloqueios vêm ligados, com as datas lidas", all(j[x]["ligado"] and not j[x]["abertas"] for x in ("retiradas", "desbloqueios")) and len(s.outros["desbloqueios"].datas) > 10 and j["versao"] == S.VERSAO and "pares" not in j, (j["retiradas"], j["desbloqueios"]))
+        s.bot.c.juntos = s.bot.juntos; ret, des = s.outros["retiradas"], s.outros["desbloqueios"]
+
+        async def ate(qual):
+            for _ in range(100):
+                await asyncio.sleep(0.05)
+                j = (await p("GET", ""))[1]
+                if j[qual]["abertas"]:
+                    break
+            return j
+        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"HEI"}; w.anuncia("Binance Will Delist HEI on 2027-01-15", ha=660); ret.a = ret.s = w; ret.PASSO = 0.1; ret.PERGUNTA = 0; ret.acorda.set(); j = await ate("retiradas")
+        ver("vende a que a Binance vai retirar", [(x["moeda"], x["onde"]) for x in j["retiradas"]["abertas"]] == [("HEI", "aster")] and not j["retiradas"]["erro"], j["retiradas"])
+        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"XPL"}; w.preco["BTC"] = 80000.0; des.s, des.datas, des.PASSO = w, [(int(w.t // 86400) + 7, "XPL", 0.63)], 0.1; des.acorda.set(); j = await ate("desbloqueios")
+        ver("e a do desbloqueio, contra a Bitcoin", [(x["moeda"], x["onde"], round(x["btc"]["qtd"] * 80000)) for x in j["desbloqueios"]["abertas"]] == [("XPL", "aster", 50)] and not j["desbloqueios"]["erro"], j["desbloqueios"])
+        ver("está tudo na mesma conta", 165 < j["conta"]["preso"] < 171 and 829 < j["conta"]["livre"] < 835 and 999 < j["conta"]["total"] < 1000, j["conta"])
+        e, j = await p("POST", "/vender", {"id": j["retiradas"]["abertas"][0]["id"]}); await asyncio.sleep(0.4); j = (await p("GET", ""))[1]; ver("fechar já uma delas, pela app", e == 200 and not j["retiradas"]["abertas"] and j["retiradas"]["fechadas"][0]["porque"] == "à mão", j["retiradas"])
+        ver("uma que não existe", (await p("POST", "/vender", {"id": "nada"}))[0] == 400)
+        e, j = await p("PUT", "/retiradas", {"ligado": False}); ver("desligar só as retiradas", e == 200 and not j["retiradas"]["ligado"] and j["desbloqueios"]["ligado"] and j["ligado"])
         e, j = await p("POST", "/recomecar", {"capital": 500})
         ver("recomeçar", e == 200 and j["capital"] == 500 and not j["abertas"] and (await p("POST", "/recomecar", {"capital": 5}))[0] == 400, j)
-        ver("e os pares também", j["pares"]["capital"] == 500 and not j["pares"]["abertos"] and j["pares"]["ligado"], j["pares"])
-        ver("e as retiradas", j["retiradas"]["capital"] == 500 and not j["retiradas"]["abertas"] and j["retiradas"]["ligado"], j["retiradas"])
-        ver("e os desbloqueios", j["desbloqueios"]["capital"] == 500 and not j["desbloqueios"]["abertas"] and j["desbloqueios"]["ligado"], j["desbloqueios"])
-    # Um ficheiro estragado, dos pares, das retiradas ou do bot, não deixa o servidor em baixo
-    for f in ("pares.json", "pares.bak", "retiradas.json", "retiradas.bak", "desbloqueios.json", "desbloqueios.bak"):
+        ver("limpa os três, e cada um fica como estava", not j["retiradas"]["fechadas"] and not j["desbloqueios"]["abertas"] and not j["retiradas"]["ligado"] and j["desbloqueios"]["ligado"], (j["retiradas"], j["desbloqueios"]))
+        r = await cli.put("/api/bot/pares", json={"ligado": True}, headers={"Authorization": "Bearer senha-certa"}); ver("os pares de funding já não se podem ligar", r.status in (404, 405) and "pares" not in (await p("GET", ""))[1], r.status)
+        r = await cli.get("/api/estado", headers={"Authorization": "Bearer senha-certa"}); ver("sem o Tailscale, não há endereço para os outros dispositivos", (await r.json())["endereco"] == ""); (Path(pasta) / "endereco").write_text("https://vps.exemplo.ts.net\n")
+        r = await cli.get("/api/estado", headers={"Authorization": "Bearer senha-certa"}); ver("com ele, diz qual é", (await r.json())["endereco"] == "https://vps.exemplo.ts.net")
+    # Um ficheiro estragado, das retiradas, dos desbloqueios ou do bot, não deixa o servidor em baixo. E o dos pares de funding, de um servidor antigo, já não interessa
+    for f in ("retiradas.json", "retiradas.bak", "desbloqueios.json", "desbloqueios.bak", "pares.json"):
         (Path(pasta) / f).write_text("{isto não é json")
     async with TestClient(TestServer(S.Servidor(S.Dados(pasta)).app())) as cli:
-        cab = {"Authorization": "Bearer senha-certa"}; x = await cli.get("/api/bot", headers=cab); j = await x.json(); y = await cli.put("/api/bot/pares", json={"ligado": True}, headers=cab)
-        ver("com o ficheiro dos pares estragado, o bot continua e diz-se porquê", x.status == 200 and j["capital"] == 500 and "pares.json" in j["pares"]["avaria"] and y.status == 400, j.get("pares"))
+        cab = {"Authorization": "Bearer senha-certa"}; x = await cli.get("/api/bot", headers=cab); j = await x.json()
         for k in ("retiradas", "desbloqueios"):
-            y = await cli.put(f"/api/bot/{k}", json={"ligado": True}, headers=cab); ver(f"e o ficheiro {k}.json também", f"{k}.json" in j[k]["avaria"] and y.status == 400, j.get(k))
+            y = await cli.put(f"/api/bot/{k}", json={"ligado": True}, headers=cab); ver(f"com o ficheiro {k}.json estragado, o bot continua e diz-se porquê", x.status == 200 and j["capital"] == 500 and f"{k}.json" in j[k]["avaria"] and y.status == 400, j.get(k))
     for f in ("bot.json", "bot.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     s = S.Servidor(S.Dados(pasta))
@@ -603,10 +689,13 @@ async def principal():
     await percurso()
     await niveis()
     await cuidados()
+    await juntos()
     await rotas()
     de, n = (int(x) for x in (sys.argv[1:3] + ["1", "60"][len(sys.argv) - 1:]))
     somas = [await ao_acaso(i) for i in range(de, de + n)]
     print(f"{sum(x for x, _ in somas)} apostas ao acaso, com {sum(x for _, x in somas)} quedas da máquina")
+    somas = [await juntos_ao_acaso(i) for i in range(de, de + max(1, n // 3))]
+    print(f"os três juntos: {sum(x[0] for x in somas)} apostas e {sum(x[1] for x in somas)} vendas ao acaso, com {sum(x[2] for x in somas)} quedas da máquina")
 
 
 if __name__ == "__main__":

@@ -46,10 +46,9 @@ serve cada ficheiro: lê-o antes de mexer.
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
 - `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
-- `servidor/testes/teste_pares.py` prova os pares de funding contra três corretoras a fingir: em meses ao acaso, com respostas que faltam e a máquina a ir abaixo, o
-  funding contado tem de ser o que se cobrou.
 - `servidor/testes/teste_desbloqueios.py` prova as vendas antes dos desbloqueios: os dias de abrir e de fechar, os dois lados, e meses ao acaso em que o funding tem de ser o que se cobrou.
 - `servidor/testes/teste_retiradas.py` prova as vendas das moedas que a Binance retira: que anúncios contam, a espera, e semanas ao acaso em que cada moeda só se pode vender uma vez.
+- `testes/ecra/telemovel.py` prova que um telemóvel fica igual ao PC com um código só (a conta e o bot), com o servidor a sério, um GitHub a fingir (`testes/ecra/github.py`) e uma câmara a fingir.
 - O Chrome pergunta à pessoa antes de deixar a app falar com o servidor (`autorizacao`, em `js/servidor.js`), mas nunca a uma app servida em localhost: só
   se vê no endereço publicado. `testes/ecra/autorizacao.py` finge esse endereço e as respostas dele.
 - Um pedido novo do dono merece uma prova que o confirme, para não se perder numa mudança a seguir.
@@ -101,15 +100,16 @@ serve cada ficheiro: lê-o antes de mexer.
   (`pede`): mudar isso também é uma decisão do dono.
 - As regras da estratégia (`servidor/estrategia.py`) são as que foram testadas em meses passados. Mudar um número ali é mudar a estratégia: só com um teste
   novo que o justifique.
-- Os pares de funding (`servidor/pares.py`), de ações (o token contra o futuro, na Kraken) e de moedas, são só a fingir, e têm dinheiro à parte. Com dinheiro
-  verdadeiro seriam duas ordens ao mesmo tempo: é uma decisão do dono, com confirmação de cada par. Não têm alavancagem de propósito: a 2x, uma queda como a de 10 de outubro de 2025 liquidava uma das pernas.
-- As vendas antes dos grandes desbloqueios (`servidor/desbloqueios.py`) são só a fingir, com dinheiro à parte. A Bitcoin do outro lado não se tira: sem ela a regra perdia nos anos em que
+- O bot faz três coisas ao mesmo tempo e na mesma conta: os pumps, os desbloqueios e as retiradas. O dinheiro é um só (`saldo`, em `servidor/aster.py`), a mesma moeda nunca tem duas posições
+  (`ocupada`, em `servidor/bot.py`), e uma queda de 25 % pára as três (`anda`). Os pumps são a razão de ele existir: o resto usa o dinheiro que eles deixam livre.
+- Ganhar só com o funding saiu a 31 de dezembro de 2026, porque o dono não a quer no bot. Não é para voltar, nem desligada, sem ele pedir. O que se aprendeu está em `notas/so-com-o-funding.md`.
+- As vendas antes dos grandes desbloqueios (`servidor/desbloqueios.py`) são só a fingir. A Bitcoin do outro lado não se tira: sem ela a regra perdia nos anos em que
   tudo subia. Com dinheiro verdadeiro seriam duas ordens ao mesmo tempo, e é uma decisão do dono, com confirmação de cada uma: as datas sabem-se com tempo, dá para perguntar.
-- As moedas que a Binance retira (`servidor/retiradas.py`) também são só a fingir, com dinheiro à parte. A regra foi provada tal como está: dez minutos de espera e seis horas vendida.
+- As moedas que a Binance retira (`servidor/retiradas.py`) também são só a fingir. A regra foi provada tal como está: dez minutos de espera e seis horas vendida.
   Vender logo dá quase o mesmo em média, mas apanha as que disparam primeiro (a LEVER subiu 87 % em dois minutos). Só resulta desde o fim de 2024: nos anúncios de 2022 a setembro de 2024
   não deu nada. Antes de pensar em dinheiro verdadeiro, ver se continuou.
 - Ao provar com velas uma coisa que acontece a uma hora certa, o preço é o do minuto a seguir: o princípio do minuto em que saiu a notícia ainda é de antes dela, e dá um ganho que não existe.
-- Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que essa liquidação
+- Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que uma liquidação
   escapou à primeira. E em mercados com pouca gente, as velas de negócios enganam: um negócio feito a um mau preço parece uma diferença entre corretoras que dava
   para apanhar. Aí provam-se as contas com o preço de referência (`charts/v1/mark` e `spot`, na Kraken) ou com os livros em direto.
 - `dados/desbloqueios.json` refaz-se com `python3 ferramentas/desbloqueios.py` (dez segundos, mas são 500 MB): convém fazê-lo a cada versão nova, porque as moedas novas não estão lá.
@@ -121,12 +121,6 @@ serve cada ficheiro: lê-o antes de mexer.
 
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
-- Kraken, futuros de ações (`PF_NVDAXUSD`…): desde julho de 2026 quem está comprado paga sempre, 10 a 30 % por ano. Os tokens (`NVDAxUSD`, em `api.kraken.com`, com
-  `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e dez deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
-  para o futuro umas horas e acerta-o. O preço de referência do futuro segue o token, mesmo com a bolsa fechada: se o token se afastar da ação, as duas pernas mexem-se
-  por igual. Se os dólares da conta não cobrirem o que os futuros vendidos estão a perder, a Kraken cobra
-  0,0025 % por hora sobre o que falta (até 100 mil dólares; `JURO`, em `servidor/pares.py`), e 0,5 % para trocar o token por dólares. Para a versão a sério: passar o token para a carteira dos futuros (`WalletTransfer`) só pede a permissão de consultar; trazê-lo de volta pede-se na API
-  dos futuros, e falta ver com que permissão, porque as chaves daqui não podem levantar.
 - Anúncios da Binance (`servidor/retiradas.py`): a página dela dá-os sem chave, com o milissegundo em que saíram. Nos futuros, o título diz muitas vezes só "Multiple", e os nomes estão no
   texto. Os títulos têm escritas diferentes (margem, empréstimos, COIN-M, TradFi), e só dois tipos mexem o preço: o fim de uma moeda à vista, e o fim de um contrato em dólares.
   Não mexem: tirar um par, mudar a alavancagem ou a garantia, e abrir uma moeda à vista ou nos futuros (aí o preço salta logo, e depois não há nada). Os avisos da Coinbase (`status.exchange.coinbase.com`)

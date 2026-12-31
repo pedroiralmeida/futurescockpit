@@ -62,9 +62,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
   estiver aberto) e só sai da app quando já não houver nada para trás.
 - **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
   livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
-  fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. À parte, também com dinheiro a fingir,
-  ganha só com o funding (a mesma coisa comprada num lado e vendida no outro), e vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance
-  anuncia que vai retirar. As regras estão mais abaixo.
+  fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. Ao mesmo tempo, e com o mesmo dinheiro,
+  vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance anuncia que vai retirar. As regras estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -80,6 +79,16 @@ Não há nada para compilar: são ficheiros HTML, CSS e JavaScript servidos tal 
 Corre no servidor (`servidor/bot.py`), e não precisa de conta em corretora nenhuma: a conta é a fingir. Compra e vende nos livros de ordens que a Aster
 tem nesse instante, com os mínimos, as comissões e o funding dela, e as vendas só contam quando o preço passa mesmo por elas.
 
+Faz três coisas ao mesmo tempo, com o mesmo dinheiro: compra **pumps**, que é para isso que existe, e vende a descoberto **antes dos grandes desbloqueios** e **as moedas que a Binance
+retira**. Estas duas usam o dinheiro que os pumps deixam livre, e cada uma pode desligar-se à parte.
+
+- **O que se ganhou em juntá-las.** O código, tal como está aqui, repetiu os quinze meses de outubro de 2025 a dezembro de 2026 com as três na mesma conta. Só com os pumps, a conta passava a 3,5
+  vezes o que era; com as três, a 4,7. A maior queda passou de 12 % para 13 %. Usava em média 42 % do dinheiro, 90 % no pior dia, e nunca faltou para um pump. Foi com esses meses que as
+  regras se escolheram: não dizem o que vai render.
+- **O que têm em comum.** Os tamanhos saem do total da conta. Uma moeda que uma delas tenha comprada ou vendida, as outras não lhe tocam. Desligar o bot desliga as três, e recomeçar limpa-as todas.
+
+**Os pumps** (`servidor/bot.py` e `servidor/estrategia.py`).
+
 - **Que moedas.** As que não têm mercado à vista na Binance, estão no Binance Alpha, mexem sem seguir a Bitcoin e têm os futuros mais caros do que o
   índice. Valem entre 3 e 200 milhões de dólares e têm futuros há mais de um mês.
 - **Quando compra.** Todos os dias às 08:00 UTC, as que explodiram desde a véspera: uma vela de uma hora a subir 10 % ou mais, com 30 vezes o volume
@@ -87,36 +96,16 @@ tem nesse instante, com os mínimos, as comissões e o funding dela, e as vendas
 - **Quando vende.** Metade no primeiro nível de Fibonacci a partir de +200 % e metade no primeiro a partir de +500 %, meio por cento antes de cada um. Os
   níveis medem-se na subida que levou à compra, e vão muito para lá de 8. Também se pode escolher +200 % e +500 % certos. Às 08:00 UTC vende as que
   estiverem abaixo de −50 % e as que já tiverem 60 dias.
-- **O travão.** Deixa de comprar se a conta cair 25 % desde o máximo, ou se passar um mês sem nenhuma destas moedas dobrar em três dias.
+- **O travão.** Se a conta cair 25 % desde o máximo, não abre mais nada, nem pumps nem o resto. Se passar um mês sem nenhuma destas moedas dobrar em três dias, deixa só de comprar pumps.
 - **Como foi provado.** O código do bot, tal como está aqui, repetiu dia a dia os preços de outubro de 2025 a dezembro de 2026. Foi com esses meses que a
   regra se escolheu, por isso o que rendeu neles não diz o que vai render: é para isso que serve a conta a fingir.
 
-**Só com o funding** (`servidor/pares.py`). Tem o dinheiro dele, também a fingir, e vem desligado. O funding é a taxa que quem está do lado com mais gente paga
-a quem está do outro, e cada corretora tem a sua.
-
-- **O que faz.** O que o preço tira a uma perna dá-o à outra, e fica o funding. Há duas maneiras, e a primeira vai à frente:
-  - **Ações.** Compra a ação em token na Kraken, à vista, que não paga funding, e vende lá o futuro dela, em que quem está comprado paga.
-  - **Moedas.** Compra o futuro de uma moeda grande numa corretora e vende a mesma quantidade noutra, onde quem está comprado paga mais. Usa a Kraken, a Bitstamp e
-    a Hyperliquid, com as moedas que a Bitstamp tem em futuros.
-- **Quando.** Vê de oito em oito horas, depois de todas cobrarem. Abre uma ação se o funding dos últimos catorze dias passar de 5 % por ano, e fecha quando ele
-  acabar. Nos lugares que sobrarem abre uma moeda, se a diferença dos últimos sete dias passar de 0,4 % e o preço for o mesmo nas duas; fecha quando essa diferença
-  acaba, aos 90 dias, ou se o preço subir 50 %. São até cinco ao mesmo tempo: uma ação leva 19 % do dinheiro, e uma moeda 9 % em cada perna.
-- **Sem alavancagem.** Nas ações, a Kraken aceita o próprio token como garantia do futuro, e ele sobe com o preço. Mas se as ações subirem todas e os dólares da
-  conta não cobrirem a perda dos futuros, ela cobra juros sobre o que falta (0,0025 % por hora), e isso também se desconta. Nas moedas, cada perna tem de margem tudo o que
-  vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a XRP a 10 de outubro de 2025: uma perna era liquidada em
-  baixo, e a outra ficava sozinha na subida.
-- **Como foi provado.** O código, tal como está aqui, repetiu o que elas cobraram, com comissões e derrapagem. De julho a dezembro de 2026 deu uns 21 % por ano, com
-  quedas até 0,5 % vistas de hora a hora, quase tudo das ações (sem a GLD, que entrou depois); mas tem vindo a descer, e nos últimos dois meses foram 14 %. De março a junho, quando os futuros de ações ainda se negociavam
-  pouco, 11 %. Só com moedas, uns 7 % por ano desde outubro de 2025. Foi com esses meses que as regras se escolheram.
-- **O que falta para ser a sério.** Os futuros e os tokens de ações estão na lista da Kraken para o Espaço Económico Europeu, mas é cada conta que diz se os tem. E as
-  ordens dos tokens ainda não estão no servidor.
-
-**Antes dos grandes desbloqueios** (`servidor/desbloqueios.py`). Tem o dinheiro dele, a fingir, e vem desligado. Muitas moedas têm datas marcadas em que saem de uma vez as da equipa,
+**Antes dos grandes desbloqueios** (`servidor/desbloqueios.py`). Muitas moedas têm datas marcadas em que saem de uma vez as da equipa,
 dos investidores ou dos prémios, e na semana antes o preço costuma cair mais do que o das outras.
 
 - **O que faz.** Sete dias antes vende a moeda a descoberto e compra o mesmo valor de Bitcoin, na mesma corretora: o que o mercado todo sobe ou desce fica quase anulado, e conta o que a
   moeda cair a mais. No dia, às 00:00 UTC, fecha as duas. Só entra se forem para o mercado pelo menos 10 % das moedas que já tinham saído. As que vão para a fundação não contam.
-- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar. Põe 5 % do dinheiro em cada lado, sem alavancagem, e fecha logo se a moeda subir 50 %.
+- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar. Põe 5 % da conta em cada lado, sem alavancagem, e fecha logo se a moeda subir 50 %.
 - **As datas.** Estão em `dados/desbloqueios.json`, e vêm dos calendários da DefiLlama. `python3 ferramentas/desbloqueios.py` refaz a lista. A aba mostra as próximas. As
   percentagens não são iguais às de outras páginas: cada uma conta as moedas à sua maneira.
 - **Como foi provado.** O código, tal como está aqui, repetiu 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 6 % por caso já com
@@ -125,12 +114,12 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
 - **O que pode correr mal.** Uma em cada vinte e cinco sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
   hoje: uma equipa pode mudá-las. Em muitas destas moedas a Aster tem pouca gente: serve para valores pequenos.
 
-**Moedas que a Binance retira** (`servidor/retiradas.py`). Também tem o dinheiro dele, a fingir, e vem desligado.
+**Moedas que a Binance retira** (`servidor/retiradas.py`).
 
 - **O que faz.** Quando a Binance anuncia que vai deixar de ter uma moeda, nos futuros ou à vista, o preço cai logo e costuma continuar a cair durante horas. O bot lê a
   página de anúncios dela, espera dez minutos, vende a moeda a descoberto e compra-a de volta seis horas depois. Não conta os da margem, dos empréstimos, dos pares à
   vista de uma moeda que fica, nem dos futuros de ações.
-- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar, com os livros de ordens delas. Põe 5 % do dinheiro em cada uma, sem
+- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar, com os livros de ordens delas. Põe 5 % da conta em cada uma, sem
   alavancagem, e dez ao mesmo tempo no máximo. Compra logo de volta se o preço subir 50 %.
 - **Porque é que espera.** Nos primeiros minutos há moedas que disparam antes de cair: em 2025 três subiram mais de 50 %. Com dez minutos o ganho fica quase o mesmo, e o
   preço sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade.
@@ -142,7 +131,9 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
 - **O que convém saber.** Nessas horas há pouca gente a comprar: serve para valores pequenos.
 
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
-`servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
+`servidor/bot.py`), e as vendas a descoberto não se fazem (`anda`). E ainda não há ligação a uma conta verdadeira da Aster.
+
+Uma ideia que já cá esteve e saiu, ganhar só com o funding, está em [notas/so-com-o-funding.md](notas/so-com-o-funding.md).
 
 ## A mesma conta em todo o lado
 
@@ -150,9 +141,18 @@ As posições, as ordens, os saldos, as favoritas, as preferências e os desenho
 qualquer browser. Ficam num ficheiro (`futurescockpit.json`) de um repositório **privado** teu do GitHub, num ramo só dele.
 
 - Se nesse browser já ligaste a Forja a um repositório privado, a app usa a mesma ligação sozinha.
-- Nos outros: num dispositivo já ligado, **Conta → Ligar outro dispositivo**. Lê o código com a câmara do telemóvel, ou copia a ligação
-  e abre-a no outro browser. Essa ligação leva a chave do repositório: não a mandes a ninguém.
+- Nos outros: num dispositivo já ligado, **Conta → Ligar outro dispositivo**. No telemóvel, abre a app e, em Bot ou em Conta, carrega em **Ler o código**: lê-o com a câmara,
+  dentro da app. Noutro PC, copia a ligação e abre-a no browser. Essa ligação leva a chave do repositório e a senha do servidor: não a mandes a ninguém.
 - Se ainda não ligaste nenhum: **Conta → Ligar este dispositivo → Liga com um token do GitHub**.
+
+**O bot** não vai para esse ficheiro: está no teu servidor, e cada dispositivo tem de lá chegar. O PC consegue pela janela do `ssh`; os outros precisam do Tailscale, uma rede
+privada só entre os teus aparelhos.
+
+1. No VPS, na pasta do projeto: `sudo bash servidor/instalar.sh --telemovel`. Aparece uma ligação para entrares com a tua conta.
+2. No telemóvel, instala a app Tailscale e entra com a mesma conta.
+3. No PC, **Conta → Ligar outro dispositivo**, e lê o código com a app do telemóvel. Vai lá a conta e o bot.
+
+Com o Tailscale também no PC, a janela do `ssh` deixa de ser precisa: em Conta, "Sem a janela do ssh", carrega em **Usar**.
 
 O que muda num dispositivo chega aos outros em cerca de dez segundos. Antes de executar uma ordem, um stop ou um alvo, a app confirma se
 outro dispositivo não mudou nada entretanto, e a mesma ordem vista por dois dispositivos só conta uma vez.
@@ -174,6 +174,16 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.16
+
+- **O bot faz três coisas ao mesmo tempo, com o mesmo dinheiro.** As vendas antes dos grandes desbloqueios e as das moedas que a Binance retira passam a ser do bot: andam quando ele está ligado,
+  usam o dinheiro que os pumps deixam livre, e contam na mesma conta. As posições dos três aparecem numa lista só, e as fechadas também. Cada uma pode desligar-se à parte, e qualquer posição pode
+  fechar-se na app.
+- **Só com o funding saiu**, da app e do servidor. Ficou uma nota com o que se aprendeu, em [notas/so-com-o-funding.md](notas/so-com-o-funding.md).
+- **O bot no telemóvel com um código só.** "Ligar outro dispositivo" passa a levar também a ligação ao servidor, e o telemóvel lê o código dentro da app. Antes, com a câmara dele, a ligação
+  abria no browser que o telemóvel tivesse escolhido, e a conta podia ficar no sítio errado.
+- **Servidor 2.2**: as três coisas na mesma conta. O instalador trata do Tailscale com `--telemovel`. Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.15
 
@@ -442,11 +452,12 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 | `css/app.css`, `fonts/` | O visual: as cores do tema (no princípio do ficheiro), a disposição de cada ecrã e a letra |
 | `js/instalar.js`, `manifest.webmanifest`, `imagens/` | Instalar a app: o botão, os atalhos do ícone, as imagens da janela de instalação, e a janela separada do Chrome |
 | `js/loja.js`, `js/copia.js` | O que fica guardado (preferências, desenhos, simulação), e a segunda cópia |
-| `js/sincronizar.js`, `js/qr.js` | A cópia entre dispositivos e o código para os ligar |
+| `js/sincronizar.js`, `js/qr.js`, `js/ler-codigo.js` | A cópia entre dispositivos, o código para os ligar, e a câmara que o lê |
 | `js/arranque.js` | Corre antes de tudo o resto: o que se vê se a app não abrir |
 | `js/atualizar.js`, `sw.js` | Procurar e instalar versões novas; guardar a app no dispositivo, e voltar à versão anterior se a nova não abrir |
 | `dados/mercados.json` | Que moedas há em cada corretora. Refaz-se com `node ferramentas/mercados.mjs` |
-| `servidor/` | O servidor das ordens verdadeiras (Python) |
+| `servidor/` | O servidor das ordens verdadeiras e do bot (Python) |
+| `notas/` | Ideias que se provaram e se puseram de lado, com o que se aprendeu |
 
 ## Mudar alguma coisa
 

@@ -1,15 +1,17 @@
-"""Vender a descoberto as moedas que a Binance anuncia que vai retirar, com dinheiro a fingir.
+"""O bot também vende a descoberto as moedas que a Binance anuncia que vai retirar. Só com dinheiro a fingir.
 
 Quando a Binance diz que vai deixar de ter uma moeda, nos futuros ou à vista, o preço cai logo, e continua a cair nas horas seguintes: quem a tem lá tem de sair.
 
   vende    dez minutos depois do anúncio, as que houver na Aster, na Hyperliquid ou na Kraken: 5 % da conta em cada uma, sem alavancagem.
   compra   seis horas depois, ou antes se o preço subir 50 %.
 
+A conta é a mesma das apostas nos pumps (o 'saldo', em aster.py): os tamanhos saem do total, e só se vende com o dinheiro que está livre. Anda com o bot ligado, e pode desligar-se à parte.
+
 Os dez minutos são de propósito. Nos primeiros há moedas que disparam antes de cair (a LEVER, a ALPHA e a FLM, em 2025, subiram mais de 50 %): esperar tira pouco ao ganho, e o preço
-sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade. O dinheiro é à parte do das apostas nos pumps, e também é a fingir.
+sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade.
 
 A regra foi provada com os anúncios de outubro de 2024 a dezembro de 2026, minuto a minuto: 98 moedas em 40 dias, 10 % por moeda já com custos, e ganho em três de cada quatro; as mesmas
-moedas noutros dias não davam nada. Com os preços da própria Aster e da própria Kraken foram 64 moedas e 8 %. Nos anúncios mais antigos, de 2022 a setembro de 2024 (39 moedas), não ganhou
+moedas noutros dias não davam nada. Com os preços da própria Aster e da própria Kraken foram 63 moedas e 8 %. Nos anúncios mais antigos, de 2022 a setembro de 2024 (39 moedas), não ganhou
 nem perdeu: é uma coisa dos últimos dois anos, e pode acabar. Os anúncios da OKX e da KuCoin não têm este efeito, nem a etiqueta de vigia da Binance. Mudar um número é mudar a estratégia.
 """
 import asyncio
@@ -20,8 +22,8 @@ import time
 from pathlib import Path
 
 from aster import HORA_MS, Caderno, separar
-from corretoras import MERCADOS, REDE, Erro
-from pares import executar, meio
+from corretoras import REDE, Erro
+from precos import executar, meio
 
 log = logging.getLogger("cockpit")
 PARTE, MAXIMO = 0.05, 10  # a parte da conta em cada moeda, e quantas ao mesmo tempo
@@ -31,7 +33,7 @@ SUBIU, LARGO = 0.50, 0.05  # a subida que faz fechar antes; e a partir de que di
 ONDE = ("aster", "hyperliquid", "kraken")  # por esta ordem: na Aster estão quase todas
 TAXAS = {"aster": 0.0004, "hyperliquid": 0.00045, "kraken": 0.0005}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
 NUNCA = {"BTC", "ETH", "BNB", "SOL", "XRP", "USDC", "USDT"}  # se aparecerem num anúncio destes, foi o texto que se leu mal
-VAZIO = {"ligado": False, "desde": 0, "capital": 1000.0, "vistos": [], "espera": [], "anuncios": [], "vendas": []}
+VAZIO = {"ligado": True, "vistos": [], "espera": [], "anuncios": [], "vendas": []}
 
 
 def quais(titulo, texto=""):
@@ -80,46 +82,19 @@ class Anuncios:
             return corpo
 
 
-class Sitios:
-    """Os livros e o funding das três corretoras, com os preços sempre por uma moeda"""
-
-    def __init__(self, aster, precos):
-        self.aster, self.precos = aster, precos
-
-    async def na_aster(self, moeda):
-        return next(((s, r["e"]) for s, r in (await self.aster.regras()).items() if r["moeda"] == moeda and r["aberto"]), None)
-
-    async def tem(self, c, moeda):
-        return bool(await self.na_aster(moeda)) if c == "aster" else moeda in MERCADOS[c]
-
-    async def livro(self, c, moeda):
-        if c != "aster":
-            return await self.precos.livro(c, moeda)
-        s, e = await self.na_aster(moeda) or (None, 1)
-        if not s:
-            raise Erro(f"A Aster já não tem a {moeda}.")
-        l = {q: [(p / e, n * e) for p, n in v] for q, v in (await self.aster.livro(s)).items()}
-        if not l["compras"] or not l["vendas"]:
-            raise Erro(f"Não há ordens de {moeda}.")
-        return l
-
-    async def funding(self, c, moeda, de, ate):
-        """[(quando, taxa)] do que se cobrou entre os dois instantes. Positiva: quem vendeu recebe."""
-        if c == "aster":
-            s = await self.na_aster(moeda)
-            return [(t, x) for t, x in await self.aster.funding(s[0], de + 1, ate)] if s else []
-        return [(t, x) for t, x in await self.precos.funding(c, moeda, de) if t <= ate]
-
-
 class Retiradas:
     FICHEIRO = "retiradas.json"
-    PASSO, PERGUNTA = 10, 30  # segundos entre voltas, e entre duas perguntas à Binance
+    PASSO, PERGUNTA = 10, 120  # segundos entre voltas, e entre duas perguntas à Binance: como só se vende aos dez minutos, não é preciso perguntar mais vezes
     CALADA = 24  # horas sem conseguir ver o preço, depois da hora de fechar, até se dar por fechada ao último que se viu
 
-    def __init__(self, pasta, anuncios, sitios, agora=time.time, avisar=None):
+    def __init__(self, pasta, anuncios, sitios, bot, agora=time.time):
         self.k = Caderno(Path(pasta) / self.FICHEIRO, VAZIO)
-        self.a, self.s, self.agora, self.avisar = anuncios, sitios, agora, avisar
+        self.a, self.s, self.bot, self.agora = anuncios, sitios, bot, agora
         self.trinco, self.acorda, self.erro, self.perguntou = asyncio.Lock(), asyncio.Event(), "", 0.0
+        if self.d.pop("capital", None) is not None:  # até ao servidor 2.1 tinha o dinheiro dela, e vinha desligada
+            self.d.pop("desde", None)
+            self.d["ligado"] = True
+            self.k.gravar()
 
     @property
     def d(self):
@@ -128,11 +103,24 @@ class Retiradas:
     def ms(self):
         return int(self.agora() * 1000)
 
+    def anda(self):
+        return self.d["ligado"] and self.bot.anda
+
     def abertas(self):
         return [x for x in self.d["vendas"] if x["estado"] == "aberta"]
 
-    def total(self):
-        return self.d["capital"] + sum(x["ganho"] for x in self.d["vendas"])
+    # O que a conta precisa de saber (ver o 'saldo', em aster.py)
+    def preso(self):
+        """Sem alavancagem, é o que valia o que se vendeu, mais a Bitcoin que se comprou com isso (nos desbloqueios)"""
+        return sum(x["valor"] + (x["btc"]["qtd"] * x["btc"]["preco"] if "btc" in x else 0.0) for x in self.abertas())
+
+    def ganho(self, estado):
+        return sum(x["ganho"] for x in self.d["vendas"] if x["estado"] == estado)
+
+    def tamanho(self, total, pernas=1):
+        """Quanto vender: 5 % da conta, ou o que houver livre se for pelo menos metade disso. Zero se não chegar."""
+        quer, ha = total * PARTE, self.bot.saldo()["livre"] * 0.995 / pernas
+        return min(quer, ha) if ha >= quer / 2 else 0.0
 
     # ---------- As voltas ----------
     async def andar(self):
@@ -152,11 +140,14 @@ class Retiradas:
                 pass
 
     async def volta(self):
-        if not self.d["desde"] or not (self.d["ligado"] or self.abertas()):
+        if not self.anda() and self.d["espera"]:  # desligou-se com um anúncio à espera
+            self.d["espera"] = []
+            self.k.gravar()
+        if not (self.anda() or self.abertas()):
             return
         async with self.trinco:
             await self.acompanhar()  # primeiro o que já se viu: não depende de a Binance responder
-            if self.d["ligado"]:
+            if self.anda():
                 await self.vender()
                 if self.agora() - self.perguntou >= self.PERGUNTA:
                     self.perguntou = self.agora()
@@ -172,11 +163,9 @@ class Retiradas:
                 if texto is False:  # fica por ver, e tenta-se outra vez na próxima pergunta
                     falta = True
                     continue
-                if (moedas := quais(titulo, texto)) and d["ligado"]:
+                if (moedas := quais(titulo, texto)) and self.anda():
                     d["espera"].append({"t": quando, "titulo": titulo, "moedas": moedas, "faltam": moedas, "vendidas": [], "fora": {}})
-                    log.info("retiradas: %s: %s", titulo, moedas)
-                    if self.avisar:
-                        self.avisar(f"A Binance vai retirar {juntar(moedas)}.")
+                    self.bot.disse(f"A Binance vai retirar {enumerar(moedas)}.")
             d["vistos"] = [*d["vistos"][-199:], codigo]
         if novos:
             self.k.gravar()
@@ -203,7 +192,7 @@ class Retiradas:
             if not a["faltam"] and a in self.d["espera"]:
                 self.d["espera"].remove(a)
                 self.d["anuncios"] = [*self.d["anuncios"][-19:], a]
-                log.info("retiradas: %s: vendi %s", a["titulo"], a["vendidas"] or "nada")
+                self.bot.disse(f"Vendi a descoberto {enumerar(a['vendidas'])}." if a["vendidas"] else "Das que a Binance vai retirar, não vendi nenhuma.", False)
             self.k.gravar()
 
     async def vender_estas(self, a):
@@ -211,13 +200,14 @@ class Retiradas:
         async def livro(c, m):
             return await self.s.livro(c, m) if await self.s.tem(c, m) else None
         livros = await asyncio.gather(*(self.tentar(livro(c, m)) for m in a["faltam"] for c in ONDE))
-        if a not in self.d["espera"]:  # desligou-se enquanto elas respondiam
-            return []
-        tem, parte, faltam = {x["moeda"] for x in self.d["vendas"] if x["estado"] == "aberta" or self.ms() - x["t"] < REPETE}, self.total() * PARTE, []
+        if not self.anda():  # desligou-se enquanto elas respondiam
+            return a["faltam"]
+        faltam, ha_pouco, total = [], {x["moeda"] for x in self.d["vendas"] if self.ms() - x["t"] < REPETE}, self.bot.saldo()["total"]
         for i, m in enumerate(a["faltam"]):
-            nela = livros[i * len(ONDE):][:len(ONDE)]
-            if m in tem or len(self.abertas()) >= MAXIMO:
-                a["fora"][m] = "já a tinha vendido há pouco" if m in tem else f"já havia {MAXIMO} vendidas"
+            nela, parte = livros[i * len(ONDE):][:len(ONDE)], self.tamanho(total)
+            fora = "já a tinha vendido há pouco" if m in ha_pouco else self.bot.ocupada(m) or (f"já havia {MAXIMO} vendidas" if len(self.abertas()) >= MAXIMO else "" if parte else "não havia dinheiro livre")
+            if fora:
+                a["fora"][m] = fora
                 continue
             for c, l in zip(ONDE, nela):
                 if not l or l["vendas"][0][0] / l["compras"][0][0] - 1 > LARGO:
@@ -247,13 +237,14 @@ class Retiradas:
                 x["agora"] = meio(l)
                 self.contas(x, px)
             acabou = agora - x["t"] >= FICA
-            if px and (acabou or px >= x["preco"] * (1 + SUBIU)):
+            subiu, a_mao = px and px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
+            if px and (acabou or subiu or a_mao):
                 f = await self.tentar(self.s.funding(x["onde"], x["moeda"], x["contado"], agora))
-                if f is False and agora - x["t"] < FICA + HORA_MS and not px >= x["preco"] * (1 + SUBIU):
-                    continue  # o funding destas seis horas ainda pode vir: tenta-se durante uma hora
+                if f is False and not subiu and agora < (a_mao + ESPERA if a_mao else x["t"] + FICA + HORA_MS):
+                    continue  # o funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
                 x["funding"] += sum(t for _, t in f or []) * x["qtd"] * px
                 x["contado"] = agora
-                self.fechar(x, "horas" if acabou else "subiu", px)
+                self.fechar(x, "à mão" if a_mao else "horas" if acabou else "subiu", px)
             elif acabou and agora - x["t"] >= FICA + self.CALADA * HORA_MS:
                 self.fechar(x, "calada", x["fecho"])
 
@@ -271,33 +262,38 @@ class Retiradas:
     def arrumar(self, x, porque):
         x.update(estado="fechada", fim=self.ms(), porque=porque)
         self.k.gravar()
-        log.info("%s: comprei de volta %s (%s) com %+.2f $", type(self).__name__.lower(), x["moeda"], porque, x["ganho"])
-        if self.avisar:
-            self.avisar(f"Comprei de volta a {x['moeda']}, a fingir: {x['ganho'] / x['valor'] * 100:+.1f} %.".replace("-", "−").replace(".", ",", 1))
+        self.bot.disse(f"Comprei de volta a {x['moeda']}: {x['ganho'] / x['valor'] * 100:+.1f} %.".replace("-", "−").replace(".", ",", 1))
 
     # ---------- O que a app pede ----------
     def mudar(self, j):
         if "ligado" in j and bool(j["ligado"]) != self.d["ligado"]:
-            self.d["ligado"], self.d["desde"], self.d["espera"], self.perguntou = bool(j["ligado"]), self.d["desde"] or self.ms(), [], 0.0
-            self.erro = ""
+            self.d["ligado"], self.d["espera"], self.perguntou, self.erro = bool(j["ligado"]), [], 0.0, ""
             self.k.gravar()
         self.acorda.set()
 
-    async def recomecar(self, capital):
+    def largar(self, id):
+        """Comprar já de volta, porque alguém o pediu na app. Diz se era uma destas."""
+        x = next((x for x in self.abertas() if x["id"] == id), None)
+        if x and not x.get("a_sair"):
+            x["a_sair"] = self.ms()
+            self.k.gravar()
+        self.acorda.set()
+        return bool(x)
+
+    async def recomecar(self):
         async with self.trinco:
-            ligado, vistos = self.d["ligado"], self.d["vistos"]
-            self.k.recomecar({"capital": float(capital), "ligado": ligado, "desde": self.ms() if ligado else 0, "vistos": vistos})  # os anúncios já vistos não voltam a contar
+            self.k.recomecar({k: self.d[k] for k in ("ligado", "vistos")})  # os anúncios já vistos não voltam a contar
             self.erro = ""
         self.acorda.set()
 
     def resumo(self):
         d, fechadas = self.d, [x for x in self.d["vendas"] if x["estado"] == "fechada"]
-        return {**{k: d[k] for k in ("ligado", "desde", "capital")}, "total": self.total(), "erro": self.erro, "fica": FICA, "espera": [{**a, "as": a["t"] + ESPERA} for a in d["espera"]],
+        return {"ligado": d["ligado"], "erro": self.erro, "fica": FICA, "espera": [{**a, "as": a["t"] + ESPERA} for a in d["espera"]],
                 "abertas": self.abertas(), "fechadas": sorted(fechadas, key=lambda x: -x["fim"])[:50], "anuncios": d["anuncios"][::-1][:5],
-                "contas": {"fechadas": len(fechadas), "ganhas": sum(x["ganho"] > 0 for x in fechadas), "ganho": sum(x["ganho"] for x in fechadas)}}
+                "contas": {"fechadas": len(fechadas), "ganhas": sum(x["ganho"] > 0 for x in fechadas), "ganho": self.ganho("fechada")}}
 
 
-def juntar(nomes):
+def enumerar(nomes):
     """a GUA, a LYN e a PNUT"""
     l = [f"a {x}" for x in nomes]
     return l[0] if len(l) == 1 else f"{', '.join(l[:-1])} e {l[-1]}"

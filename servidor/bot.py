@@ -5,6 +5,9 @@ está aberto.
   vende    metade a +200 % e metade a +500 %, em ordens que ficam logo postas na corretora; e, às 8h, o que estiver abaixo de -50 % ou já tiver 60 dias.
            Em vez de +200 % e +500 % certos, pode ser no primeiro nível de Fibonacci a partir de cada um (ver 'alvos_de').
 
+Ao mesmo tempo, e na mesma conta, vende a descoberto antes dos grandes desbloqueios (desbloqueios.py) e as moedas que a Binance vai retirar (retiradas.py). Cada um tem as regras dele,
+e o ficheiro dele. O que têm em comum está aqui: o dinheiro ('saldo'), as moedas que já têm uma posição ('ocupada'), o travão, e o ligar e desligar ('anda').
+
 Com dinheiro a fingir anda sozinho. Com dinheiro verdadeiro não: a lista de cada dia espera sempre que alguém a confirme na app (ver 'pede').
 
 O que está a meio fica escrito antes de cada ordem seguir. Se a resposta se perder, ou a máquina for abaixo, vai-se ver à corretora se ela entrou, e nunca
@@ -24,6 +27,7 @@ DIA_MS = 24 * HORA_MS
 VAZIO = {"ligado": False, "confirmar": False, "desde": 0, "capital": 1000.0, "fresca": 0.02, "gasta": 0.01, "niveis": True, "feita": 0, "lista": None, "plano": None, "a_mao": [], "apostas": [],
          "dias": [], "mov": 0, "maximo": 0.0, "travado": "", "notas": [], "vapid": "", "inscritos": []}
 FICAM = ("ligado", "confirmar", "fresca", "gasta", "niveis", "vapid", "inscritos")  # o que não se perde ao recomeçar
+CAIU = "A conta caiu"  # o princípio da razão do travão que pára tudo, e não só os pumps
 PORQUES = {"corte": "corte a −50 %", "prazo": "fez 60 dias", "retirada": "a Aster retirou a moeda", "sumiu": "a posição desapareceu"}
 # Níveis de Fibonacci onde há quem venda. Vão muito para lá de 8: medido numa subida pequena, +200 % já anda pelo nível 5 e +500 % pelo 10
 NIVEIS = sorted({1.272, 1.414, 1.618, 2, 2.272, 2.414, 2.618, 3, 3.272, 3.414, 3.618, 4, 4.236, 4.272, 4.414, 4.618, 4.764, 6.854, 11.09, 17.944, 29.034} | {round(n + f, 3) for n in range(5, 200) for f in (0, 0.272, 0.414, 0.618, 0.764)})
@@ -59,7 +63,7 @@ class Bot:
         self.k = Caderno(Path(pasta) / "bot.json", VAZIO)
         self.c, self.e, self.agora, self.avisar = corretora, estrategia, agora, avisar
         self.trinco, self.acorda = asyncio.Lock(), asyncio.Event()
-        self.conta, self.erro, self.falhas, self.espera, self.a_ver = None, "", 0, 0.0, False
+        self.conta, self.erro, self.falhas, self.espera, self.a_ver, self.juntos = None, "", 0, 0.0, False, []
 
     @property
     def d(self):
@@ -75,6 +79,33 @@ class Bot:
         dia fica à espera de quem a confirme, diga o ficheiro o que disser."""
         return bool(self.d["confirmar"]) or not self.a_fingir
 
+    # ---------- O que os outros dois precisam dele ----------
+    def juntar(self, *outros):
+        self.juntos = self.c.juntos = [*self.juntos, *outros]
+
+    @property
+    def anda(self):
+        """Eles só abrem com o bot ligado, com dinheiro a fingir, e se a conta não tiver caído de mais. O outro travão, o de não haver pumps, não é com eles."""
+        return self.d["ligado"] and self.a_fingir and not self.d["travado"].startswith(CAIU)
+
+    def saldo(self):
+        return self.c.saldo()
+
+    def vendidas(self):
+        return {x["moeda"] for j in self.juntos for x in j.abertas()}
+
+    def ocupada(self, moeda):
+        """Porque é que não se pode vender esta a descoberto, ou "". Numa conta verdadeira, as duas posições anulavam-se."""
+        a_comprar = (self.d["plano"] or {"compras": []})["compras"]
+        if any(a["moeda"] == moeda for a in self.abertas()) or any(x["moeda"] == moeda and x["estado"] == "a enviar" for x in a_comprar):
+            return "o bot tem-na comprada"
+        return "já está vendida" if moeda in self.vendidas() else ""
+
+    def disse(self, texto, empurra=True):
+        self.nota(texto, "curta", empurra)
+        self.k.gravar()
+
+    # ----------
     def ms(self):
         return int(self.agora() * 1000)
 
@@ -148,12 +179,12 @@ class Bot:
             d["maximo"] = max(d["maximo"], total)
             if not d["travado"]:
                 if total < d["maximo"] * (1 - self.TRAVAO):
-                    d["travado"] = f"A conta caiu mais de {self.TRAVAO * 100:.0f} % desde o máximo."
+                    d["travado"] = f"{CAIU} mais de {self.TRAVAO * 100:.0f} % desde o máximo."
                 elif not lista["pumps_30d"]:
                     d["travado"] = "Há um mês que nenhuma moeda da família dobra em três dias: o padrão pode ter acabado."
                 if d["travado"]:
-                    self.nota(f"Travão. {d['travado']} Não compro mais nada até o tirares.", "aviso", True)
-            vendas, compras, tem = [], [], {a["moeda"] for a in self.abertas()}
+                    self.nota(f"Travão. {d['travado']} Não {'abro mais nada' if d['travado'].startswith(CAIU) else 'compro mais nenhuma destas'} até o tirares.", "aviso", True)
+            vendas, compras, tem, vendidas = [], [], {a["moeda"] for a in self.abertas()}, self.vendidas()
             for a in self.abertas():
                 a.pop("sai", None)
                 p = posicoes.get(a["moeda"])
@@ -163,8 +194,8 @@ class Bot:
             for s in [] if d["travado"] else lista["sinais"]:
                 valor = min(self.MAXIMO, total * d["fresca" if s["fresca"] else "gasta"])
                 x = {"id": f"b{hora}-{s['moeda']}", "moeda": s["moeda"], "valor": round(valor, 2), "sinal": s, "estado": "por fazer", "erro": "", "tentativas": 0}
-                if s["moeda"] in tem:
-                    x.update(estado="fora", erro="Já a tens.")
+                if s["moeda"] in tem or s["moeda"] in vendidas:
+                    x.update(estado="fora", erro="Já a tens." if s["moeda"] in tem else "Está vendida a descoberto.")
                 elif valor < self.MINIMO:
                     x.update(estado="fora", erro="A aposta fica abaixo dos 5 $, o mínimo da Aster.")
                 compras.append(x)
@@ -235,6 +266,9 @@ class Bot:
                 if x["estado"] == "a enviar":  # entrou, mas ainda não se vê a que preço
                     return self.adiar(x, "A posição já aparece, mas falta a confirmação da compra.")
                 x.update(estado="fora", erro="Já há uma posição nesta moeda.")
+                return self.k.gravar()
+            if x["moeda"] in self.vendidas():
+                x.update(estado="fora", erro="Está vendida a descoberto.")
                 return self.k.gravar()
             livre = conta["saldo"]["livre"] * 0.995
             if livre < max(x["valor"] / 2, self.MINIMO):
@@ -401,13 +435,16 @@ class Bot:
             d["ligado"], d["desde"], self.espera = bool(j["ligado"]), d["desde"] or self.ms(), 0.0
             self.nota("Ligado." if d["ligado"] else "Desligado: não compro nem corto. As vendas já postas continuam.", "aviso")
         self.k.gravar()
-        self.acorda.set()
+        for x in (self, *self.juntos):
+            x.acorda.set()
 
     def largar(self, id):
-        """Vender já uma aposta, porque alguém o pediu na app."""
+        """Fechar já uma posição, porque alguém o pediu na app."""
+        if any([x.largar(id) for x in self.juntos]):
+            return
         a = next((a for a in self.abertas() if a["id"] == id), None)
         if not a:
-            raise Erro("Essa aposta já não está aberta.")
+            raise Erro("Essa posição já não está aberta.")
         if not any(x["id"] == id for x in self.d["a_mao"]):
             self.d["a_mao"].append({"id": id, "moeda": a["moeda"], "porque": "à mão", "estado": "por fazer", "erro": "", "tentativas": 0})
             self.k.gravar()
@@ -419,6 +456,8 @@ class Bot:
             raise Erro("Uma conta verdadeira não se pode recomeçar.")
         async with self.trinco:
             self.c.recomecar(capital)
+            for x in self.juntos:
+                await x.recomecar()
             ficam = {k: self.d[k] for k in FICAM}
             self.k.recomecar({**ficam, "capital": float(capital), "mov": self.c.c.d["n"], "desde": self.ms() if ficam["ligado"] else 0})
             self.conta, self.espera, self.falhas, self.erro = None, 0.0, 0, ""
@@ -427,11 +466,12 @@ class Bot:
     def resumo(self):
         d, l, fechadas = self.d, self.d["lista"], [a for a in self.d["apostas"] if a["estado"] == "fechada"]
         a_sair = {x["id"] for x in d["a_mao"]}
+        conta = {**self.conta, **(self.saldo() if self.a_fingir else {})} if self.conta else None
 
         def curta(a):
             return {**{k: a.get(k) for k in ("id", "moeda", "t", "preco", "qtd", "valor", "comissao", "funding", "fresca", "saidas", "estado", "agora", "maximo", "fim", "ganho")}, "a_sair": a["id"] in a_sair,
                     "alvos": [{"preco": t["preco"], "parte": t["parte"], "nome": t["nome"], "feito": t["feito"], "posta": bool(t["ordem"])} for t in a["alvos"]]}
         return {**{k: d[k] for k in ("ligado", "confirmar", "desde", "capital", "fresca", "gasta", "niveis", "travado", "plano")}, "a_fingir": self.a_fingir, "pede": self.pede, "corretora": self.c.id,
-                "agora": self.ms(), "proxima": (self.horas() + 24) * HORA_MS, "a_ver": self.a_ver, "erro": self.erro, "conta": self.conta, "lista": l, "abertas": [curta(a) for a in reversed(self.abertas())],
+                "agora": self.ms(), "proxima": (self.horas() + 24) * HORA_MS, "a_ver": self.a_ver, "erro": self.erro, "conta": conta, "lista": l, "abertas": [curta(a) for a in reversed(self.abertas())],
                 "fechadas": [curta(a) for a in sorted(fechadas, key=lambda a: -a["fim"])[:100]], "dias": d["dias"], "notas": d["notas"][:-61:-1],
                 "contas": {"fechadas": len(fechadas), "ganhas": sum(a["ganho"] > 0 for a in fechadas), "ganho": sum(a["ganho"] for a in fechadas), "media": sum(a["ganho"] / a["valor"] for a in fechadas) / len(fechadas) if fechadas else None}}

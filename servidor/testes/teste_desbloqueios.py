@@ -14,8 +14,8 @@ import desbloqueios as D
 from aster import HORA_MS
 from corretoras import Erro
 from desbloqueios import DIA_MS, Desbloqueios, ler_datas
-from retiradas import ONDE, TAXAS
-from teste_retiradas import Morreu, Mundo, perto
+from retiradas import ONDE, TAXAS, Retiradas
+from teste_retiradas import Morreu, Mundo, dono, perto
 
 maus, feitas, HOJE = [], 0, 20802
 
@@ -35,10 +35,10 @@ def mundo(tem=None, hora=0.01, **preco):
     return w
 
 
-def novo(w, datas, liga=True):
-    b = Desbloqueios(tempfile.mkdtemp(), w, datas, agora=w.agora, avisar=w.ditos.append)
-    if liga:
-        b.mudar({"ligado": True})
+def novo(w, datas, liga=True, pasta=None):
+    pasta = pasta or tempfile.mkdtemp()
+    b = Desbloqueios(pasta, w, dono(w, pasta, liga), datas, agora=w.agora)
+    b.bot.juntar(b)
     return b
 
 
@@ -52,16 +52,17 @@ async def passa(w, b, horas, passo=300):
 async def regras():
     w = mundo({"aster": {"XPL"}, "kraken": {"ONDO"}}, hora=-5, XPL=0.5, ONDO=1.0); datas = [(HOJE + 7, "XPL", 0.63), (HOJE + 8, "ONDO", 0.84), (HOJE + 9, "NADA", 0.2), (HOJE + 300, "XPL", 0.4)]
     b = novo(w, datas, liga=False); await b.volta(); ver("desligado não faz nada", not b.d["vendas"] and not b.d["vistos"] and not b.resumo()["proximos"])
-    b.mudar({"ligado": True}); await passa(w, b, 4.9); r = b.resumo(); ver("oito dias antes ainda não vende, e mostra as que há nos próximos dois meses", not b.d["vendas"] and [(x["moeda"], x["dia"]) for x in r["proximos"]] == [("XPL", HOJE + 7), ("ONDO", HOJE + 8)] and r["marcados"] == 4, r["proximos"])
+    b.bot.mudar({"ligado": True}); w.ditos.clear(); await passa(w, b, 4.9); r = b.resumo(); ver("oito dias antes ainda não vende, e mostra as que há nos próximos dois meses", not b.d["vendas"] and [(x["moeda"], x["dia"]) for x in r["proximos"]] == [("XPL", HOJE + 7), ("ONDO", HOJE + 8)] and r["marcados"] == 4, r["proximos"])
     await passa(w, b, 0.2); x = b.abertas()[0] if b.abertas() else {}; ver("sete dias antes vende, às 00:00", [y["moeda"] for y in b.abertas()] == ["XPL"] and x["onde"] == "aster" and x["t"] - HOJE * DIA_MS <= 600_000, b.d)
     ver("5 % da conta em cada lado, a mercado, com as duas comissões", perto(x["qtd"], 100) and perto(x["preco"], 0.4995) and perto(x["btc"]["qtd"], 50 / 80000) and perto(x["btc"]["preco"], 80080) and perto(x["comissao"], (49.95 + 50.05) * 0.0004) and perto(x["ganho"], 100 * (0.4995 - 0.5005) + 50 / 80000 * (79920 - 80080) - x["comissao"]), x)
-    ver("avisa, com a parte que sai", w.ditos == ["Vendi a XPL, a fingir: daqui a 7 dias saem 63 % das que há."], w.ditos); ver("e fica gravado", json.loads(b.k.f.read_text())["vendas"] == b.d["vendas"])
+    s = b.bot.saldo(); ver("estão presos os dois lados, e o ganho conta na conta do bot", perto(s["preso"], 49.95 + 50.05) and perto(s["livre"], 1000 - s["preso"]) and perto(s["total"], 1000 + x["ganho"]), s)
+    ver("avisa, com a parte que sai, e fica no diário do bot", w.ditos == ["Vendi a descoberto a XPL, contra a Bitcoin: daqui a 7 dias saem 63 % das que há."] and b.bot.d["notas"][-1]["texto"] == w.ditos[0], w.ditos); ver("e fica gravado", json.loads(b.k.f.read_text())["vendas"] == b.d["vendas"])
     w.preco.update(XPL=0.4, BTC=88000.0); await passa(w, b, 1); ver("o ganho é dos dois lados", perto(x["ganho"], 100 * (0.4995 - 0.4004) + 50 / 80000 * (87912 - 80080) - x["comissao"]), x)
     await passa(w, b, 24); ver("no dia seguinte é a vez da outra, na Kraken; a que não há em lado nenhum fica dita", [(y["moeda"], y["onde"]) for y in b.abertas()] == [("XPL", "aster"), ("ONDO", "kraken")], b.abertas())
     await passa(w, b, 24); ver("e não se insiste", b.d["anuncios"][-1]["moeda"] == "NADA" and b.d["anuncios"][-1]["fora"] == "não está em nenhuma das três" and len(b.d["vendas"]) == 2, b.d["anuncios"])
     w.t = (HOJE + 7) * 86400 - 600; w.preco.update(XPL=0.3, BTC=80000.0); await b.volta(); ver("até ao dia fica vendida", x["estado"] == "aberta"); antes = x["ganho"]; await passa(w, b, 0.25)
-    ver("no dia, às 00:00, fecha os dois lados", x["estado"] == "fechada" and x["porque"] == "dia" and perto(x["fecho"], 0.3003) and perto(x["btc"]["fecho"], 79920) and x["fim"] - (HOJE + 7) * DIA_MS <= 600_000 and x["ganho"] < antes and any("XPL, a fingir: +39,5 %" in t for t in w.ditos), (x, w.ditos))
-    r = b.resumo(); ver("o resumo", r["contas"]["fechadas"] == 1 and r["contas"]["ganhas"] == 1 and perto(r["total"], 1000 + sum(y["ganho"] for y in b.d["vendas"])) and r["antes"] == 7 and json.dumps(r), r)
+    ver("no dia, às 00:00, fecha os dois lados", x["estado"] == "fechada" and x["porque"] == "dia" and perto(x["fecho"], 0.3003) and perto(x["btc"]["fecho"], 79920) and x["fim"] - (HOJE + 7) * DIA_MS <= 600_000 and x["ganho"] < antes and "Comprei de volta a XPL: +39,5 %." in w.ditos, (x, w.ditos))
+    r = b.resumo(); ver("o resumo", r["contas"]["fechadas"] == 1 and r["contas"]["ganhas"] == 1 and perto(b.bot.saldo()["total"], 1000 + sum(y["ganho"] for y in b.d["vendas"])) and r["antes"] == 7 and json.dumps(r), r)
 
 
 async def cuidados():
@@ -77,16 +78,22 @@ async def cuidados():
     w = mundo({"aster": {"XPL"}}); w.livre = 1e-6; b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); ver("sem ordens que cheguem: não vende, e diz porquê", not b.d["vendas"] and b.d["anuncios"][-1]["fora"] == "não havia ordens que chegassem", b.d["anuncios"])
     w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.fora = {"funding"}; w.t = (HOJE + 7) * 86400; await passa(w, b, 0.5); ver("no fim espera um bocado pelo funding", x["estado"] == "aberta"); await passa(w, b, 1); ver("mas não mais de uma hora", x["estado"] == "fechada")
     w = mundo({"aster": {"XPL"}}, XPL=1.0); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.preco["XPL"] = 0.8; await passa(w, b, 0.1); w.fora = {"aster"}; w.t = (HOJE + 7) * 86400; await passa(w, b, 23, 1800); ver("a corretora calada no dia: espera", x["estado"] == "aberta"); await passa(w, b, 2, 1800); ver("e ao fim de um dia dá-se por fechada ao último preço", x["porque"] == "calada" and perto(x["fecho"], 0.8008), x)
-    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6), (HOJE + 13, "XPL", 0.3)]); await b.volta(); await passa(w, b, 24 * 6.5, 1800); ver("a mesma moeda, com a primeira ainda aberta: não repete", len(b.d["vendas"]) == 1 and b.d["anuncios"][-1]["fora"] == "já a tinha vendida", b.d["anuncios"])
-    nomes = [f"M{i}" for i in range(13)]; w = mundo({"aster": nomes}); b = novo(w, [(HOJE + 7, m, 0.2) for m in nomes]); await b.volta(); ver("no máximo dez ao mesmo tempo", len(b.abertas()) == 10 and "já havia 10" in b.d["anuncios"][-1]["fora"])
-    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); b.mudar({"ligado": False}); w.t = (HOJE + 7) * 86400; await passa(w, b, 0.1); ver("desligado, fecha o que lá tinha no dia certo", not b.abertas() and len(b.d["vendas"]) == 1)
+    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6), (HOJE + 13, "XPL", 0.3)]); await b.volta(); await passa(w, b, 24 * 6.5, 1800); ver("a mesma moeda, com a primeira ainda aberta: não repete", len(b.d["vendas"]) == 1 and b.d["anuncios"][-1]["fora"] == "já está vendida", b.d["anuncios"])
+    nomes = [f"M{i}" for i in range(13)]; w = mundo({"aster": nomes}); b = novo(w, [(HOJE + 7, m, 0.2) for m in nomes]); await b.volta(); ver("vende enquanto houver dinheiro livre: nove, e meia", 9 < b.bot.saldo()["preso"] / 100 <= 10 and len(b.abertas()) == 10 and b.bot.saldo()["livre"] >= 0 and b.d["anuncios"][-1]["fora"] == "já havia 10 vendidas", (len(b.abertas()), b.bot.saldo(), b.d["anuncios"][-1]))
+    w = mundo({"aster": nomes}); b = novo(w, [(HOJE + 7, m, 0.2) for m in nomes[:3]]); b.bot.c.c.d["posicoes"]["GRANDEUSDT"] = {"moeda": "GRANDE", "qtd": "850", "entrada": 1.0, "alav": 1, "margem": 850.0, "desde": 0, "visto": 0, "ultimo": 1.0}; await b.volta()
+    ver("com pouco dinheiro livre, uma inteira; o que sobra não chega para metade", [a["fora"] for a in b.d["anuncios"]] == ["", "não havia dinheiro livre", "não havia dinheiro livre"] and perto(b.bot.saldo()["preso"], 950), (b.d["anuncios"], b.bot.saldo()))
+    w = mundo({"aster": {"XPL", "ONDO"}}); b = novo(w, [(HOJE + 7, "ONDO", 0.6), (HOJE + 7, "XPL", 0.6)]); b.bot.d["apostas"].append({"id": "b", "moeda": "XPL", "estado": "aberta"}); await b.volta(); ver("uma que o bot tem comprada não se vende a descoberto", [x["moeda"] for x in b.abertas()] == ["ONDO"] and b.d["anuncios"][-1]["fora"] == "o bot tem-na comprada", b.d["anuncios"])
+    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); o = Retiradas(b.k.f.parent, w, w, b.bot, agora=w.agora); b.bot.juntar(o); o.d["vendas"].append({"id": "r", "moeda": "XPL", "estado": "aberta", "valor": 50.0, "ganho": 3.0, "t": 0}); await b.volta(); ver("nem uma que já está vendida por sair da Binance", not b.d["vendas"] and b.d["anuncios"][-1]["fora"] == "já está vendida"); s = b.bot.saldo(); ver("e a conta soma os dois", s["preso"] == 50 and s["total"] == 1003 and s["livre"] == 950, s)
+    w = mundo({"aster": {"XPL"}}, XPL=1.0); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.preco["XPL"] = 0.9; w.cobrado = {("aster", "XPL"): [(x["t"] + 1000, 0.01)]}; w.t += 60; b.bot.largar(x["id"]); await b.volta(); ver("fechar já na app: fecha os dois lados, com o funding contado", x["estado"] == "fechada" and x["porque"] == "à mão" and perto(x["funding"], 0.01 * x["qtd"] * 0.9009) and perto(x["fecho"], 0.9009), x)
+    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.fora = {"funding"}; b.bot.largar(x["id"]); await passa(w, b, 0.15, 60); ver("sem o funding, espera por ele", x["estado"] == "aberta"); await passa(w, b, 0.1, 60); ver("mas só dez minutos", x["porque"] == "à mão", x)
+    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); b.bot.mudar({"ligado": False}); w.t = (HOJE + 7) * 86400; await passa(w, b, 0.1); ver("com o bot desligado, fecha o que lá tinha no dia certo", not b.abertas() and len(b.d["vendas"]) == 1)
     w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); velho = w.livro
 
     async def demora(c, m):
         b.mudar({"ligado": False})
         return await velho(c, m)
     w.livro = demora; await b.volta(); ver("desligar enquanto a corretora responde: não vende", not b.d["vendas"] and not b.d["vistos"])
-    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await b.recomecar(300); await b.volta(); ver("recomeçar limpa tudo", b.total() == 300 and not b.d["vendas"] and b.d["ligado"])
+    w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await b.bot.recomecar(300); await b.volta(); ver("recomeçar limpa tudo", b.bot.saldo()["total"] == 300 and not b.d["vendas"] and b.d["ligado"])
     ver("sem o ficheiro das datas, não há nada a fazer", ler_datas("/nao/existe.json") == []); l = ler_datas(); ver("as datas do repositório, por ordem, e só as grandes", len(l) > 10 and l == sorted(l) and all(p >= 0.1 and isinstance(d, int) and m.isascii() for d, m, p in l), l[:3])
 
 
@@ -113,9 +120,10 @@ async def ao_acaso(semente, parado):
             try:
                 await b.volta()
             except Morreu:
-                mortes += 1; b = Desbloqueios(b.k.f.parent, w, datas, agora=w.agora)
-    w.falta = 0.0; b = Desbloqueios(b.k.f.parent, w, datas, agora=w.agora); await passa(w, b, 30, 1800); nome = f"ao acaso {semente}"
-    ver(f"{nome}: no fim não fica nada aberto", not b.abertas(), b.abertas()); ids = [x["id"] for x in b.d["vendas"]]; ver(f"{nome}: cada desbloqueio conta uma vez", len(ids) == len(set(ids)) and all(i in {f"{m}-{d}" for d, m, _ in datas} for i in ids))
+                mortes += 1; b = novo(w, datas, pasta=b.k.f.parent)
+            ver("nunca usa mais dinheiro do que há", b.bot.saldo()["preso"] <= 1000 + b.ganho("fechada") + 1e-6, b.bot.saldo())
+    w.falta = 0.0; b = novo(w, datas, pasta=b.k.f.parent); await passa(w, b, 30, 1800); nome = f"ao acaso {semente}"
+    ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas()); ids = [x["id"] for x in b.d["vendas"]]; ver(f"{nome}: cada desbloqueio conta uma vez", len(ids) == len(set(ids)) and all(i in {f"{m}-{d}" for d, m, _ in datas} for i in ids))
     for x in b.d["vendas"]:
         ver(f"{nome}: abre cinco a sete dias antes", D.MINIMO <= x["dia"] - x["t"] // DIA_MS <= D.ANTES, x)
         ver(f"{nome}: fecha no dia, ou porque subiu", x["porque"] == "subiu" and x["fecho"] >= 1.5 * x["preco"] or x["porque"] == "dia" and 0 <= x["fim"] - x["dia"] * DIA_MS <= 6 * HORA_MS, x)

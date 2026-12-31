@@ -12,11 +12,14 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent)]
 import retiradas as P
-from aster import HORA_MS
+from aster import HORA_MS, Aster, AsterAFingir
+from bot import CAIU, Bot
 from corretoras import Erro
-from retiradas import Anuncios, Retiradas, Sitios, quais
+from precos import Sitios, executar
+from retiradas import Anuncios, Retiradas, quais
 
 maus, feitas = [], 0
+SEMPRE, Retiradas.PERGUNTA = Retiradas.PERGUNTA, 30  # as provas andam de meio em meio minuto; a última de 'cuidados' usa o tempo verdadeiro
 FUTUROS, VISTA = "Binance Futures Will Delist Multiple USDⓈ-M Perpetual Contracts", "Binance Will Delist HEI, MOVR on 2026-12-15"
 
 
@@ -75,10 +78,18 @@ class Mundo:
         return [(t, x) for t, x in self.cobrado.get((c, m), []) if de < t <= ate]
 
 
-def novo(w, liga=True):
-    b = Retiradas(tempfile.mkdtemp(), w, w, agora=w.agora, avisar=w.ditos.append)
-    if liga:
-        b.mudar({"ligado": True})
+def dono(w, pasta, liga=True):
+    """O bot verdadeiro, com a conta dele, ainda sem apostas nenhumas"""
+    b = Bot(pasta, AsterAFingir(Aster(None, w.agora), pasta), None, agora=w.agora, avisar=w.ditos.append)
+    b.d["ligado"] = liga
+    return b
+
+
+def novo(w, liga=True, pasta=None):
+    """Com a pasta de outro, é ele outra vez depois de a máquina ir abaixo"""
+    pasta = pasta or tempfile.mkdtemp()
+    b = Retiradas(pasta, w, w, dono(w, pasta, liga), agora=w.agora)
+    b.bot.juntar(b)
     return b
 
 
@@ -108,13 +119,14 @@ def titulos():
 async def regras():
     w = Mundo(); w.tem_["aster"] = {"GUA", "LYN"}; w.tem_["kraken"] = {"PNUT", "LYN"}; w.anuncia("Binance Will Delist OLD on 2026-01-01", ha=86400 * 30)
     b = novo(w, liga=False); w.anuncia(FUTUROS, "GUAUSDT"); await b.volta(); ver("desligado não faz nada", not b.d["vendas"] and not b.d["vistos"])
-    w.artigos.pop(0); b.mudar({"ligado": True}); await b.volta(); ver("ao ligar, os antigos ficam vistos e não se vende nada", b.d["vistos"] == ["a0"] and not b.d["vendas"] and not b.d["anuncios"], b.d)
+    w.artigos.pop(0); b.bot.mudar({"ligado": True}); await b.volta(); ver("ao ligar, os antigos ficam vistos e não se vende nada", b.d["vistos"] == ["a0"] and not b.d["vendas"] and not b.d["anuncios"], b.d)
     w.t += 40; w.anuncia(FUTUROS, "on GUAUSDT, LYNUSDT, PNUTUSDT and ZZZUSDT Perpetual Contracts", ha=70); await b.volta(); r = b.resumo()
     ver("vê o anúncio, avisa, e espera pelos dez minutos", not b.d["vendas"] and w.ditos == ["A Binance vai retirar a GUA, a LYN, a PNUT e a ZZZ."] and r["espera"][0]["as"] == w.artigos[0][2] + 600_000 and r["espera"][0]["moedas"] == ["GUA", "LYN", "PNUT", "ZZZ"], (w.ditos, r["espera"]))
     await passa(w, b, 520); ver("antes disso não vende", not b.d["vendas"]); await passa(w, b, 30); a = {x["moeda"]: x for x in b.abertas()}
     ver("vende as que há, na primeira das três que as tenha", {m: x["onde"] for m, x in a.items()} == {"GUA": "aster", "LYN": "aster", "PNUT": "kraken"}, a)
     x = a["GUA"]
     ver("5 % da conta em cada uma, ao preço de quem está a comprar, com a comissão", perto(x["qtd"], 0.5) and perto(x["preco"], 99.9) and perto(x["comissao"], 0.5 * 99.9 * 0.0004) and perto(x["ganho"], 0.5 * (99.9 - 100.1) - x["comissao"]), x)
+    s = b.bot.saldo(); ver("o que está preso não está livre, e o total conta com o que ganham", perto(s["preso"], 3 * 0.5 * 99.9) and perto(s["livre"], 1000 - s["preso"]) and perto(s["total"], 1000 + sum(y["ganho"] for y in a.values())) and perto(s["aberto"], s["total"] - 1000), s)
     n = b.d["anuncios"][-1]; ver("e fica dito o que se fez, com a que não há em lado nenhum", n["moedas"] == ["GUA", "LYN", "PNUT", "ZZZ"] and n["vendidas"] == ["GUA", "LYN", "PNUT"] and n["fora"] == {"ZZZ": "não está em nenhuma das três"} and n["titulo"] == FUTUROS and not b.d["espera"] and x["t"] - n["t"] == 620_000, n)
     ver("e está tudo no ficheiro", json.loads(b.k.f.read_text())["vendas"] == b.d["vendas"])
     await passa(w, b, 600); ver("as perguntas seguintes não vendem outra vez", len(b.d["vendas"]) == 3)
@@ -123,10 +135,11 @@ async def regras():
     await passa(w, b, 6 * 3600 - 700); ver("antes das seis horas continua vendida", x["estado"] == "aberta"); await passa(w, b, 180)
     f, c = -0.002 * 0.5 * 40.04, 0.5 * (99.9 + 40.04) * 0.0004
     ver("às seis horas compra de volta, com o funding que se cobrou entretanto", x["estado"] == "fechada" and x["porque"] == "horas" and perto(x["funding"], f) and perto(x["comissao"], c) and perto(x["ganho"], 0.5 * (99.9 - 40.04) + f - c) and x["fim"] - x["t"] < 6.1 * HORA_MS, x)
-    ver("avisa de cada uma", len(w.ditos) == 4 and any("GUA, a fingir: +59,8 %" in t for t in w.ditos) and any("LYN, a fingir: −10,3 %" in t for t in w.ditos), w.ditos)
-    r = b.resumo(); ver("o resumo", not r["abertas"] and r["contas"]["fechadas"] == 3 and r["contas"]["ganhas"] == 1 and perto(r["total"], 1000 + r["contas"]["ganho"]) and r["anuncios"][0]["titulo"] == FUTUROS and json.dumps(r))
+    ver("avisa de cada uma", len(w.ditos) == 4 and "Comprei de volta a GUA: +59,8 %." in w.ditos and "Comprei de volta a LYN: −10,3 %." in w.ditos, w.ditos)
+    ver("e o diário do bot conta tudo, por ordem", [x["texto"][:22] for x in b.bot.d["notas"]][-5:] == ["A Binance vai retirar ", "Vendi a descoberto a G"] + ["Comprei de volta a " + m for m in ("GUA", "LYN", "PNU")], b.bot.d["notas"])
+    r, s = b.resumo(), b.bot.saldo(); ver("o resumo, e a conta do bot com o que se ganhou", not r["abertas"] and r["contas"]["fechadas"] == 3 and r["contas"]["ganhas"] == 1 and perto(s["total"], 1000 + r["contas"]["ganho"]) and perto(s["livre"], s["total"]) and s["preso"] == 0 and r["anuncios"][0]["titulo"] == FUTUROS and json.dumps(r), (r, s))
     w.t += 86400; w.anuncia("Binance Will Delist GUA, HEI on 2026-12-20", ha=600); w.tem_["hyperliquid"].add("HEI"); await b.volta(); await passa(w, b, 30); ver("a mesma moeda dias depois não se vende outra vez; as outras sim", [(y["moeda"], y["onde"]) for y in b.abertas()] == [("HEI", "hyperliquid")] and b.d["anuncios"][-1]["fora"] == {"GUA": "já a tinha vendido há pouco"}, b.abertas())
-    ver("o tamanho segue o dinheiro que há", perto(b.abertas()[0]["qtd"] * 100, r["total"] * 0.05), b.abertas())
+    ver("o tamanho segue o dinheiro que há", perto(b.abertas()[0]["qtd"] * 100, s["total"] * 0.05), b.abertas())
 
 
 async def cuidados():
@@ -176,9 +189,48 @@ async def cuidados():
         await b.volta(); ver("a prova da máquina que vai abaixo", False)
     except Morreu:
         pass
-    b.k.gravar = antes; w.t += 60; b = Retiradas(b.k.f.parent, w, w, agora=w.agora, avisar=w.ditos.append); await b.volta(); ver("vai abaixo antes de gravar: ao voltar vende, e uma vez só", len(b.d["vendas"]) == 2, b.d["vendas"])
-    b = Retiradas(b.k.f.parent, w, w, agora=w.agora); w.t += 60; await b.volta(); ver("vai abaixo depois: ao voltar já lá estão", len(b.d["vendas"]) == 2 and len(b.abertas()) == 2)
-    await b.recomecar(300); w.t += 40; await b.volta(); ver("recomeçar limpa tudo, fica ligado, e não volta aos anúncios já vistos", b.d["ligado"] and not b.d["vendas"] and b.total() == 300, b.d)
+    b.k.gravar = antes; w.t += 60; b = novo(w, pasta=b.k.f.parent); await b.volta(); ver("vai abaixo antes de gravar: ao voltar vende, e uma vez só", len(b.d["vendas"]) == 2, b.d["vendas"])
+    b = novo(w, pasta=b.k.f.parent); w.t += 60; await b.volta(); ver("vai abaixo depois: ao voltar já lá estão", len(b.d["vendas"]) == 2 and len(b.abertas()) == 2)
+    for atraso in (1, 60, 119):  # seja qual for o segundo em que sai o anúncio
+        w = Mundo(); w.tem_["aster"] = {"HEI"}; b2 = novo(w); b2.PERGUNTA = SEMPRE; await b2.volta(); w.t += atraso; w.anuncia("Binance Will Delist HEI on 2026-12-15", ha=0); await passa(w, b2, 700, 10); x = b2.abertas()
+        ver("a perguntar de dois em dois minutos, vende na mesma aos dez", len(x) == 1 and 600_000 <= x[0]["t"] - w.artigos[0][2] <= 611_000, x)
+    await b.bot.recomecar(300); w.t += 40; await b.volta(); ver("recomeçar limpa tudo, fica ligado, e não volta aos anúncios já vistos", b.d["ligado"] and not b.d["vendas"] and b.bot.saldo()["total"] == 300 and b.bot.d["ligado"], b.d)
+
+
+async def na_conta_do_bot():
+    """O dinheiro, as moedas e o travão são os do bot"""
+    def mundo(*moedas, ha=600):
+        w = Mundo(); w.tem_["aster"] = set(moedas); w.anuncia(f"Binance Will Delist {', '.join(moedas)} on 2026-12-15", ha=ha)
+        return w
+    async def vende(w, b):
+        await b.volta(); w.t += 30; await b.volta()  # numa vê o anúncio, na outra vende
+    ap = lambda m, q=100.0: {"id": f"b-{m}", "moeda": m, "estado": "aberta", "qtd": q, "preco": 1.0, "saidas": [], "alvos": []}
+
+    def compra(b, m, q=100.0):
+        """Uma aposta do bot, já na conta dele"""
+        b.bot.d["apostas"].append(ap(m, q)); b.bot.c.c.d["posicoes"][m + "USDT"] = {"moeda": m, "qtd": str(q), "entrada": 1.0, "alav": 1, "margem": q, "desde": 0, "visto": 0, "ultimo": 1.0}
+    w = mundo("HEI", "MOVR"); b = novo(w); compra(b, "HEI"); await vende(w, b); ver("uma moeda que o bot tem comprada não se vende a descoberto", [x["moeda"] for x in b.abertas()] == ["MOVR"] and b.d["anuncios"][-1]["fora"] == {"HEI": "o bot tem-na comprada"}, b.d["anuncios"])
+    b.bot.d["plano"] = {"compras": [{"moeda": "ZEN", "estado": "a enviar"}]}; ver("nem uma que esteja a comprar", b.bot.ocupada("ZEN") == "o bot tem-na comprada" and b.bot.ocupada("MOVR") == "já está vendida" and b.bot.ocupada("LYN") == "")
+    w = mundo("HEI", "MOVR", "ZEN"); b = novo(w); compra(b, "GRANDE", 900.0); await vende(w, b); v = b.abertas()
+    ver("com pouco dinheiro livre, vende até ele acabar", [x["moeda"] for x in v] == ["HEI", "MOVR"] and perto(v[0]["qtd"], 0.5) and 0.45 < v[1]["qtd"] <= 0.5 and b.d["anuncios"][-1]["fora"] == {"ZEN": "não havia dinheiro livre"} and b.bot.saldo()["livre"] < 25, (v, b.bot.saldo()))
+    w = mundo("HEI"); b = novo(w); compra(b, "GRANDE", 960.0); await vende(w, b); v = b.abertas(); ver("se só houver metade, vende essa parte", len(v) == 1 and 0.39 < v[0]["qtd"] < 0.4, v)
+    w = mundo("HEI"); b = novo(w); b.bot.d["travado"] = CAIU + " mais de 25 % desde o máximo."; await vende(w, b); ver("com a conta a cair de mais, também não vende", not b.d["vendas"] and not b.d["vistos"])
+    w = mundo("HEI"); b = novo(w); b.bot.d["travado"] = "Há um mês que nenhuma moeda da família dobra em três dias: o padrão pode ter acabado."; await vende(w, b); ver("o travão de não haver pumps não é com ela", len(b.abertas()) == 1)
+    w = mundo("HEI"); b = novo(w); b.bot.c.a_fingir = False; await vende(w, b); ver("numa conta verdadeira não faz nada", not b.d["vendas"] and not b.bot.anda)
+    w = mundo("HEI", ha=60); b = novo(w); await b.volta(); ver("prova: o anúncio está à espera", len(b.d["espera"]) == 1); b.bot.mudar({"ligado": False}); await passa(w, b, 700); ver("desligar o bot deita-o fora, e não vende", not b.d["espera"] and not b.d["vendas"])
+    # Fechar uma na app
+    w = mundo("HEI", "MOVR"); b = novo(w); await vende(w, b); x = b.abertas()[0]; w.preco["HEI"] = 90.0; w.cobrado["aster", "HEI"] = [(x["t"] + 1000, 0.01)]; w.fora = {"funding"}; b.bot.largar(x["id"]); await passa(w, b, 60); ver("fechar já: espera um bocado pelo funding", x["estado"] == "aberta" and x["a_sair"])
+    w.fora = set(); await passa(w, b, 30); ver("e compra de volta, só essa", x["estado"] == "fechada" and x["porque"] == "à mão" and perto(x["funding"], 0.01 * x["qtd"] * x["fecho"]) and [y["moeda"] for y in b.abertas()] == ["MOVR"], x)
+    try:
+        b.bot.largar(x["id"]); ver("uma que já fechou não se fecha outra vez", False)
+    except Erro:
+        pass
+    x = b.abertas()[0]; w.fora = {"funding"}; b.bot.largar(x["id"]); await passa(w, b, 700); ver("sem o funding, fecha na mesma ao fim de dez minutos", x["porque"] == "à mão" and x["funding"] == 0, x)
+    # Um ficheiro do servidor 2.1: tinha o dinheiro dela, e estava desligada
+    pasta = Path(tempfile.mkdtemp()); velha = {"id": "r1-GUA", "moeda": "GUA", "onde": "aster", "t": 1, "contado": 1, "qtd": 1.0, "valor": 100.0, "preco": 100.0, "agora": 80.0, "comissao": 0.1, "funding": 0.0, "estado": "fechada", "fecho": 80.0, "ganho": 19.9, "fim": 2, "porque": "horas"}
+    (pasta / "retiradas.json").write_text(json.dumps({"ligado": False, "desde": 5, "capital": 1000.0, "vistos": ["a0"], "espera": [], "anuncios": [], "vendas": [velha]})); w = Mundo(); b = novo(w, pasta=pasta)
+    ver("o ficheiro antigo passa a ser do bot: liga-se, e o que ganhou conta na conta dele", b.d["ligado"] and "capital" not in b.d and "desde" not in b.d and perto(b.bot.saldo()["total"], 1019.9) and b.d["vistos"] == ["a0"], b.d)
+    b.mudar({"ligado": False}); b = novo(w, pasta=pasta); ver("e se depois a desligares, fica desligada", not b.d["ligado"] and b.bot.anda and not b.anda())
 
 
 class Resposta:
@@ -198,15 +250,29 @@ class Resposta:
 
 
 class Rede:
-    """As respostas da Binance, tal como ela as dá"""
+    """As respostas da Binance, da Kraken e da Hyperliquid, tal como elas as dão"""
+    nulos = 1
 
     def get(self, url, params=None, headers=None):
+        if "historical-funding" in url:
+            return Resposta({"rates": [{"timestamp": f"2026-12-30T{h:02d}:00:00Z", "fundingRate": 9, "relativeFundingRate": h / 1e6} for h in range(24)]})
+        if "orderbook" in url:
+            return Resposta({"orderBook": {"bids": [[1, 5], [7.79, 3], [7.8, 2]], "asks": [[9, 1], [7.81, 4]]}})
         if "/list/" in url:
             return Resposta({"code": "000000", "data": {"catalogs": [{"catalogId": 161, "articles": [{"id": 1, "code": "abc", "title": FUTUROS, "type": 1, "releaseDate": 1797333291164}]}]}})
         if params["articleCode"] == "mau":
             return Resposta({"code": "000002", "data": None})
         no = lambda t: {"node": "element", "tag": "p", "attr": {"style": ["color:", "rgb(0,"]}, "child": [{"node": "text", "text": t}]}
         return Resposta({"data": {"title": FUTUROS, "body": json.dumps({"node": "root", "child": [no("Fellow Binancians,"), no("GUAUSDT"), {"node": "element", "tag": "ul", "child": [no("LYNUSDT"), no("\nPNUTUSDT")]}]})}})
+
+    def post(self, url, json=None):
+        if self.nulos:
+            self.nulos -= 1
+            return Resposta(None)
+        if json["type"] == "l2Book":
+            return Resposta({"levels": [[{"px": "7.81", "sz": "20", "n": 1}], [{"px": "7.82", "sz": "30", "n": 1}]]})
+        a = json["startTime"] // HORA_MS + 1
+        return Resposta([{"time": h * HORA_MS + 13, "fundingRate": "0.0000125"} for h in range(a, min(a + 500, 499640))])
 
 
 class AsterFalsa:
@@ -227,15 +293,12 @@ async def leitura():
     except Erro as e:
         ver("uma resposta vazia é um erro", "não deu os anúncios" in str(e), e)
 
-    class Outras:
-        async def livro(self, c, m):
-            return (c, m)
-
-        async def funding(self, c, m, de):
-            return [(de + 1, 0.1), (de + 99, 0.2)]
-    s = Sitios(AsterFalsa(), Outras()); l = await s.livro("aster", "CAT"); ver("na Aster, os preços são por uma moeda", perto(l["compras"][0][0], 0.005) and l["compras"][0][1] == 40000 and await s.tem("aster", "CAT"), l)
+    s, de = Sitios(Rede(), AsterFalsa()), 1798617600_000; l = await s.livro("aster", "CAT"); ver("na Aster, os preços são por uma moeda", perto(l["compras"][0][0], 0.005) and l["compras"][0][1] == 40000 and await s.tem("aster", "CAT"), l)
     ver("um mercado que a Aster já fechou não conta", not await s.tem("aster", "HEI") and await s.funding("aster", "HEI", 0, 9) == [])
-    ver("as outras, pelos nomes de sempre", await s.tem("kraken", "BTC") and not await s.tem("kraken", "NADA") and await s.livro("kraken", "BTC") == ("kraken", "BTC") and await s.funding("hyperliquid", "BTC", 10, 50) == [(11, 0.1)])
+    k, h = await s.livro("kraken", "LINK"), await s.livro("hyperliquid", "LINK"); ver("os livros das outras: a melhor primeiro", (k["compras"][0], k["vendas"][0]) == ((7.8, 2.0), (7.81, 4.0)) and (h["compras"][0], h["vendas"][0]) == ((7.81, 20.0), (7.82, 30.0)) and await s.tem("kraken", "BTC") and not await s.tem("kraken", "NADA"), k, h)
+    ver("gastar um livro", perto(executar(k["compras"], 5), (7.8 * 2 + 7.79 * 3) / 5) and executar(h["vendas"], 31) is None)
+    k = await s.funding("kraken", "LINK", de, de + 5 * HORA_MS); ver("o funding da Kraken: só o do tempo que se pede, e a taxa relativa", [x[0] for x in k] == [de + n * HORA_MS for n in range(1, 6)] and perto(k[-1][1], 13e-6), k)
+    h = await s.funding("hyperliquid", "LINK", (499640 - 1300) * HORA_MS, 499640 * HORA_MS); ver("o da Hyperliquid: um 'null' é para repetir, e passa das 500 de cada pedido", len(h) == 1299 and h[0][1] == 0.0000125 and s.http.nulos == 0, len(h))
     js = (Path(__file__).resolve().parents[2] / "js" / "corretoras.js").read_text("utf-8"); ver("as comissões são as mesmas da app", all(perto(float(re.search(rf"{c}: {{.*?taker: ([\d.]+)", js)[1]), x) for c, x in P.TAXAS.items()))
 
 
@@ -265,11 +328,11 @@ async def ao_acaso(semente):
             try:
                 await b.volta()
             except Morreu:
-                mortes += 1; b = Retiradas(b.k.f.parent, w, w, agora=w.agora)
+                mortes += 1; b = novo(w, pasta=b.k.f.parent)
             except Erro:
                 pass
-    w.falta = 0.0; b = Retiradas(b.k.f.parent, w, w, agora=w.agora); await passa(w, b, 8 * 3600, 300); nome = f"ao acaso {semente}"
-    ver(f"{nome}: no fim não fica nada aberto", not b.abertas(), b.abertas())
+    w.falta = 0.0; b = novo(w, pasta=b.k.f.parent); await passa(w, b, 8 * 3600, 300); nome = f"ao acaso {semente}"
+    ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas())
     for x in b.d["vendas"]:
         ver(f"{nome}: cada venda tem o seu anúncio, dez a trinta minutos antes", any(P.ESPERA <= x["t"] - q <= P.TARDE for q in quando[x["moeda"]]), x)
         certo = sum(t for q, t in w.cobrado[x["onde"], x["moeda"]] if x["t"] < q <= x["contado"]) * x["qtd"] * x["fecho"]
@@ -283,6 +346,7 @@ async def principal():
     titulos()
     await regras()
     await cuidados()
+    await na_conta_do_bot()
     await leitura()
     de, n = (int(x) for x in (sys.argv[1:3] + ["1", "25"][len(sys.argv) - 1:]))
     somas = [await ao_acaso(i) for i in range(de, de + n)]

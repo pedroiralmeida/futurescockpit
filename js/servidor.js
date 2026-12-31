@@ -76,17 +76,28 @@ async function mandar(rota, corpo) {
 }
 
 // dizer(texto): o que a pessoa tem de saber enquanto se espera
+const vaiPedir = async () => ((await autorizacao())?.state === 'prompt' ? 'O Chrome vai pedir-te autorização para esta ligação. Carrega em Permitir.' : '');
 export async function ligar(url, chave, dizer = () => {}) {
   const u = url.trim().replace(/\/+$/, '');
   if (!/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(u)) throw new Error('O endereço tem de começar por https://');
   const antes = { ...local.servidor };
   local.servidor = { ...antes, url: u, chave: chave.trim() };
-  dizer((await autorizacao())?.state === 'prompt' ? 'O Chrome vai pedir-te autorização para esta ligação. Carrega em Permitir.' : '');
+  dizer(await vaiPedir());
   try { servidor.info = await pedir('/estado'); } catch (e) { local.servidor = antes; throw e; }
   porLigacao('servidor', local.servidor);
   Object.assign(servidor, { estado: 'ligado', erro: '' });
   servidor.mudou.emitir();
   return servidor.info;
+}
+// O endereço por onde os outros dispositivos chegam ao mesmo servidor, ou ''. Por localhost só se chega deste: aí é o do Tailscale, que o servidor diz qual é.
+export const enderecoDeFora = () => (AQUI.test(casa()) ? servidor.info?.endereco || '' : local.servidor.url);
+export const porLocalhost = () => configurado() && AQUI.test(casa());
+// A ligação veio de outro dispositivo teu, onde está a funcionar: fica guardada mesmo que daqui ainda não se chegue lá (falta o Tailscale, por exemplo). Diz se chegou.
+export async function usar({ url, chave }, dizer = () => {}) {
+  porLigacao('servidor', { url, chave });
+  dizer(await vaiPedir());
+  await atualizarInfo();
+  return servidor.estado === 'ligado';
 }
 export function desligar() {
   local.modo = 'simulado';
@@ -209,7 +220,6 @@ export const bot = {
   vender: (id) => pedir('/bot/vender', { metodo: 'POST', corpo: { id } }),
   recomecar: (capital) => pedir('/bot/recomecar', { metodo: 'POST', corpo: { capital } }),
   avisos: (x) => pedir('/bot/avisos', { metodo: 'PUT', corpo: x }),
-  pares: (x) => pedir('/bot/pares', { metodo: 'PUT', corpo: x }),
   retiradas: (x) => pedir('/bot/retiradas', { metodo: 'PUT', corpo: x }),
   desbloqueios: (x) => pedir('/bot/desbloqueios', { metodo: 'PUT', corpo: x }),
 };

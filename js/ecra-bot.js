@@ -1,20 +1,20 @@
-// Aba Bot: o que o bot dos pumps fez, tem aberto e vai fazer. Ele corre no teu servidor (servidor/bot.py), com a app fechada: esta aba só pergunta como está e
-// manda-lhe o que mudares. As regras da estratégia estão em servidor/bot.py e servidor/estrategia.py.
+// Aba Bot: o que o bot fez, tem aberto e vai fazer. Ele corre no teu servidor (servidor/bot.py), com a app fechada: esta aba só pergunta como está e
+// manda-lhe o que mudares. Faz três coisas ao mesmo tempo e com o mesmo dinheiro: compra os pumps (servidor/bot.py e estrategia.py), e vende a descoberto
+// antes dos grandes desbloqueios (desbloqueios.py) e as moedas que a Binance vai retirar (retiradas.py).
 import { createChart, BaselineSeries, LineStyle, CrosshairMode } from './vendor/lightweight-charts.mjs';
-import { el, por, porClasse, porContas, porFilhos, num, preco, dolar, dolarSinal, pct, pctSinal, curto, hora, diaHora, lerNumero, DINHEIRO, paraCampo, aviso, limitar } from './util.js';
+import { el, por, porClasse, porContas, porFilhos, num, preco, dolar, dolarSinal, pct, pctSinal, curto, hora, diaHora, lerNumero, DINHEIRO, paraCampo, aviso, comandos, limitar } from './util.js';
 import { moedas } from './mercado.js';
 import { nomeCorretora } from './corretoras.js';
 import { LETRA } from './grafico.js';
 import * as srv from './servidor.js';
 
 const CADA = 10000, DEPRESSA = 2500, DIA = 86400000, POUCAS = 10, ULTIMAS = 6;
+const JUNTOS_DESDE = 2.2; // o servidor em que as três coisas passaram a usar a mesma conta
 const PORQUES = { corte: 'corte a −50 %', prazo: 'fez 60 dias', retirada: 'a Aster retirou a moeda', sumiu: 'desapareceu da corretora' };
-// Os pares de funding: de uma corretora para outra, ou o token de uma ação contra o futuro dela
-const FECHOU = { acabou: 'a diferença acabou', prazo: 'fez 90 dias', subiu: 'o preço subiu 50 %', calada: 'uma corretora deixou de responder' };
-const FECHOU_ACAO = { ...FECHOU, acabou: 'o funding acabou', subiu: 'o preço duplicou', calada: 'a Kraken deixou de responder' };
-// As moedas que a Binance vai retirar: porque é que se comprou de volta
-const COMPROU = { horas: 'passaram seis horas', dia: 'chegou o dia', subiu: 'o preço subiu 50 %', calada: 'a corretora deixou de responder' };
+// As que vendeu a descoberto: porque é que as comprou de volta
+const COMPROU = { horas: 'passaram seis horas', dia: 'chegou o dia', subiu: 'o preço subiu 50 %', calada: 'a corretora deixou de responder', 'à mão': 'à mão' };
 const ESTADOS = { 'por fazer': 'à espera', 'a enviar': 'a enviar…', feito: '', falhou: 'não deu', fora: 'ficou de fora' };
+const TOQUE = matchMedia('(pointer: coarse)').matches;
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const DATA = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'short' }), data = (t) => DATA.format(t).replace('.', '');
 const cor = (x) => (x > 1e-9 ? 'long' : x < -1e-9 ? 'short' : '');
@@ -29,12 +29,16 @@ const eLista = (v, antes = '') => (v.length > 1 ? `${v.slice(0, -1).map((x) => a
 // A régua de cada aposta vai do corte (metade do preço da compra) ao segundo alvo (seis vezes), em passos iguais para cada duplicação
 const REGUA = (x) => limitar(Math.log(x / 0.5) / Math.log(12), 0, 1) * 100;
 
-const INSTALAR = 'git clone https://github.com/pedroiralmeida/futurescockpit\nsudo bash futurescockpit/servidor/instalar.sh';
+const INSTALAR = 'git clone https://github.com/pedroiralmeida/futurescockpit\nsudo bash futurescockpit/servidor/instalar.sh --telemovel';
 const ATUALIZAR = 'cd futurescockpit && git pull\nsudo bash servidor/instalar.sh';
 
-// verGrafico(moeda) abre-a no gráfico, irConta() abre as ligações às corretoras e ao servidor. Devolve { mostrar(sim) }.
-export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
-  let visivel = false, b = null, erro = '', relogio = 0, leitura = 0, todas = false, velhas = false, paresVelhos = false, retiradasVelhas = false, desbloqueiosVelhos = false, chart = null, linha = null, base = null, posto = '';
+// verGrafico(moeda) abre-a no gráfico, irConta() abre as ligações às corretoras e ao servidor, lerCodigo() a câmara (ver ecra-conta.js). Devolve { mostrar(sim) }.
+export function ecraBot(raiz, { caixa, verGrafico, irConta, lerCodigo }) {
+  let visivel = false, b = null, erro = '', relogio = 0, leitura = 0, todas = false, velhas = false, chart = null, linha = null, base = null, posto = '';
+  // Com um servidor antigo, os outros dois têm contas à parte: mostra-se só o que é dos pumps, e o que correr para o atualizar
+  const juntos = () => parseFloat(b.versao) >= JUNTOS_DESDE;
+  const curtas = (quais) => (!juntos() ? [] : [...(b.desbloqueios[quais] || []).map((x) => ({ ...x, de: 'desbloqueio' })), ...(b.retiradas[quais] || []).map((x) => ({ ...x, de: 'retirada' }))]);
+  const contas = () => [b.contas, ...(juntos() ? [b.desbloqueios.contas, b.retiradas.contas] : [])].filter(Boolean).reduce((s, c) => ({ fechadas: s.fechadas + c.fechadas, ganhas: s.ganhas + c.ganhas, ganho: s.ganho + c.ganho }));
 
   // ---------- Falar com ele ----------
   async function ler() {
@@ -49,13 +53,12 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     } else b = null;
     desenhar(); outraVez();
   }
-  function outraVez() { clearTimeout(relogio); if (visivel) relogio = setTimeout(ler, b?.a_ver || b?.pares?.a_ver || b?.plano?.estado === 'a executar' || b?.abertas.some((a) => a.a_sair) || (b?.ligado && !b.lista) ? DEPRESSA : CADA); }
+  function outraVez() { clearTimeout(relogio); if (visivel) relogio = setTimeout(ler, b?.a_ver || b?.plano?.estado === 'a executar' || (b && [...b.abertas, ...curtas('abertas')].some((a) => a.a_sair)) || (b?.ligado && !b.lista) ? DEPRESSA : CADA); }
   // Uma mudança: a resposta já traz como ele ficou
   async function pedir(p) { leitura++; try { b = await p; erro = ''; } finally { desenhar(); outraVez(); } }
   const tentar = (p) => pedir(p).then(() => true, (e) => { aviso(e.message, 'erro'); return false; });
 
   // ---------- Sem servidor, ou com um antigo ----------
-  const comandos = (t) => el('div.b-comandos', {}, el('pre', {}, t), el('button.mini', { onclick: async () => { try { await navigator.clipboard.writeText(t); aviso('Copiado.', 'bom'); } catch { aviso('Copia tu os comandos que estão na caixa.'); } } }, 'Copiar'));
   const semBot = el('div.b-sem', { hidden: true });
   function explicar() {
     const versao = srv.servidor.info?.versao, qual = !srv.configurado() ? 'sem' : !srv.servidor.info ? 'erro' : 'velho', marca = `${qual} ${versao} ${srv.servidor.erro}`;
@@ -63,9 +66,11 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     semBot.dataset.marca = marca;
     semBot.replaceChildren(el('h2', {}, qual === 'sem' ? 'O bot corre no teu servidor' : qual === 'erro' ? 'Não consigo falar com o teu servidor' : 'O teu servidor precisa de ser atualizado'),
       ...(qual === 'sem' ? [el('p.s', {}, 'Assim trabalha com a app fechada, de dia e de noite. É uma simulação: usa os preços e os livros de ordens verdadeiros da Aster, mas o dinheiro é a fingir, e não precisas de conta em corretora nenhuma.'),
-        el('ol.passos', {}, el('li', {}, 'No teu VPS, corre isto:', comandos(INSTALAR)), el('li', {}, 'No fim aparecem um endereço e uma senha. Escreve-os em Conta, Ligar às corretoras.'), el('li', {}, 'Volta aqui e carrega em Ligar.')),
-        el('p.s', {}, 'O endereço vem do Tailscale, uma rede privada entre os teus aparelhos. Se ainda não o tens, os passos estão ', el('a.ligacao', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'nas instruções'), '.'),
-        el('button.cta', { onclick: irConta }, 'Já instalei, ligar')]
+        el('h3', {}, 'Já o vês noutro dispositivo'), el('ol.passos', {}, el('li', {}, 'Instala aqui a app Tailscale, e entra com a conta que usaste no servidor.'), el('li', {}, 'No outro dispositivo, em Conta, carrega em “Ligar outro dispositivo”.'), el('li', {}, `${TOQUE ? 'Lê o código que lá aparece' : 'Copia a ligação que lá aparece e cola-a aqui'}. Traz o bot e a conta toda.`)),
+        el('button.cta', { onclick: lerCodigo }, TOQUE ? 'Ler o código' : 'Ligar este dispositivo'),
+        el('h3', {}, 'Ainda não o instalaste'), el('ol.passos', {}, el('li', {}, 'No teu VPS, corre isto:', comandos(INSTALAR)), el('li', {}, 'No fim aparecem um endereço e uma senha. Escreve-os em Conta, Ligar às corretoras.'), el('li', {}, 'Volta aqui e carrega em Ligar.')),
+        el('p.s', {}, 'Ele instala também o Tailscale, uma rede privada só entre os teus aparelhos: é por ela que a app lá chega. O resto está ', el('a.ligacao', { href: 'https://github.com/pedroiralmeida/futurescockpit/blob/main/servidor/LEIA-ME.md', target: '_blank', rel: 'noopener' }, 'nas instruções'), '.'),
+        el('button.simples', { onclick: irConta }, 'Já instalei, ligar')]
         : qual === 'erro' ? [el('p.s', {}, srv.servidor.erro || 'A ligar…'), el('button.simples', { onclick: irConta }, 'Ver a ligação')]
           : [el('p.s', {}, `Tem a versão ${versao} e o bot veio na ${num(srv.BOT_DESDE, 1).replace(',', '.')}. No VPS, na pasta para onde copiaste o projeto, corre isto. As chaves e a senha ficam como estão.`), comandos(ATUALIZAR), el('button.simples', { onclick: async () => { await srv.atualizarInfo(); ler(); } }, 'Já atualizei')]));
   }
@@ -77,23 +82,25 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     if (!b.ligado && !b.desde) return caixa.abrir('Ligar o bot', [
       el('p', {}, `Fica com ${dolar(b.capital, 0)} a fingir e anda sozinho a partir de agora:`),
       el('ul.passos', {}, el('li', {}, `Todos os dias às ${hora(b.proxima)} vê que moedas pequenas explodiram desde a véspera, entre as que têm o perfil dos pumps.`), el('li', {}, `Compra ${pct(b.fresca, 0)} da conta em cada uma, ou ${pct(b.gasta, 0)} se ela já deu muitos pumps. Sem alavancagem.`),
-        el('li', {}, b.niveis ? 'Deixa logo postas as vendas: metade no primeiro nível de Fibonacci a partir de +200 % e metade no primeiro a partir de +500 %, um pouco antes de cada um.' : 'Deixa logo postas as vendas: metade a +200 % e metade a +500 %.'), el('li', {}, 'À mesma hora, vende as que estiverem abaixo de −50 % e as que já tiverem 60 dias.')),
+        el('li', {}, b.niveis ? 'Deixa logo postas as vendas: metade no primeiro nível de Fibonacci a partir de +200 % e metade no primeiro a partir de +500 %, um pouco antes de cada um.' : 'Deixa logo postas as vendas: metade a +200 % e metade a +500 %.'), el('li', {}, 'À mesma hora, vende as que estiverem abaixo de −50 % e as que já tiverem 60 dias.'),
+        ...(juntos() ? [el('li', {}, 'Ao mesmo tempo, vende a descoberto, com 5 % da conta em cada uma, as moedas que vão ter um grande desbloqueio na semana seguinte e as que a Binance anuncia que vai retirar.')] : [])),
       el('p.s', {}, 'A lista de hoje faz-se já.'),
     ], [['Cancelar'], ['Ligar', () => pedir(srv.bot.mudar({ ligado: true }))]]);
-    if (b.ligado && !await caixa.perguntar('Desligar o bot', 'Deixa de comprar, e deixa de cortar as que caírem mais de 50 %. As vendas que já estão postas continuam.', 'Desligar', 'perigo')) return;
+    if (b.ligado && !await caixa.perguntar('Desligar o bot', `Deixa de comprar, e deixa de cortar as que caírem mais de 50 %. As vendas que já estão postas continuam${curtas('abertas').length ? ', e as que vendeu a descoberto fecham à hora marcada' : ''}.`, 'Desligar', 'perigo')) return;
     tentar(srv.bot.mudar({ ligado: !b.ligado }));
   }
   function verConta() {
-    const c = b.conta, t = c?.total ?? b.capital, g = t / b.capital - 1, preso = b.abertas.reduce((s, a) => s + a.valor - vendido(a), 0);
+    const c = b.conta, t = c?.total ?? b.capital, g = t / b.capital - 1, n = b.abertas.length + curtas('abertas').length;
+    const preso = c?.preso ?? b.abertas.reduce((s, a) => s + a.valor - vendido(a), 0), aberto = c?.aberto ?? t - (c?.livre ?? t) - preso;
     por(total, dolar(t)); por(subiu, b.desde ? `${pctSinal(g, 1)} desde ${data(b.desde)}` : 'por começar'); porClasse(subiu, `b-subiu ${b.desde && Math.abs(g) >= 0.0005 ? cor(g) : 's'}`);
-    const f = b.contas, quando = `${new Date(b.proxima).toDateString() === new Date(b.agora).toDateString() ? 'hoje' : 'amanhã'} às ${hora(b.proxima)}`;
+    const f = contas(), quando = `${new Date(b.proxima).toDateString() === new Date(b.agora).toDateString() ? 'hoje' : 'amanhã'} às ${hora(b.proxima)}`;
     por(estado, erro || (b.a_ver ? 'A fazer a lista de hoje. Demora uns dois minutos.' : !b.ligado ? (b.desde ? 'Desligado: não compra nem corta. As vendas já postas continuam.' : 'Ainda não o ligaste.') : b.erro ? `${b.erro} Vou tentando.` : `Ligado. A próxima lista é ${quando}.`));
     porClasse(estado, `b-estado ${erro || (b.ligado && b.erro) ? 'alerta' : 's'}`);
-    porContas(nums, [['Livre', dolar(c?.livre ?? b.capital)], [b.abertas.length === 1 ? 'Em 1 aposta' : `Em ${b.abertas.length} apostas`, dolar(preso)], ['Em aberto', b.abertas.length ? dolarSinal(t - (c?.livre ?? t) - preso) : '–', cor(t - (c?.livre ?? t) - preso)],
-      ...(f.fechadas ? [['Fechadas com ganho', `${f.ganhas} de ${f.fechadas}`], ['Média de cada uma', pctSinal(f.media, 0), cor(f.media)]] : [])]);
+    porContas(nums, [['Livre', dolar(c?.livre ?? b.capital)], [n === 1 ? 'Em 1 posição' : `Em ${n} posições`, dolar(preso)], ['Em aberto', n ? dolarSinal(aberto) : '–', n ? cor(aberto) : ''],
+      ...(f.fechadas ? [['Fechadas com ganho', `${f.ganhas} de ${f.fechadas}`]] : []), ...(b.contas.fechadas ? [['Média dos pumps', pctSinal(b.contas.media, 0), cor(b.contas.media)]] : [])]);
     por(botao, b.ligado ? 'Desligar' : 'Ligar'); porClasse(botao, b.ligado ? 'simples' : 'cta');
     alarme.hidden = !b.travado;
-    if (b.travado && alarme.dataset.t !== b.travado) { alarme.dataset.t = b.travado; alarme.replaceChildren(el('b', {}, 'O bot travou'), el('p', {}, `${b.travado} Não compra mais nada até o destravares. As apostas abertas continuam.`), el('button.simples', { onclick: async () => { if (await caixa.perguntar('Voltar a comprar', 'O travão existe para parar quando a estratégia deixa de funcionar. A queda passa a contar a partir do valor de agora.', 'Voltar a comprar')) tentar(srv.bot.mudar({ destravar: true })); } }, 'Voltar a comprar')); }
+    if (b.travado && alarme.dataset.t !== b.travado) { alarme.dataset.t = b.travado; alarme.replaceChildren(el('b', {}, 'O bot travou'), el('p', {}, `${b.travado} ${b.travado.startsWith('A conta') || !juntos() ? 'Não abre mais nada até o destravares. O que está aberto continua.' : 'Não compra mais pumps até o destravares. O resto continua.'}`), el('button.simples', { onclick: async () => { if (await caixa.perguntar('Voltar a comprar', 'O travão existe para parar quando a estratégia deixa de funcionar. A queda passa a contar a partir do valor de agora.', 'Voltar a comprar')) tentar(srv.bot.mudar({ destravar: true })); } }, 'Voltar a comprar')); }
     curva(t);
   }
   const vendido = (a) => a.valor * a.saidas.reduce((s, x) => s + x.qtd, 0) / a.qtd;
@@ -141,7 +148,7 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
       ...(!espera ? [] : [el('button.cta', { disabled: !vai.length, onclick: () => tentar(srv.bot.confirmar(p.hora, [...tirei])) }, vai.length ? `Confirmar ${vai.length === 1 ? '1 ordem' : `${vai.length} ordens`}` : 'Escolhe pelo menos uma')]));
   }
 
-  // ---------- As apostas abertas ----------
+  // ---------- As posições abertas ----------
   // As linhas ficam feitas e só muda o que está escrito nelas: refeitas a cada leitura, um toque dado nesse instante perdia-se
   const titulo = el('h2'), escala = el('div.b-regua.b-escala', { 'aria-hidden': 'true' }, ...[[0.5, '−50 %'], [1, 'compra'], [3, '+200 %'], [6, '+500 %']].map(([x, t]) => el('span', { style: `left:${REGUA(x)}%` }, t))), abertas = el('div.b-lista'), nenhuma = el('p.s');
   const linhas = new Map();
@@ -152,9 +159,18 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     linhas.set(id, p);
     return p;
   }
+  function linhaCurta(x) {
+    const p = linhas.get(x.id) || { moeda: el('b'), quando: el('small'), valor: el('span.b-valor'), ganho: el('b.b-ganho') };
+    if (!p.e) { p.e = el('button.b-aposta', { onclick: () => detalhesCurta(x.id) }, el('span.b-nome', {}, p.moeda, ' ', p.quando), p.valor, p.ganho); linhas.set(x.id, p); }
+    const g = x.ganho / x.valor;
+    por(p.moeda, x.moeda); por(p.quando, x.a_sair ? 'a comprar de volta…' : `vendida, ${fecha(x)}`); por(p.valor, dolar(x.valor)); por(p.ganho, pctCurta(g)); porClasse(p.ganho, `b-ganho ${cor(g)}`);
+    return p.e;
+  }
+  const fecha = (x) => (x.de === 'desbloqueio' ? `fecha a ${data(x.dia * DIA)}` : `fecha às ${hora(x.t + b.retiradas.fica)}`);
   function verAbertas() {
-    por(titulo, b.abertas.length ? `Apostas abertas (${b.abertas.length})` : 'Apostas abertas'); nenhuma.hidden = !!b.abertas.length; escala.hidden = !b.abertas.length;
-    por(nenhuma, b.desde ? 'Agora não há nenhuma.' : 'Aparecem aqui assim que ele comprar.');
+    const vendidas = curtas('abertas').sort((x, y) => y.ganho / y.valor - x.ganho / x.valor), n = b.abertas.length + vendidas.length;
+    por(titulo, n ? `Posições abertas (${n})` : 'Posições abertas'); nenhuma.hidden = !!n; escala.hidden = !b.abertas.length;
+    por(nenhuma, b.desde ? 'Agora não há nenhuma.' : 'Aparecem aqui assim que ele abrir alguma.');
     const es = [...b.abertas].sort((x, y) => y.agora / y.preco - x.agora / x.preco).map((a) => {
       const p = linhaDe(a.id), x = a.agora / a.preco, r = REGUA(x), z = REGUA(1), dele = a.agora * (a.qtd - a.saidas.reduce((s, y) => s + y.qtd, 0));
       por(p.moeda, a.moeda); por(p.quando, a.a_sair ? 'a vender…' : `${ha(a.t, b.agora)}${a.saidas.length ? ', metade vendida' : ''}`); por(p.valor, dolar(dele)); por(p.ganho, pctCurta(x - 1)); porClasse(p.ganho, `b-ganho ${cor(x - 1)}`);
@@ -162,8 +178,8 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
       porClasse(p.alvo1, a.alvos[0]?.feito ? 'b-alvo feito' : 'b-alvo'); if (a.alvos[0]) p.alvo1.style.left = `${REGUA(a.alvos[0].preco / a.preco).toFixed(1)}%`;
       return p.e;
     });
-    porFilhos(abertas, es);
-    for (const id of [...linhas.keys()]) if (!b.abertas.some((a) => a.id === id)) linhas.delete(id);
+    porFilhos(abertas, [...es, ...vendidas.map(linhaCurta)]);
+    for (const id of [...linhas.keys()]) if (![...b.abertas, ...vendidas].some((a) => a.id === id)) linhas.delete(id);
   }
   const partes = (a) => { // como se vai pagar cada saída, para a janela dos detalhes
     const l = [];
@@ -182,85 +198,41 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     }, 'perigo']] : [])]);
   }
 
-  // ---------- Só com o funding ----------
-  // A mesma moeda comprada numa corretora e vendida noutra (servidor/pares.py). Tem o dinheiro dele, à parte do das apostas.
-  const pares = el('div.b-bloco');
-  let emparelhados = '';
-  async function ligarPares(sim) { if (await tentar(srv.bot.pares({ ligado: sim })) && !sim && b.pares.abertos.length) aviso('Não abre mais nenhum. Os que estão abertos seguem até deixarem de render.'); }
-  function verPares() {
-    const p = b.pares, marca = JSON.stringify([!p, p?.avaria, p?.ligado, p?.erro, p?.a_ver, p?.proxima, p?.contas, p?.abertos?.map((x) => [x.id, x.ganho, x.por_dia]), paresVelhos]);
-    if (marca === emparelhados) return;
-    emparelhados = marca;
-    const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, 'Só com o funding'), fim), oQue = el('p.s', {}, 'Tem uma ação em token na Kraken e vende lá o futuro dela, em que quem está comprado paga funding. O que o preço tira a um lado dá-o ao outro, e fica o funding. Quando as ações não pagam, faz o mesmo com moedas grandes, de uma corretora para a outra.');
-    if (!p) { pares.replaceChildren(cab(), oQue, el('p.s', {}, 'Precisa do servidor na versão 1.8. No VPS, na pasta para onde copiaste o projeto, corre isto:'), comandos(ATUALIZAR)); return; }
-    if (p.avaria) { pares.replaceChildren(cab(), el('p.alerta', {}, p.avaria)); return; }
-    const nums = el('dl.sa-nums'), g = p.total - p.capital, linha = (x, ganho, dir) => el('button.fechada', { onclick: () => detalhesPar(x) }, el('b', {}, x.moeda), el(`b.${cor(x.ganho) || 's'}`, {}, ganho), el('span.s', {}, x.compra === 'token' ? 'Token comprado e futuro vendido, na Kraken' : `Comprada na ${nomeCorretora(x.compra)}, vendida na ${nomeCorretora(x.venda)}`), el('span.s', {}, dir));
-    if (p.desde) porContas(nums, [['Valor', dolar(p.total)], ['Ganho', `${dolarSinal(g)} (${pctSinal(g / p.capital, 1)})`, cor(g)], ['Pares abertos', `${p.abertos.length} de ${p.lugares}`], ...(p.contas.fechados ? [['Fechados com ganho', `${p.contas.ganhos} de ${p.contas.fechados}`]] : [])]);
-    const como = p.erro || (!p.desde ? `A fingir, na Kraken, na Bitstamp e na Hyperliquid, com ${dolar(p.capital, 0)} à parte dos das apostas.` : p.a_ver ? 'A ver as três corretoras.' : !p.ligado ? (p.abertos.length ? 'Desligado: não abre mais nenhum. Os que estão abertos seguem até deixarem de render.' : 'Desligado.')
-      : `${p.abertos.length ? '' : 'Agora nada paga o que chegue. '}Volta a ver às ${hora(p.proxima)}, depois de todas cobrarem.`);
-    pares.replaceChildren(cab(el('button.mini', { onclick: () => ligarPares(!p.ligado) }, p.ligado ? 'Desligar' : 'Ligar')), oQue, ...(p.desde ? [nums] : []), el(`p.b-estado.${p.erro ? 'alerta' : 's'}`, {}, como), ...p.abertos.map((x) => linha(x, dolarSinal(x.ganho), `${pctSinal(x.por_dia, 2)} por dia`)),
-      ...(p.fechados.length ? [el('button.simples', { onclick: () => { paresVelhos = !paresVelhos; verPares(); } }, paresVelhos ? 'Esconder os fechados' : p.contas.fechados === 1 ? 'Ver o par fechado' : `Ver os ${Math.min(50, p.contas.fechados)} fechados`)] : []), ...(paresVelhos ? p.fechados.map((x) => linha(x, dolarSinal(x.ganho), data(x.fim))) : []));
-  }
-  function detalhesPar(x) {
-    const aberto = x.estado === 'aberto', acao = x.compra === 'token', f = x.funding.compra + x.funding.venda, juros = x.juros || 0, px = x.ganho - f + x.comissao + juros, dl = el('dl.contas');
-    porContas(dl, [['Comprou', `${dolar(x.qtd * x.preco.compra)} ${acao ? 'do token na Kraken' : 'na ' + nomeCorretora(x.compra)}, a ${preco(x.preco.compra)}`], ['Vendeu', `${dolar(x.valor)} ${acao ? 'do futuro na Kraken' : 'na ' + nomeCorretora(x.venda)}, a ${preco(x.preco.venda)}`], ['Abriu', diaHora(x.t)],
-      ...(aberto ? [[acao ? 'Funding por dia' : 'Diferença por dia', pctSinal(x.por_dia, 2)]] : [['Fechou', `${data(x.fim)}: ${(acao ? FECHOU_ACAO : FECHOU)[x.porque] || x.porque}`]]), ['Funding', dolarSinal(f, 3), cor(f)], ['Preço, dos dois lados', dolarSinal(px, 3), cor(px)], [aberto ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ...(juros > 0.0005 ? [['Juros da Kraken', dolar(juros, 3)]] : []), ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 2)})`, cor(x.ganho)]]);
-    caixa.abrir(`${x.moeda}, só com o funding`, [dl], [['Fechar'], ...(!acao && moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
-  }
-
-  // ---------- Moedas que a Binance retira ----------
-  // Vende-a a descoberto dez minutos depois do anúncio e compra-a de volta seis horas depois (servidor/retiradas.py). Também tem o dinheiro dele.
-  const retiradas = el('div.b-bloco');
-  let retirado = '';
-  async function ligarRetiradas(sim) { if (await tentar(srv.bot.retiradas({ ligado: sim })) && !sim && b.retiradas.abertas.length) aviso('Não vende mais nenhuma. As que estão vendidas compram-se de volta à hora marcada.'); }
-  function verRetiradas() {
-    const r = b.retiradas, marca = JSON.stringify([!r, r?.avaria, r?.ligado, r?.erro, r?.contas, r?.espera, r?.anuncios?.[0], r?.abertas?.map((x) => [x.id, x.ganho]), retiradasVelhas]);
-    if (marca === retirado) return;
-    retirado = marca;
-    const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, 'Moedas que a Binance retira'), fim), oQue = el('p.s', {}, 'Quando a Binance anuncia que vai retirar uma moeda, o preço costuma cair durante horas. O bot espera dez minutos, vende-a a descoberto na Aster, na Hyperliquid ou na Kraken, e compra-a de volta seis horas depois.');
-    if (!r) { retiradas.replaceChildren(cab(), oQue, el('p.s', {}, 'Precisa do servidor na versão 1.9: atualiza-se com os comandos de cima.')); return; }
-    if (r.avaria) { retiradas.replaceChildren(cab(), el('p.alerta', {}, r.avaria)); return; }
-    const nums = el('dl.sa-nums'), g = r.total - r.capital, u = r.anuncios[0], fora = u ? Object.entries(u.fora) : [];
-    const linha = (x, dir) => el('button.fechada', { onclick: () => detalhesRetirada(x) }, el('b', {}, x.moeda), el(`b.${cor(x.ganho) || 's'}`, {}, pctCurta(x.ganho / x.valor)), el('span.s', {}, `Vendida na ${nomeCorretora(x.onde)}`), el('span.s', {}, dir));
-    if (r.desde) porContas(nums, [['Valor', dolar(r.total)], ['Ganho', `${dolarSinal(g)} (${pctSinal(g / r.capital, 1)})`, cor(g)], ...(r.contas.fechadas ? [['Com ganho', `${r.contas.ganhas} de ${r.contas.fechadas}`]] : [])]);
-    const como = r.erro || (!r.desde ? `A fingir, com ${dolar(r.capital, 0)} à parte dos das apostas: 5 % em cada moeda, sem alavancagem. Resultou nos anúncios dos últimos dois anos; nos de antes, não.` : r.espera.length ? `A Binance vai retirar ${eLista(r.espera[0].moedas, 'a ')}. Vende às ${hora(r.espera[0].as)} o que houver.`
-      : !r.ligado ? (r.abertas.length ? 'Desligado: não vende mais nenhuma. As que estão vendidas compram-se de volta à hora marcada.' : 'Desligado.') : r.abertas.length ? '' : 'À espera do próximo anúncio. Costuma haver um ou dois por mês.');
-    retiradas.replaceChildren(cab(el('button.mini', { onclick: () => ligarRetiradas(!r.ligado) }, r.ligado ? 'Desligar' : 'Ligar')), oQue, ...(r.desde ? [nums] : []), ...(como ? [el(`p.b-estado.${r.erro ? 'alerta' : 's'}`, {}, como)] : []),
-      ...r.abertas.map((x) => linha(x, `Compra às ${hora(x.t + r.fica)}`)), ...(fora.length ? [el('p.s', {}, `No anúncio de ${data(u.t)} ${fora.length > 1 ? 'ficaram' : 'ficou'} por vender ${eLista(fora.map(([m, x]) => `${m} (${x})`), 'a ')}.`)] : []),
-      ...(r.fechadas.length ? [el('button.simples', { onclick: () => { retiradasVelhas = !retiradasVelhas; verRetiradas(); } }, retiradasVelhas ? 'Esconder as fechadas' : r.contas.fechadas === 1 ? 'Ver a venda fechada' : `Ver as ${Math.min(50, r.contas.fechadas)} vendas fechadas`)] : []), ...(retiradasVelhas ? r.fechadas.map((x) => linha(x, `${dolarSinal(x.ganho)}, ${data(x.fim)}`)) : []));
-  }
-  function detalhesRetirada(x) {
-    const aberta = x.estado === 'aberta', px = x.ganho - x.funding + x.comissao, dl = el('dl.contas');
-    porContas(dl, [['Vendeu', `${dolar(x.valor)} na ${nomeCorretora(x.onde)}, a ${preco(x.preco)}`], ['Quando', diaHora(x.t)], ...(aberta ? [['Preço agora', preco(x.agora)], ['Compra de volta', diaHora(x.t + b.retiradas.fica)]] : [['Comprou de volta', `${diaHora(x.fim)}, a ${preco(x.fecho)}: ${COMPROU[x.porque] || x.porque}`]]),
-      ['Preço', dolarSinal(px, 3), cor(px)], ['Funding', aberta ? 'conta-se no fim' : dolarSinal(x.funding, 3), aberta ? '' : cor(x.funding)], [aberta ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 1)})`, cor(x.ganho)]]);
-    caixa.abrir(`${x.moeda}, retirada pela Binance`, [dl], [['Fechar'], ...(moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
-  }
-
-  // ---------- Antes dos grandes desbloqueios ----------
-  // Sete dias antes vende a moeda e compra o mesmo valor de Bitcoin; no dia fecha as duas (servidor/desbloqueios.py). As datas vêm de dados/desbloqueios.json.
-  const desbloqueios = el('div.b-bloco');
-  let desbloqueado = '';
-  async function ligarDesbloqueios(sim) { if (await tentar(srv.bot.desbloqueios({ ligado: sim })) && !sim && b.desbloqueios.abertas.length) aviso('Não vende mais nenhuma. As que estão vendidas fecham no dia marcado.'); }
-  function verDesbloqueios() {
-    const r = b.desbloqueios, marca = JSON.stringify([!r, !b.pares, r?.avaria, r?.ligado, r?.erro, r?.contas, r?.proximos, r?.abertas?.map((x) => [x.id, x.ganho]), desbloqueiosVelhos]);
-    if (marca === desbloqueado) return;
-    desbloqueado = marca;
-    const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, 'Antes dos grandes desbloqueios'), fim), oQue = el('p.s', {}, 'Há datas marcadas em que saem de uma vez muitas moedas novas. Na semana antes, o preço costuma cair mais do que o das outras. O bot vende essa moeda a descoberto, compra o mesmo valor de Bitcoin para se proteger das subidas do mercado, e fecha tudo no dia.');
-    if (!r) { desbloqueios.replaceChildren(cab(), oQue, ...(b.pares ? [el('p.s', {}, 'Precisa do servidor na versão 2.0. No VPS, na pasta para onde copiaste o projeto, corre isto:'), comandos(ATUALIZAR)] : [el('p.s', {}, 'Precisa do servidor na versão 2.0: atualiza-se com os comandos de cima.')])); return; }
-    if (r.avaria) { desbloqueios.replaceChildren(cab(), el('p.alerta', {}, r.avaria)); return; }
-    const nums = el('dl.sa-nums'), g = r.total - r.capital, dia = (d) => data(d * DIA), linha = (x, dir) => el('button.fechada', { onclick: () => detalhesDesbloqueio(x) }, el('b', {}, x.moeda), el(`b.${cor(x.ganho) || 's'}`, {}, pctCurta(x.ganho / x.valor)), el('span.s', {}, `Vendida na ${nomeCorretora(x.onde)}, contra a Bitcoin`), el('span.s', {}, dir));
-    if (r.desde) porContas(nums, [['Valor', dolar(r.total)], ['Ganho', `${dolarSinal(g)} (${pctSinal(g / r.capital, 1)})`, cor(g)], ...(r.contas.fechadas ? [['Com ganho', `${r.contas.ganhas} de ${r.contas.fechadas}`]] : [])]);
-    const como = r.erro || (!r.desde ? `A fingir, com ${dolar(r.capital, 0)} à parte dos das apostas: 5 % em cada lado, sem alavancagem.` : !r.ligado ? (r.abertas.length ? 'Desligado: não vende mais nenhuma. As que estão vendidas fecham no dia marcado.' : 'Desligado.') : r.abertas.length ? '' : 'Agora não há nenhum a menos de sete dias.');
-    desbloqueios.replaceChildren(cab(el('button.mini', { onclick: () => ligarDesbloqueios(!r.ligado) }, r.ligado ? 'Desligar' : 'Ligar')), oQue, ...(r.desde ? [nums] : []), ...(como ? [el(`p.b-estado.${r.erro ? 'alerta' : 's'}`, {}, como)] : []), ...r.abertas.map((x) => linha(x, `Fecha a ${dia(x.dia)}`)),
-      ...(r.ligado && r.proximos.length ? [el('p.s', {}, `A seguir: ${eLista(r.proximos.map((p) => `${p.moeda} a ${dia(p.dia)} (${p.fora || `saem ${pct(p.parte, 0)} das que há`})`))}.`)] : []),
-      ...(r.fechadas.length ? [el('button.simples', { onclick: () => { desbloqueiosVelhos = !desbloqueiosVelhos; verDesbloqueios(); } }, desbloqueiosVelhos ? 'Esconder as fechadas' : r.contas.fechadas === 1 ? 'Ver a venda fechada' : `Ver as ${Math.min(50, r.contas.fechadas)} vendas fechadas`)] : []), ...(desbloqueiosVelhos ? r.fechadas.map((x) => linha(x, `${dolarSinal(x.ganho)}, ${data(x.fim)}`)) : []));
-  }
-  function detalhesDesbloqueio(x) {
-    const aberta = x.estado === 'aberta', lado = x.qtd * (x.preco - x.fecho), outro = x.btc.qtd * (x.btc.fecho - x.btc.preco), dl = el('dl.contas');
-    porContas(dl, [['Vendeu', `${dolar(x.valor)} na ${nomeCorretora(x.onde)}, a ${preco(x.preco)}`], ['Comprou de Bitcoin', `${dolar(x.btc.qtd * x.btc.preco)}, a ${preco(x.btc.preco)}`], ['Abriu', diaHora(x.t)], ['Desbloqueio', `${data(x.dia * DIA)}: saem ${pct(x.parte, 0)} das que há`],
-      ...(aberta ? [['Preço agora', preco(x.agora)]] : [['Fechou', `${diaHora(x.fim)}, a ${preco(x.fecho)}: ${COMPROU[x.porque] || x.porque}`]]), [`Preço da ${x.moeda}`, dolarSinal(lado, 3), cor(lado)], ['Preço da Bitcoin', dolarSinal(outro, 3), cor(outro)], ['Funding, dos dois lados', dolarSinal(x.funding, 3), cor(x.funding)],
+  function detalhesCurta(id) {
+    const x = [...curtas('abertas'), ...curtas('fechadas')].find((y) => y.id === id);
+    if (!x) return;
+    const aberta = x.estado === 'aberta', des = x.de === 'desbloqueio', dela = x.qtd * (x.preco - x.fecho), outro = des ? x.btc.qtd * (x.btc.fecho - x.btc.preco) : 0, dl = el('dl.contas');
+    porContas(dl, [['Vendeu', `${dolar(x.valor)} na ${nomeCorretora(x.onde)}, a ${preco(x.preco)}`], ...(des ? [['Comprou de Bitcoin', `${dolar(x.btc.qtd * x.btc.preco)}, a ${preco(x.btc.preco)}`]] : []), ['Quando', diaHora(x.t)], ...(des ? [['Desbloqueio', `${data(x.dia * DIA)}: saem ${pct(x.parte, 0)} das que há`]] : []),
+      ...(aberta ? [['Preço agora', preco(x.agora)], ...(des ? [] : [['Compra de volta', diaHora(x.t + b.retiradas.fica)]])] : [['Comprou de volta', `${diaHora(x.fim)}, a ${preco(x.fecho)}: ${COMPROU[x.porque] || x.porque}`]]),
+      [des ? `Preço da ${x.moeda}` : 'Preço', dolarSinal(dela, 3), cor(dela)], ...(des ? [['Preço da Bitcoin', dolarSinal(outro, 3), cor(outro)]] : []), aberta && !des ? ['Funding', 'conta-se no fim'] : [des ? 'Funding, dos dois lados' : 'Funding', dolarSinal(x.funding, 3), cor(x.funding)],
       [aberta ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 1)})`, cor(x.ganho)]]);
-    caixa.abrir(`${x.moeda}, antes do desbloqueio`, [dl], [['Fechar'], ...(moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
+    caixa.abrir(`${x.moeda}, ${des ? 'antes do desbloqueio' : 'retirada pela Binance'}`, [dl], [['Fechar'], ...(moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : []), ...(aberta && !x.a_sair ? [['Comprar já', async () => {
+      if (await caixa.perguntar(`Comprar ${x.moeda} já de volta`, `Fecha esta venda a mercado${des ? ', e a Bitcoin que se comprou com ela' : ''}, com ${pctSinal(x.ganho / x.valor, 1)}. A estratégia não o faria agora.`, 'Comprar já', 'perigo')) tentar(srv.bot.vender(x.id));
+    }, 'perigo']] : [])]);
+  }
+
+  // ---------- O que faz além dos pumps ----------
+  const novidade = el('div.b-bloco', { hidden: true }, el('div.sa-titulo', {}, el('h2', {}, 'O bot já faz mais')), el('p.s', {}, `Com o servidor na versão ${JUNTOS_DESDE}, também vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance vai retirar, ao mesmo tempo que os pumps e com o mesmo dinheiro. No VPS, na pasta para onde copiaste o projeto, corre isto:`), comandos(ATUALIZAR));
+  const outros = [
+    { k: 'desbloqueios', nome: 'Antes dos grandes desbloqueios', oQue: 'Na semana antes de saírem de uma vez muitas moedas novas, o preço costuma cair mais do que o das outras. O bot vende essa moeda a descoberto e compra o mesmo valor de Bitcoin, para se proteger das subidas do mercado. São 5 % da conta de cada lado, e fecha tudo no dia.',
+      agora: (r) => (r.proximos.length ? `A seguir: ${eLista(r.proximos.map((p) => `${p.moeda} a ${data(p.dia * DIA)} (${p.fora || `saem ${pct(p.parte, 0)} das que há`})`))}.` : 'Não há nenhum nos próximos dois meses.') },
+    { k: 'retiradas', nome: 'Moedas que a Binance retira', oQue: 'Quando a Binance anuncia que vai retirar uma moeda, o preço costuma cair durante horas. O bot espera dez minutos, vende-a a descoberto com 5 % da conta, e compra-a de volta seis horas depois. Resultou nos anúncios dos últimos dois anos; nos de antes, não.',
+      agora: (r) => { const u = r.anuncios[0], fora = u ? Object.entries(u.fora) : []; return r.espera.length ? `A Binance vai retirar ${eLista(r.espera[0].moedas, 'a ')}. Vende às ${hora(r.espera[0].as)} o que houver.` : `À espera do próximo anúncio. Costuma haver um ou dois por mês.${fora.length ? ` No de ${data(u.t)} ${fora.length > 1 ? 'ficaram' : 'ficou'} por vender ${eLista(fora.map(([m, x]) => `${m} (${x})`), 'a ')}.` : ''}`; } },
+  ].map((o) => ({ ...o, bloco: el('div.b-bloco') }));
+  function verOutros() {
+    novidade.hidden = juntos();
+    for (const o of outros) {
+      const r = b[o.k], ha = juntos(); o.bloco.hidden = !ha;
+      const marca = ha && JSON.stringify([b.ligado, b.travado, { ...r, abertas: r.abertas?.map((x) => x.ganho), fechadas: 0 }]);
+      if (!ha || marca === o.marca) continue;
+      o.marca = marca;
+      const cab = (fim) => el('div.sa-titulo', {}, el('h2', {}, o.nome), fim);
+      if (r.avaria) { o.bloco.replaceChildren(cab(), el('p.alerta', {}, r.avaria)); continue; }
+      const g = r.contas.ganho + r.abertas.reduce((s, x) => s + x.ganho, 0), nums = el('dl.sa-nums');
+      if (r.contas.fechadas || r.abertas.length) porContas(nums, [['Ganho', dolarSinal(g), cor(g)], ['Abertas', String(r.abertas.length)], ...(r.contas.fechadas ? [['Fechadas com ganho', `${r.contas.ganhas} de ${r.contas.fechadas}`]] : [])]);
+      const como = r.erro || (!r.ligado ? `Desligado.${r.abertas.length ? ' O que está aberto fecha à hora marcada.' : ''}` : !b.ligado ? 'Só abre com o bot ligado.' : b.travado.startsWith('A conta') ? 'Parado pelo travão.' : o.agora(r));
+      o.bloco.replaceChildren(cab(el('button.mini', { onclick: () => tentar(srv.bot[o.k]({ ligado: !r.ligado })) }, r.ligado ? 'Desligar' : 'Ligar')), el('p.s', {}, o.oQue), ...(nums.children.length ? [nums] : []), el(`p.b-estado.${r.erro ? 'alerta' : 's'}`, {}, como));
+    }
   }
 
   // ---------- A lista de vigia ----------
@@ -282,12 +254,13 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
   const fechadas = el('div.b-bloco'), diario = el('div.b-bloco'), ajustes = el('div.b-bloco');
   let feitas = '', ditas = '';
   function verFechadas() {
-    const marca = `${b.contas.fechadas} ${b.fechadas[0]?.id} ${b.fechadas[0]?.fim} ${velhas}`;
+    const c = contas(), l = [...b.fechadas, ...curtas('fechadas')].sort((x, y) => y.fim - x.fim), marca = `${c.fechadas} ${l[0]?.id} ${l[0]?.fim} ${velhas}`;
     if (marca === feitas) return;
-    feitas = marca; fechadas.hidden = !b.fechadas.length;
-    fechadas.replaceChildren(el('div.sa-titulo', {}, el('h2', {}, `Apostas fechadas (${b.contas.fechadas})`), el('span', { class: cor(b.contas.ganho) }, dolarSinal(b.contas.ganho))),
-      ...b.fechadas.slice(0, velhas ? 100 : ULTIMAS).map((a) => el('button.fechada', { onclick: () => detalhes(a.id) }, el('b', {}, a.moeda), el(`b.${cor(a.ganho) || 's'}`, {}, pctSinal(a.ganho / a.valor, 0)), el('span.s', {}, maiuscula(saidaDe(a))), el('span.s', {}, `${dolarSinal(a.ganho)}, ${data(a.fim)}`))),
-      ...(b.fechadas.length > ULTIMAS ? [el('button.simples', { onclick: () => { velhas = !velhas; verFechadas(); } }, velhas ? 'Ver menos' : b.contas.fechadas > 100 ? 'Ver as últimas 100' : `Ver as ${b.fechadas.length}`)] : []));
+    feitas = marca; fechadas.hidden = !l.length;
+    const porQue = (a) => (a.de ? `${a.de === 'desbloqueio' ? 'Desbloqueio' : 'Saiu da Binance'}, ${COMPROU[a.porque] || a.porque}` : maiuscula(saidaDe(a)));
+    fechadas.replaceChildren(el('div.sa-titulo', {}, el('h2', {}, `Posições fechadas (${c.fechadas})`), el('span', { class: cor(c.ganho) }, dolarSinal(c.ganho))),
+      ...l.slice(0, velhas ? 100 : ULTIMAS).map((a) => el('button.fechada', { onclick: () => (a.de ? detalhesCurta : detalhes)(a.id) }, el('b', {}, a.moeda), el(`b.${cor(a.ganho) || 's'}`, {}, pctCurta(a.ganho / a.valor)), el('span.s', {}, porQue(a)), el('span.s', {}, `${dolarSinal(a.ganho)}, ${data(a.fim)}`))),
+      ...(l.length > ULTIMAS ? [el('button.simples', { onclick: () => { velhas = !velhas; verFechadas(); } }, velhas ? 'Ver menos' : c.fechadas > 100 ? 'Ver as últimas 100' : `Ver as ${l.length}`)] : []));
   }
   function verDiario() {
     const marca = `${b.notas.length} ${b.notas[0]?.t} ${b.notas[0]?.texto}`;
@@ -307,10 +280,10 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
     linhaDeAjuste('Onde vende', 'no primeiro nível de Fibonacci a partir de +200 % e de +500 %, ou certo a +200 % e +500 %. Vale para as próximas compras.', onde),
     el('label.c-linha.b-pedir', {}, el('span', {}, 'Perguntar-me antes de comprar e de cortar', el('br'), el('small', {}, 'Todos os dias mostra a lista e espera pelo teu sim. É assim que vai ser com dinheiro verdadeiro.')), el('span.escolha', {}, confirmar)),
     linhaDeAjuste('Avisos neste dispositivo', comAvisos, avisos),
-    el('div.c-linha', {}, el('span', {}, 'Recomeçar a simulação', el('br'), el('small', {}, 'apaga as apostas e o histórico do bot')), el('button.mini', { onclick: recomecar }, 'Recomeçar')));
+    el('div.c-linha', {}, el('span', {}, 'Recomeçar a simulação', el('br'), el('small', {}, 'apaga as posições e o histórico do bot')), el('button.mini', { onclick: recomecar }, 'Recomeçar')));
   function recomecar() {
     const i = el('input', { type: 'text', inputmode: 'decimal', 'aria-label': 'Dinheiro a fingir', value: paraCampo(b.capital, 0) }), e = el('p.o-erro');
-    caixa.abrir('Recomeçar a simulação', [el('p.s', {}, 'Apaga as apostas, os pares de funding, as vendas das moedas retiradas e das que vão ter desbloqueios, o histórico e os resultados do bot. O dinheiro da tua conta simulada não muda.'), el('label.campo', {}, el('span.rotulo', {}, 'Começar com'), el('div.entrada', {}, i, el('span.fim', {}, '$'))), el('p.s', {}, 'Escreve o que pensas pôr a sério: assim os tamanhos já são os verdadeiros. Abaixo de 550 $, as apostas de 1 % não chegam ao mínimo da Aster.'), e],
+    caixa.abrir('Recomeçar a simulação', [el('p.s', {}, 'Apaga as posições, o histórico e os resultados do bot. O dinheiro da tua conta simulada não muda.'), el('label.campo', {}, el('span.rotulo', {}, 'Começar com'), el('div.entrada', {}, i, el('span.fim', {}, '$'))), el('p.s', {}, 'Escreve o que pensas pôr a sério: assim os tamanhos já são os verdadeiros. Abaixo de 550 $, as apostas de 1 % não chegam ao mínimo da Aster.'), e],
       [['Cancelar'], ['Recomeçar', async () => { const x = lerNumero(i.value, DINHEIRO); if (!(x >= 100 && x <= 1e6)) { e.textContent = 'Escreve um valor entre 100 $ e 1 000 000 $.'; return false; } await pedir(srv.bot.recomecar(x)); aviso('O bot recomeçou.', 'bom'); return true; }, 'perigo']]);
   }
 
@@ -345,14 +318,14 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
 
   // ---------- Juntar tudo ----------
   const cheio = el('div.b-cheio', { hidden: true },
-    el('div.b-esq', {}, el('div.b-topo', {}, el('div', {}, el('span.s', {}, 'Conta do bot, a fingir'), el('div.b-total', {}, total, subiu)), botao), estado, alarme, nums, tela, hoje, el('div.b-bloco', {}, el('div.sa-titulo', {}, titulo), nenhuma, escala, abertas), fechadas, pares, desbloqueios, retiradas),
+    el('div.b-esq', {}, el('div.b-topo', {}, el('div', {}, el('span.s', {}, 'Conta do bot, a fingir'), el('div.b-total', {}, total, subiu)), botao), estado, alarme, nums, tela, hoje, el('div.b-bloco', {}, el('div.sa-titulo', {}, titulo), nenhuma, escala, abertas), fechadas, ...outros.map((o) => o.bloco), novidade),
     el('div.b-dir', {}, el('div.b-bloco', {}, el('div.sa-titulo', {}, el('h2', {}, 'Lista de vigia')), vigiaNota, vigia, mais), ajustes, diario));
   raiz.append(semBot, cheio);
   function desenhar() {
     if (!visivel) return;
     semBot.hidden = !!b; cheio.hidden = !b;
     if (!b) return explicar();
-    verConta(); verHoje(); verAbertas(); verPares(); verDesbloqueios(); verRetiradas(); verVigia(); verFechadas(); verDiario(); verAjustes();
+    verConta(); verHoje(); verAbertas(); verOutros(); verVigia(); verFechadas(); verDiario(); verAjustes();
   }
   srv.servidor.mudou.ouvir(() => { if (visivel && !b) { if (srv.temBot()) ler(); else desenhar(); } else if (!srv.configurado() && b) { b = null; desenhar(); } });
 

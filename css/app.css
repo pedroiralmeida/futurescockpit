@@ -605,7 +605,8 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 .linha-2 .saidas { align-content: start; } .linha-2 .saida .entrada { gap: 4px; padding-right: 8px; } .linha-2 .partes button:not(.simples) { flex: 1 1 auto; padding: 0 1px; font-size: 12px; } .linha-2 .saida input { min-width: 0; }
 @media (min-width: 1080px) and (max-width: 1279px) { .linha-2 .partes { gap: 3px; } .linha-2 .partes button:not(.simples) { font-size: 11px; padding: 0; } .linha-2 .saida .entrada { gap: 0; padding-right: 2px; } }
 /* Código para ligar outro dispositivo: sempre com fundo branco, para a câmara o ler */
-.qr { justify-self: center; width: min(232px, 70vw); aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #fff; } .qr svg { display: block; width: 100%; height: 100%; }
+.qr { justify-self: center; width: min(300px, 74vw); aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #fff; } .qr svg { display: block; width: 100%; height: 100%; }
+.camara { justify-self: center; width: min(320px, 100%); aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--campo); } .camara video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .a-ligar { color: var(--azul-letra); font-weight: 500; } @media (hover: hover) { .a-ligar:hover { text-decoration: underline; } }
 .passos { margin: 0; padding-left: 20px; display: grid; gap: 6px; } .passos li::marker { color: var(--texto-2); }
 .creditos { font-size: 12.5px; color: var(--texto-2); } .creditos a { color: inherit; }

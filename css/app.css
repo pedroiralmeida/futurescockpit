@@ -551,7 +551,7 @@ body.inteiro #g-ferramentas { padding-top: 5px; }
 @media (prefers-reduced-motion: reduce) { .q-progresso i, .q-vezes i { transition: none; } }
 
 /* ---------- Bot ---------- */
-.b-bloco { min-width: 0; } .b-bloco > .cta { margin-top: 14px; } .b-dir .simples, .b-bloco > .simples { margin-top: 14px; }
+.b-bloco { min-width: 0; } .b-bloco > .cta { margin-top: 14px; } .b-dir .simples, .b-bloco > .simples { margin-top: 14px; } .b-bloco > .fechada + .s { margin-top: 10px; }
 .b-topo { display: flex; justify-content: space-between; align-items: center; gap: 16px; } .b-topo > button { flex: none; width: auto; min-height: 44px; padding: 0 26px; font-size: 15px; }
 .b-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; } .b-subiu { font-weight: 500; white-space: nowrap; }
 .b-estado { margin-top: 4px; } #bot .sa-nums { margin-top: 14px; } .b-alarme { display: grid; gap: 10px; justify-items: start; margin-top: 14px; } .b-alarme .simples { background: var(--aceso); }

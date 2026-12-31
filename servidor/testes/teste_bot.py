@@ -30,6 +30,7 @@ from aster import HORA_MS, MIN, Aster, AsterAFingir, Caderno, separar
 from bot import Bot, encostar
 from corretoras import Erro, SemResposta
 from teste_pares import Mundo
+from teste_retiradas import Mundo as Retira
 
 DIA = 24 * HORA_MS
 maus, feitas = [], 0
@@ -553,15 +554,27 @@ async def rotas():
             if j["pares"]["abertos"]:
                 break
         ver("ligar os pares pela app abre o que há", [(x["moeda"], x["compra"], x["venda"]) for x in j["pares"]["abertos"]] == [("LINK", "kraken", "bitstamp")] and not j["pares"]["erro"] and j["ligado"], j["pares"])
+        # E as moedas que a Binance retira, também ao lado e desligadas
+        ver("as retiradas começam desligadas", not j["retiradas"]["ligado"] and j["retiradas"]["total"] == 1000 and not j["retiradas"]["abertas"], j["retiradas"])
+        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"HEI"}; w.anuncia("Binance Will Delist HEI on 2027-01-15", ha=660); s.retiradas.a = s.retiradas.s = w; s.retiradas.PASSO = 0.1; s.retiradas.PERGUNTA = 0
+        await p("PUT", "/retiradas", {"ligado": True})
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            j = (await p("GET", ""))[1]
+            if j["retiradas"]["abertas"]:
+                break
+        ver("ligá-las pela app vende o que há", [(x["moeda"], x["onde"]) for x in j["retiradas"]["abertas"]] == [("HEI", "aster")] and not j["retiradas"]["erro"] and j["pares"]["ligado"], j["retiradas"])
         e, j = await p("POST", "/recomecar", {"capital": 500})
         ver("recomeçar", e == 200 and j["capital"] == 500 and not j["abertas"] and (await p("POST", "/recomecar", {"capital": 5}))[0] == 400, j)
         ver("e os pares também", j["pares"]["capital"] == 500 and not j["pares"]["abertos"] and j["pares"]["ligado"], j["pares"])
-    # Um ficheiro estragado, dos pares ou do bot, não deixa o servidor em baixo
-    for f in ("pares.json", "pares.bak"):
+        ver("e as retiradas", j["retiradas"]["capital"] == 500 and not j["retiradas"]["abertas"] and j["retiradas"]["ligado"], j["retiradas"])
+    # Um ficheiro estragado, dos pares, das retiradas ou do bot, não deixa o servidor em baixo
+    for f in ("pares.json", "pares.bak", "retiradas.json", "retiradas.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     async with TestClient(TestServer(S.Servidor(S.Dados(pasta)).app())) as cli:
         cab = {"Authorization": "Bearer senha-certa"}; x = await cli.get("/api/bot", headers=cab); j = await x.json(); y = await cli.put("/api/bot/pares", json={"ligado": True}, headers=cab)
         ver("com o ficheiro dos pares estragado, o bot continua e diz-se porquê", x.status == 200 and j["capital"] == 500 and "pares.json" in j["pares"]["avaria"] and y.status == 400, j.get("pares"))
+        y = await cli.put("/api/bot/retiradas", json={"ligado": True}, headers=cab); ver("e o das retiradas também", "retiradas.json" in j["retiradas"]["avaria"] and y.status == 400, j.get("retiradas"))
     for f in ("bot.json", "bot.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     s = S.Servidor(S.Dados(pasta))

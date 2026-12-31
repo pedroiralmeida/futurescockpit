@@ -63,7 +63,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
   livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
   fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. À parte, também com dinheiro a fingir,
-  ganha só com o funding: a mesma coisa comprada num lado e vendida no outro. As regras estão mais abaixo.
+  ganha só com o funding (a mesma coisa comprada num lado e vendida no outro) e vende a descoberto as moedas que a Binance anuncia que vai retirar. As regras
+  estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -110,6 +111,20 @@ a quem está do outro, e cada corretora tem a sua.
 - **O que falta para ser a sério.** Os futuros e os tokens de ações estão na lista da Kraken para o Espaço Económico Europeu, mas é cada conta que diz se os tem. E as
   ordens dos tokens ainda não estão no servidor.
 
+**Moedas que a Binance retira** (`servidor/retiradas.py`). Também tem o dinheiro dele, a fingir, e vem desligado.
+
+- **O que faz.** Quando a Binance anuncia que vai deixar de ter uma moeda, nos futuros ou à vista, o preço cai logo e costuma continuar a cair durante horas. O bot lê a
+  página de anúncios dela, espera dez minutos, vende a moeda a descoberto e compra-a de volta seis horas depois. Não conta os da margem, dos empréstimos, dos pares à
+  vista de uma moeda que fica, nem dos futuros de ações.
+- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar, com os livros de ordens delas. Põe 5 % do dinheiro em cada uma, sem
+  alavancagem, e dez ao mesmo tempo no máximo. Compra logo de volta se o preço subir 50 %.
+- **Porque é que espera.** Nos primeiros minutos há moedas que disparam antes de cair: em 2025 três subiram mais de 50 %. Com dez minutos o ganho fica quase o mesmo, e o
+  preço sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade.
+- **Como foi provado.** O código, tal como está aqui, repetiu os anúncios de outubro de 2024 a dezembro de 2026, com os preços de cada minuto da Aster e da Kraken: 63 moedas em 35
+  dias, 8 % por moeda já com custos, ganho em duas de cada três, e a pior perdeu 11 %. As mesmas moedas noutros dias não davam nada. A conta subiu 30 % nesses dois anos, porque são
+  poucos dias por ano. A ideia saiu destes mesmos meses: é para isso que serve a conta a fingir.
+- **O que convém saber.** Nessas horas há pouca gente a comprar: serve para valores pequenos.
+
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
 `servidor/bot.py`). E ainda não há ligação a uma conta verdadeira da Aster.
 
@@ -143,6 +158,12 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.14
+
+- **Moedas que a Binance retira**, na aba Bot: quando a Binance anuncia que vai retirar uma moeda, o bot espera dez minutos, vende-a a descoberto e compra-a de volta seis horas
+  depois. Com dinheiro a fingir, à parte do resto, e desligado até o ligares. Com os avisos ligados, o telemóvel diz logo que moedas são.
+- **Servidor 1.9**: os anúncios da Binance e estas vendas. Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.13
 

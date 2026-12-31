@@ -210,4 +210,5 @@ export const bot = {
   recomecar: (capital) => pedir('/bot/recomecar', { metodo: 'POST', corpo: { capital } }),
   avisos: (x) => pedir('/bot/avisos', { metodo: 'PUT', corpo: x }),
   pares: (x) => pedir('/bot/pares', { metodo: 'PUT', corpo: x }),
+  retiradas: (x) => pedir('/bot/retiradas', { metodo: 'PUT', corpo: x }),
 };

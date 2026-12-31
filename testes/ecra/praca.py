@@ -1,7 +1,10 @@
 # Uma praça a fingir: todas as bolsas que a app usa, com o preço que a prova quiser e com as avarias que ela pedir.
 # Serve para provar o que acontece às posições quando alguma coisa corre mal, sem depender das bolsas verdadeiras nem de sorte.
 import asyncio, json, math, os, re, time, urllib.parse as U
-from playwright._impl import _network
+try:
+    from playwright._impl import _network
+except ImportError:  # a partir do Playwright 1.66 tem outro nome
+    from playwright._impl import network as _network
 
 # O Playwright engasga-se quando a página fecha uma ligação sem dizer o código, e o erro rebenta no pedido seguinte da prova
 for _n in ('_channel_close_page', '_channel_close_server'):

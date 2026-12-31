@@ -122,7 +122,7 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
   custos, ganho em dois de cada três, e positivo em todos os anos. As mesmas moedas noutros dias não davam nada, e abaixo de 10 % também não. Nas três corretoras havia 104 casos em 2025
   e 2026, que deram 6 %. Com 5 % em cada um, a conta subia uns 12 % por ano, com quedas até 10 %.
 - **O que pode correr mal.** Uma em cada vinte sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
-  hoje: uma equipa pode mudá-las.
+  hoje: uma equipa pode mudá-las. Em muitas destas moedas a Aster tem pouca gente: serve para valores pequenos.
 
 **Moedas que a Binance retira** (`servidor/retiradas.py`). Também tem o dinheiro dele, a fingir, e vem desligado.
 

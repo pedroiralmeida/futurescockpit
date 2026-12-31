@@ -113,7 +113,9 @@ serve cada ficheiro: lê-o antes de mexer.
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
 - Kraken, futuros de ações (`PF_NVDAXUSD`…): desde julho de 2026 quem está comprado paga sempre, 10 a 30 % por ano. Os tokens (`NVDAxUSD`, em `api.kraken.com`, com
   `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e dez deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
-  para o futuro umas horas e acerta-o.
+  para o futuro umas horas e acerta-o. O preço de referência do futuro segue o token, mesmo com a bolsa fechada: se o token se afastar da ação, as duas pernas mexem-se
+  por igual. Para a versão a sério: passar o token para a carteira dos futuros (`WalletTransfer`) só pede a permissão de consultar; trazê-lo de volta pede-se na API
+  dos futuros, e falta ver com que permissão, porque as chaves daqui não podem levantar.
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a

@@ -115,13 +115,14 @@ a quem está do outro, e cada corretora tem a sua.
 dos investidores ou dos prémios, e na semana antes o preço costuma cair mais do que o das outras.
 
 - **O que faz.** Sete dias antes vende a moeda a descoberto e compra o mesmo valor de Bitcoin, na mesma corretora: o que o mercado todo sobe ou desce fica quase anulado, e conta o que a
-  moeda cair a mais. No dia, às 00:00 UTC, fecha as duas. Só entra se forem sair pelo menos 10 % das moedas que já há.
+  moeda cair a mais. No dia, às 00:00 UTC, fecha as duas. Só entra se forem para o mercado pelo menos 10 % das moedas que já tinham saído. As que vão para a fundação não contam.
 - **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar. Põe 5 % do dinheiro em cada lado, sem alavancagem, e fecha logo se a moeda subir 50 %.
-- **As datas.** Estão em `dados/desbloqueios.json`, e vêm dos calendários da DefiLlama. `python3 ferramentas/desbloqueios.py` refaz a lista. A aba mostra as próximas.
-- **Como foi provado.** O código, tal como está aqui, repetiu 228 desbloqueios de 74 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 4 % por caso já com
-  custos, ganho em dois de cada três, e positivo em todos os anos. As mesmas moedas noutros dias não davam nada, e abaixo de 10 % também não. Nas três corretoras havia 104 casos em 2025
-  e 2026, que deram 6 %. Com 5 % em cada um, a conta subia uns 12 % por ano, com quedas até 10 %.
-- **O que pode correr mal.** Uma em cada vinte sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
+- **As datas.** Estão em `dados/desbloqueios.json`, e vêm dos calendários da DefiLlama. `python3 ferramentas/desbloqueios.py` refaz a lista. A aba mostra as próximas. As
+  percentagens não são iguais às de outras páginas: cada uma conta as moedas à sua maneira.
+- **Como foi provado.** O código, tal como está aqui, repetiu 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 6 % por caso já com
+  custos, ganho em sete de cada dez, e positivo em todos os anos. As mesmas moedas noutros dias quase não davam nada. Nas três corretoras havia 67 casos em 2025 e 2026, que deram os mesmos
+  6 %. Com 5 % em cada um, a conta subia uns 9 % por ano, com quedas até 5 %. Medir o tamanho dos desbloqueios de outras maneiras dava 4 a 6 % por caso.
+- **O que pode correr mal.** Uma em cada vinte e cinco sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
   hoje: uma equipa pode mudá-las. Em muitas destas moedas a Aster tem pouca gente: serve para valores pequenos.
 
 **Moedas que a Binance retira** (`servidor/retiradas.py`). Também tem o dinheiro dele, a fingir, e vem desligado.
@@ -179,7 +180,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 - **Antes dos grandes desbloqueios**, na aba Bot: na semana antes de sair de uma vez um grande monte de moedas novas, o bot vende essa moeda a descoberto e compra o mesmo valor de Bitcoin.
   Com dinheiro a fingir, à parte do resto, e desligado até o ligares. A aba mostra também as próximas datas.
 - **O que se sabe das moedas que a Binance retira.** A aba diz agora que a regra resultou nos anúncios dos últimos dois anos, e nos de antes não: provou-se depois com os de 2022 a 2024.
-- **Servidor 2.0**: os desbloqueios, e a lista das datas. Na aba está o que correr para o atualizar.
+- **Servidor 2.1**: os desbloqueios, e a lista das datas. Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.14
 

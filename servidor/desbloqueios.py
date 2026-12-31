@@ -8,9 +8,9 @@ Muitas moedas têm datas marcadas em que saem de uma vez as da equipa, dos inves
 
 As datas estão em dados/desbloqueios.json (ferramentas/desbloqueios.py refaz a lista). O dinheiro é à parte do das apostas nos pumps.
 
-A regra foi provada com 228 desbloqueios de 74 moedas, de novembro de 2022 a dezembro de 2026: 4 % por caso, já com custos e funding, ganho em dois de cada três, e positivo em todos os
-anos. As mesmas moedas noutros dias não davam nada, abaixo de 10 % também não, e depois do dia já não há nada a ganhar. Sem a Bitcoin perdia-se quando tudo subia. Mudar um número é mudar
-a estratégia.
+A regra foi provada com 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026: 6 % por caso, já com custos e funding, ganho em sete de cada dez, e positivo em todos os
+anos. As mesmas moedas noutros dias quase não davam nada, com desbloqueios mais pequenos dá menos, e depois do dia já não há nada a ganhar. Medir o tamanho de outras maneiras dá o mesmo.
+Sem a Bitcoin perdia-se quando tudo subia. Mudar um número é mudar a estratégia.
 """
 import asyncio
 import json
@@ -25,6 +25,7 @@ log = logging.getLogger("cockpit")
 DIA_MS = 24 * HORA_MS
 ANTES, MINIMO = 7, 5  # quantos dias antes se vende; e se o servidor esteve em baixo, até quantos ainda vale a pena
 CONTAR, VER = 4 * HORA_MS, 60 * 60_000  # de quanto em quanto tempo se conta o funding, e se vê onde há as próximas (em ms)
+LONGE = 60  # até quantos dias à frente se mostram
 DATAS = Path(__file__).resolve().parent.parent / "dados" / "desbloqueios.json"
 
 
@@ -55,11 +56,11 @@ class Desbloqueios(Retiradas):
             self.erro = ""
 
     async def ver_onde(self):
-        """Em que corretoras há as moedas dos próximos dois meses"""
+        """Em que corretoras há as próximas moedas"""
         if self.ms() - self.visto < VER:
             return
         hoje = self.ms() // DIA_MS
-        for m in {m for d, m, _ in self.datas if hoje <= d <= hoje + 60}:
+        for m in {m for d, m, _ in self.datas if hoje <= d <= hoje + LONGE}:
             ha = [(c, await self.tentar(self.s.tem(c, m), None)) for c in ONDE]
             if not any(x is None for _, x in ha):
                 self.onde[m] = [c for c, x in ha if x]
@@ -151,4 +152,4 @@ class Desbloqueios(Retiradas):
         hoje, fora = self.ms() // DIA_MS, {f"{a['moeda']}-{a['dia']}": a["fora"] for a in self.d["anuncios"]}
         r = super().resumo()
         return {**{k: v for k, v in r.items() if k not in ("espera", "anuncios", "fica")}, "antes": ANTES, "marcados": len([1 for d, *_ in self.datas if d >= hoje]),
-                "proximos": [{"dia": d, "moeda": m, "parte": p, "fora": fora.get(f"{m}-{d}", "")} for d, m, p in self.datas if d > hoje and self.onde.get(m) and not any(x["id"] == f"{m}-{d}" for x in self.abertas())][:5]}
+                "proximos": [{"dia": d, "moeda": m, "parte": p, "fora": fora.get(f"{m}-{d}", "")} for d, m, p in self.datas if hoje < d <= hoje + LONGE and self.onde.get(m) and not any(x["id"] == f"{m}-{d}" for x in self.abertas())][:5]}

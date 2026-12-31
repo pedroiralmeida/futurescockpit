@@ -30,15 +30,15 @@ def pedir(url):
 
 
 def datas(j, hoje):
-    """[(dia, parte)] do que está marcado daqui para a frente: o que sai nesse dia a dividir pelo que já tinha saído na véspera"""
+    """[(dia, parte)] do que está marcado daqui para a frente: o que sai nesse dia a dividir por tudo o que já tinha saído na véspera. O que sai para a fundação ou para a
+    tesouraria (noncirculating) não conta: não vai para o mercado nesse dia, e as outras páginas de desbloqueios também não o contam."""
     meta, saem, ha = j.get("metadata") or {}, collections.defaultdict(float), collections.defaultdict(float)
     for e in meta.get("events") or []:
         q = e.get("noOfTokens") or []
-        if e.get("unlockType") == "cliff" and len(q) == 1 and q[0]:
+        if e.get("unlockType") == "cliff" and len(q) == 1 and q[0] and e.get("category") != "noncirculating":
             saem[int(e["timestamp"]) // DIA] += q[0]
-    parados = set((j.get("categories") or {}).get("noncirculating") or [])
     for s in (j.get("documentedData") or {}).get("data") or []:
-        for x in s["data"] if s["label"] not in parados else []:
+        for x in s["data"]:
             ha[int(x["timestamp"]) // DIA] += float(x["unlocked"] or 0)
     dias = sorted(d for d in ha if ha[d] > 0)
     antes = lambda d: next((ha[x] for x in reversed(dias) if x < d), 0)

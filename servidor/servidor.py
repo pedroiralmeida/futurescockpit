@@ -36,8 +36,9 @@ from retiradas import Anuncios, Retiradas, Sitios
 # vale depois de ela executar, e uma posição nova não fica com o stop nem com o alvo de outra que já fechou. 1.5: o bot, com dinheiro a fingir (/api/bot).
 # 1.6: os pares de funding do bot, também a fingir (/api/bot/pares). 1.7: os pares sem alavancagem. 1.8: os pares
 # com ações, o token contra o futuro. 1.9: vender, a fingir, as moedas que a Binance vai retirar (/api/bot/retiradas). 2.0: e as que vão ter um grande
-# desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). A app compara as versões como números: nada de 1.10, que ficava antes da 1.5
-VERSAO = "2.0"
+# desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). 2.1: nos desbloqueios só conta o que vai para o mercado. A app compara as versões como números:
+# nada de 1.10, que ficava antes da 1.5
+VERSAO = "2.1"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 

@@ -147,7 +147,7 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 - **Só com o funding, também com ações.** Compra a ação em token na Kraken e vende lá o futuro dela, em que quem está comprado paga funding. Nos meses que há para
   provar rende duas a quatro vezes mais do que os pares de moedas, que ficam para os lugares que sobrarem. Continua a fingir, e desligado até o ligares.
-- **Servidor 1.8**: os pares com ações. Na aba está o que correr para o atualizar.
+- **Servidor 1.8**: os pares com ações, as dez que a Kraken aceita como garantia (uma é a GLD, o fundo do ouro). Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.12
 

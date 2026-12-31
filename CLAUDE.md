@@ -112,7 +112,7 @@ serve cada ficheiro: lê-o antes de mexer.
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
 - Kraken, futuros de ações (`PF_NVDAXUSD`…): desde julho de 2026 quem está comprado paga sempre, 10 a 30 % por ano. Os tokens (`NVDAxUSD`, em `api.kraken.com`, com
-  `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e nove deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
+  `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e dez deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
   para o futuro umas horas e acerta-o.
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.

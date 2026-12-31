@@ -204,7 +204,7 @@ async def acoes():
     w.cobrar(); w.taxa[KR, "NVDA"] = -0.0002; await dias(w, b, 6.8); ver("deixou de pagar há menos de sete dias: a soma dos catorze ainda é boa", x["estado"] == "aberto"); await dias(w, b, 0.7); ver("e quando a soma acaba, fecha", x["estado"] == "fechado" and x["porque"] == "acabou", x.get("porque"))
     # Lugares: as cinco que mais pagam, e as moedas só no que sobrar
     w = Mundo(); w.taxa = {(KR, m): 0.0001 + 0.00001 * i for i, m in enumerate(P.ACOES)} | {(BS, "LINK"): 0.002}; b = novo(w); await b.volta()
-    ver("com nove ações a pagar, ficam as cinco que pagam mais", {z["moeda"] for z in b.abertos()} == set(P.ACOES[-5:]), [z["moeda"] for z in b.abertos()])
+    ver("com todas as ações a pagar, ficam as cinco que pagam mais", {z["moeda"] for z in b.abertos()} == set(P.ACOES[-5:]), [z["moeda"] for z in b.abertos()])
     ver("e cabem todas no dinheiro que há", sum(z["valor"] for z in b.abertos()) < b.total())
     w = Mundo(); w.fora = {TK}; w.taxa = {(KR, "NVDA"): 0.0002, (BS, "LINK"): 0.0009}; b = novo(w); await b.volta(); ver("sem o livro do token, não abre a ação; a moeda sim", [z["moeda"] for z in b.abertos()] == ["LINK"], b.abertos())
 

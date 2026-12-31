@@ -39,7 +39,7 @@ LUGARES = 5  # pares ao mesmo tempo
 POR_PERNA, POR_ACAO = 1 / 11, 0.95 / 5  # a parte da conta que vale cada perna: nas moedas a margem é das duas, nas ações basta o token
 TAXAS = {"kraken": 0.0005, "bitstamp": 0.00015, "hyperliquid": 0.00045}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
 TOKEN = 0.0  # a Kraken não cobra comissão nos tokens de ações, em dólares
-ACOES = ("AAPL", "CRCL", "GOOGL", "HOOD", "MSTR", "NVDA", "QQQ", "SPY", "TSLA")  # com token, futuro, e aceites como garantia (QQQ e SPY são fundos dos índices)
+ACOES = ("AAPL", "CRCL", "GLD", "GOOGL", "HOOD", "MSTR", "NVDA", "QQQ", "SPY", "TSLA")  # as que servem de garantia (GLD é o fundo do ouro; QQQ e SPY, dos índices)
 VAZIO = {"ligado": False, "desde": 0, "capital": 1000.0, "ronda": 0, "pares": []}
 
 

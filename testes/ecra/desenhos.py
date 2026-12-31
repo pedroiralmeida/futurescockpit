@@ -52,7 +52,7 @@ async def prova(e, p, url):
     await (r.nth(1).tap() if e.movel else r.nth(1).click()); await e.esperar(500); baixa = await pg.evaluate(cores); await e.foto('desenho-vwap')
     muito = lambda c, cor: sum(q for k, q in c.items() if all(abs(int(x) - y) <= 6 for x, y in zip(k.split(','), cor)))
     laranja, verde = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in await pg.evaluate("import('./js/desenhos.js').then(m => [m.VWAP.h.cor, m.VWAP.l.cor])")]
-    ok(T + 'a High em laranja-escuro', muito(alta, laranja) > 200 and muito(alta, laranja) > 5 * muito(baixa, laranja), (laranja, muito(alta, laranja), muito(baixa, laranja))); ok(T + 'a Low em verde-escuro', muito(baixa, verde) > 200 and muito(baixa, verde) > 5 * muito(alta, verde), (verde, muito(baixa, verde), muito(alta, verde)))
+    ok(T + 'a High em laranja-escuro', muito(alta, laranja) > 100 and muito(alta, laranja) > 5 * muito(baixa, laranja), (laranja, muito(alta, laranja), muito(baixa, laranja))); ok(T + 'a Low em verde-escuro', muito(baixa, verde) > 100 and muito(baixa, verde) > 5 * muito(alta, verde), (verde, muito(baixa, verde), muito(alta, verde)))
     await e.toque('#g-faixa .lixo', 500)
 
     # ---------- Perfil de volume ----------

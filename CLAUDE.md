@@ -48,6 +48,7 @@ serve cada ficheiro: lê-o antes de mexer.
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
 - `servidor/testes/teste_pares.py` prova os pares de funding contra três corretoras a fingir: em meses ao acaso, com respostas que faltam e a máquina a ir abaixo, o
   funding contado tem de ser o que se cobrou.
+- `servidor/testes/teste_desbloqueios.py` prova as vendas antes dos desbloqueios: os dias de abrir e de fechar, os dois lados, e meses ao acaso em que o funding tem de ser o que se cobrou.
 - `servidor/testes/teste_retiradas.py` prova as vendas das moedas que a Binance retira: que anúncios contam, a espera, e semanas ao acaso em que cada moeda só se pode vender uma vez.
 - O Chrome pergunta à pessoa antes de deixar a app falar com o servidor (`autorizacao`, em `js/servidor.js`), mas nunca a uma app servida em localhost: só
   se vê no endereço publicado. `testes/ecra/autorizacao.py` finge esse endereço e as respostas dele.
@@ -102,12 +103,17 @@ serve cada ficheiro: lê-o antes de mexer.
   novo que o justifique.
 - Os pares de funding (`servidor/pares.py`), de ações (o token contra o futuro, na Kraken) e de moedas, são só a fingir, e têm dinheiro à parte. Com dinheiro
   verdadeiro seriam duas ordens ao mesmo tempo: é uma decisão do dono, com confirmação de cada par. Não têm alavancagem de propósito: a 2x, uma queda como a de 10 de outubro de 2025 liquidava uma das pernas.
+- As vendas antes dos grandes desbloqueios (`servidor/desbloqueios.py`) são só a fingir, com dinheiro à parte. A Bitcoin do outro lado não se tira: sem ela a regra perdia nos anos em que
+  tudo subia. Com dinheiro verdadeiro seriam duas ordens ao mesmo tempo, e é uma decisão do dono, com confirmação de cada uma: as datas sabem-se com tempo, dá para perguntar.
 - As moedas que a Binance retira (`servidor/retiradas.py`) também são só a fingir, com dinheiro à parte. A regra foi provada tal como está: dez minutos de espera e seis horas vendida.
-  Vender logo dá quase o mesmo em média, mas apanha as que disparam primeiro (a LEVER subiu 87 % em dois minutos).
+  Vender logo dá quase o mesmo em média, mas apanha as que disparam primeiro (a LEVER subiu 87 % em dois minutos). Só resulta desde o fim de 2024: nos anúncios de 2022 a setembro de 2024
+  não deu nada. Antes de pensar em dinheiro verdadeiro, ver se continuou.
 - Ao provar com velas uma coisa que acontece a uma hora certa, o preço é o do minuto a seguir: o princípio do minuto em que saiu a notícia ainda é de antes dela, e dá um ganho que não existe.
 - Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que essa liquidação
   escapou à primeira. E em mercados com pouca gente, as velas de negócios enganam: um negócio feito a um mau preço parece uma diferença entre corretoras que dava
   para apanhar. Aí provam-se as contas com o preço de referência (`charts/v1/mark` e `spot`, na Kraken) ou com os livros em direto.
+- `dados/desbloqueios.json` refaz-se com `python3 ferramentas/desbloqueios.py` (dez segundos, mas são 500 MB): convém fazê-lo a cada versão nova, porque as moedas novas não estão lá.
+- Uma regra que saiu de uns meses prova-se com outros, anteriores, que nunca se viram: a das moedas retiradas não aguentou, a dos desbloqueios sim.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
 
@@ -123,6 +129,8 @@ serve cada ficheiro: lê-o antes de mexer.
   dos futuros, e falta ver com que permissão, porque as chaves daqui não podem levantar.
 - Anúncios da Binance (`servidor/retiradas.py`): a página dela dá-os sem chave, com o milissegundo em que saíram. Nos futuros, o título diz muitas vezes só "Multiple", e os nomes estão no
   texto. Os títulos têm escritas diferentes (margem, empréstimos, COIN-M, TradFi), e só dois tipos mexem o preço: o fim de uma moeda à vista, e o fim de um contrato em dólares.
+  Não mexem: tirar um par, mudar a alavancagem ou a garantia, e abrir uma moeda à vista ou nos futuros (aí o preço salta logo, e depois não há nada). Os avisos da Coinbase (`status.exchange.coinbase.com`)
+  parecem ter o mesmo efeito, mais fraco, com poucos casos. A Bithumb dá os últimos vinte (`api.bithumb.com/v1/notices`).
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a

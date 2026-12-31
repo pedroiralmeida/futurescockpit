@@ -9,8 +9,8 @@ Os dez minutos são de propósito. Nos primeiros há moedas que disparam antes d
 sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade. O dinheiro é à parte do das apostas nos pumps, e também é a fingir.
 
 A regra foi provada com os anúncios de outubro de 2024 a dezembro de 2026, minuto a minuto: 98 moedas em 40 dias, 10 % por moeda já com custos, e ganho em três de cada quatro; as mesmas
-moedas noutros dias não davam nada. Com os preços da própria Aster e da própria Kraken foram 64 moedas e 8 %. Os anúncios da OKX e da KuCoin não têm este efeito, nem a etiqueta de vigia
-da Binance. Mudar um número é mudar a estratégia.
+moedas noutros dias não davam nada. Com os preços da própria Aster e da própria Kraken foram 64 moedas e 8 %. Nos anúncios mais antigos, de 2022 a setembro de 2024 (39 moedas), não ganhou
+nem perdeu: é uma coisa dos últimos dois anos, e pode acabar. Os anúncios da OKX e da KuCoin não têm este efeito, nem a etiqueta de vigia da Binance. Mudar um número é mudar a estratégia.
 """
 import asyncio
 import json
@@ -112,11 +112,12 @@ class Sitios:
 
 
 class Retiradas:
+    FICHEIRO = "retiradas.json"
     PASSO, PERGUNTA = 10, 30  # segundos entre voltas, e entre duas perguntas à Binance
     CALADA = 24  # horas sem conseguir ver o preço, depois da hora de fechar, até se dar por fechada ao último que se viu
 
     def __init__(self, pasta, anuncios, sitios, agora=time.time, avisar=None):
-        self.k = Caderno(Path(pasta) / "retiradas.json", VAZIO)
+        self.k = Caderno(Path(pasta) / self.FICHEIRO, VAZIO)
         self.a, self.s, self.agora, self.avisar = anuncios, sitios, agora, avisar
         self.trinco, self.acorda, self.erro, self.perguntou = asyncio.Lock(), asyncio.Event(), "", 0.0
 
@@ -139,11 +140,11 @@ class Retiradas:
             try:
                 await self.volta()
             except (Erro, *REDE) as e:
-                self.erro = str(e) or "A Binance não respondeu a tempo."
-                log.warning("retiradas: %s", self.erro)
+                self.erro = str(e) or "Não houve resposta a tempo."
+                log.warning("%s: %s", type(self).__name__.lower(), self.erro)
             except Exception:
                 self.erro = "Houve um erro inesperado. Os detalhes estão no registo do servidor."
-                log.exception("retiradas")
+                log.exception("%s", type(self).__name__.lower())
             self.acorda.clear()
             try:
                 await asyncio.wait_for(self.acorda.wait(), self.PASSO)
@@ -182,13 +183,13 @@ class Retiradas:
         if falta:
             raise Erro("A Binance não deu o texto de um anúncio. Vou tentando.")
 
-    async def tentar(self, pedido):
+    async def tentar(self, pedido, falha=False):
         """O que se pediu, ou False se não o derem agora"""
         try:
             return await pedido
         except (*REDE, Erro, KeyError, TypeError, ValueError, IndexError) as e:
-            log.info("retiradas: %s", e or type(e).__name__)
-            return False
+            log.info("%s: %s", type(self).__name__.lower(), e or type(e).__name__)
+            return falha
 
     # ---------- Vender, acompanhar e comprar de volta ----------
     async def vender(self):
@@ -265,9 +266,12 @@ class Retiradas:
     def fechar(self, x, porque, px):
         x["comissao"] += x["qtd"] * px * TAXAS[x["onde"]]
         self.contas(x, px)
+        self.arrumar(x, porque)
+
+    def arrumar(self, x, porque):
         x.update(estado="fechada", fim=self.ms(), porque=porque)
         self.k.gravar()
-        log.info("retiradas: comprei de volta %s (%s) com %+.2f $", x["moeda"], porque, x["ganho"])
+        log.info("%s: comprei de volta %s (%s) com %+.2f $", type(self).__name__.lower(), x["moeda"], porque, x["ganho"])
         if self.avisar:
             self.avisar(f"Comprei de volta a {x['moeda']}, a fingir: {x['ganho'] / x['valor'] * 100:+.1f} %.".replace("-", "−").replace(".", ",", 1))
 

@@ -211,4 +211,5 @@ export const bot = {
   avisos: (x) => pedir('/bot/avisos', { metodo: 'PUT', corpo: x }),
   pares: (x) => pedir('/bot/pares', { metodo: 'PUT', corpo: x }),
   retiradas: (x) => pedir('/bot/retiradas', { metodo: 'PUT', corpo: x }),
+  desbloqueios: (x) => pedir('/bot/desbloqueios', { metodo: 'PUT', corpo: x }),
 };

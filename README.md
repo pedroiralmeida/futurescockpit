@@ -63,8 +63,8 @@ App para analisar moedas e gerir posições em futuros de cripto, no telemóvel 
 - **Aba Bot**: um bot que compra sozinho moedas pequenas que acabaram de explodir e têm o perfil das que costumam dar pumps, com dinheiro a fingir e os
   livros de ordens verdadeiros da Aster. Corre no teu servidor, com a app fechada. Mostra o valor da conta dele, a lista de cada dia, as apostas abertas e
   fechadas, e a lista de vigia. Pode pedir-te confirmação antes de cada compra e mandar avisos para o telemóvel. À parte, também com dinheiro a fingir,
-  ganha só com o funding (a mesma coisa comprada num lado e vendida no outro) e vende a descoberto as moedas que a Binance anuncia que vai retirar. As regras
-  estão mais abaixo.
+  ganha só com o funding (a mesma coisa comprada num lado e vendida no outro), e vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance
+  anuncia que vai retirar. As regras estão mais abaixo.
 - **Aba Saldos**: o que há em cada corretora e em cada wallet (saldo, livre, em margem, em aberto e comissões), a escolha das três
   corretoras em uso, e transferências de USDC e USDT de uma conta para outra, com a comissão e o tempo de cada uma. Na conta simulada fazem-se
   logo. Na real, a app mostra os passos, com o endereço e o valor prontos a copiar: não tem maneira de levantar dinheiro.
@@ -111,6 +111,19 @@ a quem está do outro, e cada corretora tem a sua.
 - **O que falta para ser a sério.** Os futuros e os tokens de ações estão na lista da Kraken para o Espaço Económico Europeu, mas é cada conta que diz se os tem. E as
   ordens dos tokens ainda não estão no servidor.
 
+**Antes dos grandes desbloqueios** (`servidor/desbloqueios.py`). Tem o dinheiro dele, a fingir, e vem desligado. Muitas moedas têm datas marcadas em que saem de uma vez as da equipa,
+dos investidores ou dos prémios, e na semana antes o preço costuma cair mais do que o das outras.
+
+- **O que faz.** Sete dias antes vende a moeda a descoberto e compra o mesmo valor de Bitcoin, na mesma corretora: o que o mercado todo sobe ou desce fica quase anulado, e conta o que a
+  moeda cair a mais. No dia, às 00:00 UTC, fecha as duas. Só entra se forem sair pelo menos 10 % das moedas que já há.
+- **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar. Põe 5 % do dinheiro em cada lado, sem alavancagem, e fecha logo se a moeda subir 50 %.
+- **As datas.** Estão em `dados/desbloqueios.json`, e vêm dos calendários da DefiLlama. `python3 ferramentas/desbloqueios.py` refaz a lista. A aba mostra as próximas.
+- **Como foi provado.** O código, tal como está aqui, repetiu 228 desbloqueios de 74 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 4 % por caso já com
+  custos, ganho em dois de cada três, e positivo em todos os anos. As mesmas moedas noutros dias não davam nada, e abaixo de 10 % também não. Nas três corretoras havia 104 casos em 2025
+  e 2026, que deram 6 %. Com 5 % em cada um, a conta subia uns 12 % por ano, com quedas até 10 %.
+- **O que pode correr mal.** Uma em cada vinte sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
+  hoje: uma equipa pode mudá-las.
+
 **Moedas que a Binance retira** (`servidor/retiradas.py`). Também tem o dinheiro dele, a fingir, e vem desligado.
 
 - **O que faz.** Quando a Binance anuncia que vai deixar de ter uma moeda, nos futuros ou à vista, o preço cai logo e costuma continuar a cair durante horas. O bot lê a
@@ -122,7 +135,9 @@ a quem está do outro, e cada corretora tem a sua.
   preço sobe muito menos contra quem vendeu. Ao fim de uma hora já só sobra metade.
 - **Como foi provado.** O código, tal como está aqui, repetiu os anúncios de outubro de 2024 a dezembro de 2026, com os preços de cada minuto da Aster e da Kraken: 63 moedas em 35
   dias, 8 % por moeda já com custos, ganho em duas de cada três, e a pior perdeu 11 %. As mesmas moedas noutros dias não davam nada. A conta subiu 30 % nesses dois anos, porque são
-  poucos dias por ano. A ideia saiu destes mesmos meses: é para isso que serve a conta a fingir.
+  poucos dias por ano. A ideia saiu destes mesmos meses.
+- **O que pode correr mal.** Nos anúncios mais antigos, de 2022 a setembro de 2024 (39 moedas), a mesma regra não ganhou nem perdeu. É uma coisa dos últimos dois anos, e pode acabar
+  como começou: é para ver se continua que serve a conta a fingir.
 - **O que convém saber.** Nessas horas há pouca gente a comprar: serve para valores pequenos.
 
 Com dinheiro verdadeiro não anda sozinho, nem com a opção desligada: a lista de cada dia espera sempre que alguém a confirme (`pede`, em
@@ -158,6 +173,13 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 | Um número mal escrito (`61,,24`) num stop, num alvo ou no preço de uma ordem | Diz que não o percebe e não deixa seguir. Escrever `50.000` ou `50 000` é o mesmo: fica a leitura mais chegada ao preço de agora | `calculos`, `bilhete`, `posicoes` |
 
 Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md](servidor/LEIA-ME.md#quando-alguma-coisa-corre-mal).
+
+## O que mudou na versão 1.15
+
+- **Antes dos grandes desbloqueios**, na aba Bot: na semana antes de sair de uma vez um grande monte de moedas novas, o bot vende essa moeda a descoberto e compra o mesmo valor de Bitcoin.
+  Com dinheiro a fingir, à parte do resto, e desligado até o ligares. A aba mostra também as próximas datas.
+- **O que se sabe das moedas que a Binance retira.** A aba diz agora que a regra resultou nos anúncios dos últimos dois anos, e nos de antes não: provou-se depois com os de 2022 a 2024.
+- **Servidor 2.0**: os desbloqueios, e a lista das datas. Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.14
 

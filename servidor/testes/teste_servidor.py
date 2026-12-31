@@ -168,7 +168,7 @@ async def principal():
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
     # ---------- Ordens limite que só fecham ----------
-    ver("a versão do servidor", (await p("GET", "/estado"))[1]["versao"] == "1.9")
+    ver("a versão do servidor", (await p("GET", "/estado"))[1]["versao"] == "2.0")
     certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
     datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
              "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}

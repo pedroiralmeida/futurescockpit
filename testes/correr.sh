@@ -16,6 +16,7 @@ python3 -c 'import aiohttp' 2>/dev/null && correr servidor/acaso python3 servido
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/bot python3 servidor/testes/teste_bot.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/pares python3 servidor/testes/teste_pares.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/retiradas python3 servidor/testes/teste_retiradas.py
+python3 -c 'import aiohttp' 2>/dev/null && correr servidor/desbloqueios python3 servidor/testes/teste_desbloqueios.py
 if [ "$1" = ecra ]; then for f in testes/ecra/*.py; do n=$(basename "$f" .py); case $n in base|bolsas|praca) ;; *) correr "ecra/$n" python3 "$f" "${@:2}" ;; esac; done; fi
 if [ ${#maus[@]} -gt 0 ]; then echo "FALHARAM: ${maus[*]}"; exit 1; fi
 echo "Tudo certo."

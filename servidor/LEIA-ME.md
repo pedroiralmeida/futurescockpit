@@ -115,12 +115,14 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
   dá-se por fechado.
 - As moedas que a Binance retira (desde a versão 1.9) também se ligam à parte. De meio em meio minuto pergunta-lhe pelos anúncios, na página que toda a gente vê. Se a máquina estiver
   desligada quando sai um, ainda serve durante meia hora. Se uma corretora não responder à hora de vender, tenta outra vez até lá.
-- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `pares.json` (os pares de funding) e `retiradas.json` (as moedas que a Binance retira),
-  ao lado do das chaves.
+- As vendas antes dos grandes desbloqueios (desde a versão 2.0) também se ligam à parte. As datas vêm com o programa (`dados/desbloqueios.json`), e atualizam-se com ele. Se a máquina
+  estiver desligada no dia de vender, ainda vende até cinco dias antes do desbloqueio; se estiver no dia de fechar, fecha quando voltar.
+- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `pares.json` (os pares de funding), `retiradas.json` (as moedas que a Binance retira) e
+  `desbloqueios.json` (as vendas antes dos desbloqueios), ao lado do das chaves.
 - Os avisos no telemóvel vão pelo serviço do browser (o da Google, no Chrome), cifrados: ele entrega-os sem os poder ler.
 
 Por dentro: `GET /api/bot` diz como ele está; `PUT /api/bot` muda os ajustes (`ligado`, `confirmar`, `fresca`, `gasta`, `niveis`, `destravar`); e há
-`POST /api/bot/confirmar`, `/vender` e `/recomecar`, `PUT /api/bot/avisos`, e `PUT /api/bot/pares` e `/retiradas` (`ligado`).
+`POST /api/bot/confirmar`, `/vender` e `/recomecar`, `PUT /api/bot/avisos`, e `PUT /api/bot/pares`, `/retiradas` e `/desbloqueios` (`ligado`).
 
 ## Chaves das corretoras
 
@@ -154,7 +156,7 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
   acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
-  cifrados. As dos pares de funding estão em `testes/teste_pares.py`, e as das moedas retiradas em `testes/teste_retiradas.py`. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
+  cifrados. As dos pares de funding estão em `testes/teste_pares.py`, as das moedas retiradas em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem

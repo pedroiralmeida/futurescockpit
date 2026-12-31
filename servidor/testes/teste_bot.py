@@ -564,17 +564,29 @@ async def rotas():
             if j["retiradas"]["abertas"]:
                 break
         ver("ligá-las pela app vende o que há", [(x["moeda"], x["onde"]) for x in j["retiradas"]["abertas"]] == [("HEI", "aster")] and not j["retiradas"]["erro"] and j["pares"]["ligado"], j["retiradas"])
+        # E as que vão ter um grande desbloqueio
+        ver("os desbloqueios começam desligados, com as datas lidas", not j["desbloqueios"]["ligado"] and j["desbloqueios"]["total"] == 1000 and not j["desbloqueios"]["proximos"] and len(s.desbloqueios.datas) > 10, j["desbloqueios"])
+        w = Retira(); w.t = time.time(); w.tem_["aster"] = {"XPL"}; w.preco["BTC"] = 80000.0; s.desbloqueios.s, s.desbloqueios.datas, s.desbloqueios.PASSO = w, [(int(w.t // 86400) + 7, "XPL", 0.63)], 0.1
+        await p("PUT", "/desbloqueios", {"ligado": True})
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            j = (await p("GET", ""))[1]
+            if j["desbloqueios"]["abertas"]:
+                break
+        ver("ligá-los pela app vende contra a Bitcoin", [(x["moeda"], x["onde"], round(x["btc"]["qtd"] * 80000)) for x in j["desbloqueios"]["abertas"]] == [("XPL", "aster", 50)] and not j["desbloqueios"]["erro"], j["desbloqueios"])
         e, j = await p("POST", "/recomecar", {"capital": 500})
         ver("recomeçar", e == 200 and j["capital"] == 500 and not j["abertas"] and (await p("POST", "/recomecar", {"capital": 5}))[0] == 400, j)
         ver("e os pares também", j["pares"]["capital"] == 500 and not j["pares"]["abertos"] and j["pares"]["ligado"], j["pares"])
         ver("e as retiradas", j["retiradas"]["capital"] == 500 and not j["retiradas"]["abertas"] and j["retiradas"]["ligado"], j["retiradas"])
+        ver("e os desbloqueios", j["desbloqueios"]["capital"] == 500 and not j["desbloqueios"]["abertas"] and j["desbloqueios"]["ligado"], j["desbloqueios"])
     # Um ficheiro estragado, dos pares, das retiradas ou do bot, não deixa o servidor em baixo
-    for f in ("pares.json", "pares.bak", "retiradas.json", "retiradas.bak"):
+    for f in ("pares.json", "pares.bak", "retiradas.json", "retiradas.bak", "desbloqueios.json", "desbloqueios.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     async with TestClient(TestServer(S.Servidor(S.Dados(pasta)).app())) as cli:
         cab = {"Authorization": "Bearer senha-certa"}; x = await cli.get("/api/bot", headers=cab); j = await x.json(); y = await cli.put("/api/bot/pares", json={"ligado": True}, headers=cab)
         ver("com o ficheiro dos pares estragado, o bot continua e diz-se porquê", x.status == 200 and j["capital"] == 500 and "pares.json" in j["pares"]["avaria"] and y.status == 400, j.get("pares"))
-        y = await cli.put("/api/bot/retiradas", json={"ligado": True}, headers=cab); ver("e o das retiradas também", "retiradas.json" in j["retiradas"]["avaria"] and y.status == 400, j.get("retiradas"))
+        for k in ("retiradas", "desbloqueios"):
+            y = await cli.put(f"/api/bot/{k}", json={"ligado": True}, headers=cab); ver(f"e o ficheiro {k}.json também", f"{k}.json" in j[k]["avaria"] and y.status == 400, j.get(k))
     for f in ("bot.json", "bot.bak"):
         (Path(pasta) / f).write_text("{isto não é json")
     s = S.Servidor(S.Dados(pasta))

@@ -114,7 +114,8 @@ serve cada ficheiro: lê-o antes de mexer.
 - Kraken, futuros de ações (`PF_NVDAXUSD`…): desde julho de 2026 quem está comprado paga sempre, 10 a 30 % por ano. Os tokens (`NVDAxUSD`, em `api.kraken.com`, com
   `asset_class=tokenized_asset`) negoceiam-se a toda a hora, sem comissão em dólares, e dez deles servem de garantia dos futuros. Quando uma ação se divide, a Kraken
   para o futuro umas horas e acerta-o. O preço de referência do futuro segue o token, mesmo com a bolsa fechada: se o token se afastar da ação, as duas pernas mexem-se
-  por igual. Para a versão a sério: passar o token para a carteira dos futuros (`WalletTransfer`) só pede a permissão de consultar; trazê-lo de volta pede-se na API
+  por igual. Se os dólares da conta não cobrirem o que os futuros vendidos estão a perder, a Kraken cobra
+  0,0025 % por hora sobre o que falta (até 100 mil dólares; `JURO`, em `servidor/pares.py`), e 0,5 % para trocar o token por dólares. Para a versão a sério: passar o token para a carteira dos futuros (`WalletTransfer`) só pede a permissão de consultar; trazê-lo de volta pede-se na API
   dos futuros, e falta ver com que permissão, porque as chaves daqui não podem levantar.
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.

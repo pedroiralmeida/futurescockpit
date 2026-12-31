@@ -199,9 +199,9 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta }) {
       ...(p.fechados.length ? [el('button.simples', { onclick: () => { paresVelhos = !paresVelhos; verPares(); } }, paresVelhos ? 'Esconder os fechados' : p.contas.fechados === 1 ? 'Ver o par fechado' : `Ver os ${Math.min(50, p.contas.fechados)} fechados`)] : []), ...(paresVelhos ? p.fechados.map((x) => linha(x, dolarSinal(x.ganho), data(x.fim))) : []));
   }
   function detalhesPar(x) {
-    const aberto = x.estado === 'aberto', acao = x.compra === 'token', f = x.funding.compra + x.funding.venda, px = x.ganho - f + x.comissao, dl = el('dl.contas');
+    const aberto = x.estado === 'aberto', acao = x.compra === 'token', f = x.funding.compra + x.funding.venda, juros = x.juros || 0, px = x.ganho - f + x.comissao + juros, dl = el('dl.contas');
     porContas(dl, [['Comprou', `${dolar(x.qtd * x.preco.compra)} ${acao ? 'do token na Kraken' : 'na ' + nomeCorretora(x.compra)}, a ${preco(x.preco.compra)}`], ['Vendeu', `${dolar(x.valor)} ${acao ? 'do futuro na Kraken' : 'na ' + nomeCorretora(x.venda)}, a ${preco(x.preco.venda)}`], ['Abriu', diaHora(x.t)],
-      ...(aberto ? [[acao ? 'Funding por dia' : 'Diferença por dia', pctSinal(x.por_dia, 2)]] : [['Fechou', `${data(x.fim)}: ${(acao ? FECHOU_ACAO : FECHOU)[x.porque] || x.porque}`]]), ['Funding', dolarSinal(f, 3), cor(f)], ['Preço, dos dois lados', dolarSinal(px, 3), cor(px)], [aberto ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 2)})`, cor(x.ganho)]]);
+      ...(aberto ? [[acao ? 'Funding por dia' : 'Diferença por dia', pctSinal(x.por_dia, 2)]] : [['Fechou', `${data(x.fim)}: ${(acao ? FECHOU_ACAO : FECHOU)[x.porque] || x.porque}`]]), ['Funding', dolarSinal(f, 3), cor(f)], ['Preço, dos dois lados', dolarSinal(px, 3), cor(px)], [aberto ? 'Comissões até agora' : 'Comissões', dolar(x.comissao, 3)], ...(juros > 0.0005 ? [['Juros da Kraken', dolar(juros, 3)]] : []), ['Ganho', `${dolarSinal(x.ganho, 3)} (${pctSinal(x.ganho / x.valor, 2)})`, cor(x.ganho)]]);
     caixa.abrir(`${x.moeda}, só com o funding`, [dl], [['Fechar'], ...(!acao && moedas.has(x.moeda) ? [['Ver no gráfico', () => verGrafico(x.moeda), 'simples']] : [])]);
   }
 

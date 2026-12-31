@@ -39,6 +39,7 @@ LUGARES = 5  # pares ao mesmo tempo
 POR_PERNA, POR_ACAO = 1 / 11, 0.95 / 5  # a parte da conta que vale cada perna: nas moedas a margem é das duas, nas ações basta o token
 TAXAS = {"kraken": 0.0005, "bitstamp": 0.00015, "hyperliquid": 0.00045}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
 TOKEN = 0.0  # a Kraken não cobra comissão nos tokens de ações, em dólares
+JURO, TROCA = 0.000025, 0.005  # quando o futuro perde e não há dólares que cubram a perda, só o token: o que a Kraken cobra por hora sobre ela, e por trocar o token por dólares para a pagar
 ACOES = ("AAPL", "CRCL", "GLD", "GOOGL", "HOOD", "MSTR", "NVDA", "QQQ", "SPY", "TSLA")  # as que servem de garantia (GLD é o fundo do ouro; QQQ e SPY, dos índices)
 VAZIO = {"ligado": False, "desde": 0, "capital": 1000.0, "ronda": 0, "pares": []}
 
@@ -164,6 +165,10 @@ class Pares:
     def total(self):
         return self.d["capital"] + sum(x["ganho"] for x in self.d["pares"])
 
+    def descoberto(self):
+        """A perda dos futuros de ações que os dólares da conta não cobrem: o que falta depois de tirar ao total os tokens e as margens das moedas"""
+        return max(0.0, sum(x["qtd"] * x["agora"]["compra"] if x["compra"] == "token" else 2 * x["valor"] for x in self.abertos()) - self.total())
+
     # ---------- As voltas ----------
     async def andar(self):
         while True:
@@ -212,6 +217,7 @@ class Pares:
     async def ronda(self, hora):
         """hora: a das cobranças que já se sabem. Conta o funding do que está aberto, fecha o que já não rende, e abre o que mais rende."""
         self.a_ver, d, ate = True, self.d, hora * HORA_MS + 60_000
+        self.juros()
         try:
             abertos, onde = self.abertos(), [(c, m) for m in self.moedas() for c in TAXAS if m in MERCADOS[c]] + [(c, m) for m in ACOES for c in ("token", "kraken")]
             de = lambda c, m: min([ate - janela(m) * HORA_MS, *(x["contado"] for x in abertos if x["moeda"] == m and c in (x["compra"], x["venda"]))])
@@ -245,7 +251,20 @@ class Pares:
         finally:
             self.a_ver = False
 
+    def juros(self):
+        """Os juros desde a última vez, sobre a perda por cobrir que se via então. Reparte-os por quem está a perder."""
+        agora, d = int(self.agora() * 1000), self.d
+        perdas = [(x, x["qtd"] * (x["agora"]["venda"] - x["preco"]["venda"])) for x in self.abertos() if x["compra"] == "token"]
+        perdas = [(x, p) for x, p in perdas if p > 0]
+        if perdas and d.get("juros"):
+            cobra = self.descoberto() * JURO * max(0, agora - d["juros"]) / HORA_MS / sum(p for _, p in perdas)
+            for x, p in perdas:
+                x["juros"] = x.get("juros", 0.0) + cobra * p
+                self.contas(x)
+        d["juros"] = agora
+
     async def marcar(self):
+        self.juros()
         for x in self.abertos():
             lc, lv = await self.livros(x)
             if not lc:
@@ -311,9 +330,11 @@ class Pares:
     def contas(x):
         """O ganho até agora: as duas pernas, o funding e as comissões"""
         p, a = x["preco"], x["agora"]
-        x["ganho"] = x["qtd"] * ((a["compra"] - p["compra"]) + (p["venda"] - a["venda"])) + sum(x["funding"].values()) - x["comissao"]
+        x["ganho"] = x["qtd"] * ((a["compra"] - p["compra"]) + (p["venda"] - a["venda"])) + sum(x["funding"].values()) - x["comissao"] - x.get("juros", 0.0)
 
     def fechar(self, x, porque, lc=None, lv=None):
+        if x["compra"] == "token":  # se faltarem dólares para a perda do futuro, trocam-se tokens por eles
+            x["comissao"] += TROCA * min(self.descoberto(), max(0.0, x["qtd"] * (x["agora"]["venda"] - x["preco"]["venda"])))
         if lc and lv:  # vende a que comprou e compra a que vendeu, com o que está nos livros
             x["agora"] = {"compra": executar(lc["compras"], x["qtd"]) or x["agora"]["compra"], "venda": executar(lv["vendas"], x["qtd"]) or x["agora"]["venda"]}
         x["comissao"] += x["qtd"] * sum(x["agora"][q] * TAXAS.get(x[q], TOKEN) for q in ("compra", "venda"))

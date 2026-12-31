@@ -100,7 +100,8 @@ a quem está do outro, e cada corretora tem a sua.
 - **Quando.** Vê de oito em oito horas, depois de todas cobrarem. Abre uma ação se o funding dos últimos catorze dias passar de 5 % por ano, e fecha quando ele
   acabar. Nos lugares que sobrarem abre uma moeda, se a diferença dos últimos sete dias passar de 0,4 % e o preço for o mesmo nas duas; fecha quando essa diferença
   acaba, aos 90 dias, ou se o preço subir 50 %. São até cinco ao mesmo tempo: uma ação leva 19 % do dinheiro, e uma moeda 9 % em cada perna.
-- **Sem alavancagem.** Nas ações, a Kraken aceita o próprio token como garantia do futuro, e ele sobe com o preço. Nas moedas, cada perna tem de margem tudo o que
+- **Sem alavancagem.** Nas ações, a Kraken aceita o próprio token como garantia do futuro, e ele sobe com o preço. Mas se as ações subirem todas e os dólares da
+  conta não cobrirem a perda dos futuros, ela cobra juros sobre o que falta (0,0025 % por hora), e isso também se desconta. Nas moedas, cada perna tem de margem tudo o que
   vale. Com 2x ganhava-se o dobro, até ao dia em que o preço cai para metade e volta logo a seguir, como a XRP a 10 de outubro de 2025: uma perna era liquidada em
   baixo, e a outra ficava sozinha na subida.
 - **Como foi provado.** O código, tal como está aqui, repetiu o que elas cobraram, com comissões e derrapagem. De julho a dezembro de 2026 deu uns 21 % por ano, com
@@ -147,6 +148,8 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 
 - **Só com o funding, também com ações.** Compra a ação em token na Kraken e vende lá o futuro dela, em que quem está comprado paga funding. Nos meses que há para
   provar rende duas a quatro vezes mais do que os pares de moedas, que ficam para os lugares que sobrarem. Continua a fingir, e desligado até o ligares.
+- **Os juros da Kraken** (1.13.1). Quando as ações sobem e os dólares da conta não cobrem a perda dos futuros, a Kraken cobra juros sobre o que falta. Os pares
+  com ações passam a contar com isso, e com os 0,5 % que ela leva para trocar o token por dólares quando um fecha a perder.
 - **Servidor 1.8**: os pares com ações, as dez que a Kraken aceita como garantia (uma é a GLD, o fundo do ouro). Na aba está o que correr para o atualizar.
 
 ## O que mudou na versão 1.12

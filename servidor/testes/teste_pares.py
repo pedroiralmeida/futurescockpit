@@ -209,6 +209,22 @@ async def acoes():
     w = Mundo(); w.fora = {TK}; w.taxa = {(KR, "NVDA"): 0.0002, (BS, "LINK"): 0.0009}; b = novo(w); await b.volta(); ver("sem o livro do token, não abre a ação; a moeda sim", [z["moeda"] for z in b.abertos()] == ["LINK"], b.abertos())
 
 
+async def juros():
+    """Quando os futuros das ações perdem e os dólares da conta não cobrem a perda, a Kraken cobra juros à hora sobre o que falta"""
+    w, cinco = Mundo(), P.ACOES[:5]; w.taxa = {(KR, m): 0.0002 for m in cinco}; b = novo(w); await b.volta(); await dias(w, b, 1)
+    ver("95 % da conta em ações, com o preço parado: os dólares que sobram chegam, e não há juros", len(b.abertos()) == 5 and b.descoberto() == 0 and not any(x.get("juros") for x in b.abertos()))
+    w.preco = dict(zip(cinco, (150.0, 150.0, 60.0, 60.0, 100.0))); w.t += 700; await b.volta(); w.t += 3600; await b.volta()
+    ver("umas sobem e outras descem: o que umas ganham cobre a perda das outras", b.descoberto() == 0 and not any(x.get("juros") for x in b.abertos()))
+    w.preco = dict.fromkeys(cinco, 150.0); w.t += 700; await b.volta(); falta, antes = sum(x["qtd"] * 150 for x in b.abertos()) - b.total(), b.total()
+    ver("sobem todas 50 %: faltam dólares, e ainda não passou tempo nenhum", 400 < falta < 450 and perto(b.descoberto(), falta) and not any(x.get("juros") for x in b.abertos()), falta)
+    w.t += 7200; await b.volta()
+    ver("duas horas assim: 0,0025 % por hora sobre o que falta, repartido por elas", perto(sum(x["juros"] for x in b.abertos()), falta * 0.00005, 1e-6) and all(perto(x["juros"], falta * 0.00001, 1e-3) for x in b.abertos()) and perto(b.total(), antes - falta * 0.00005, 1e-9), [x["juros"] for x in b.abertos()])
+    x = b.abertos()[0]; c, f = x["comissao"], b.descoberto(); w.preco[x["moeda"]] = 201.0; w.t += 700; await b.volta(); perda = x["qtd"] * (201 - x["preco"]["venda"])
+    ver("fecha a perder: trocar tokens por dólares para pagar a perda custa 0,5 %", x["estado"] == "fechado" and perda < f and perto(x["comissao"] - c, x["qtd"] * 201 * 1.0001 * 0.0005 + 0.005 * perda), (x["comissao"] - c, perda, f))
+    ver("e o ganho traz tudo descontado", perto(x["ganho"], x["qtd"] * (x["agora"]["compra"] - x["preco"]["compra"] + x["preco"]["venda"] - x["agora"]["venda"]) + x["funding"]["venda"] - x["comissao"] - x["juros"]), x)
+    v = json.loads(json.dumps(b.d)); [y.pop("juros", 0) for y in v["pares"]]; v.pop("juros"); b.k.d = v; w.t += 700; await b.volta(); w.t += 700; await b.volta(); ver("um ficheiro de antes de haver juros continua a servir", any(y["juros"] > 0 for y in b.abertos()))
+
+
 class Resposta:
     status = 200
 
@@ -312,6 +328,7 @@ async def principal():
     await regras()
     await cuidados()
     await acoes()
+    await juros()
     await leitura()
     de, n = (int(x) for x in (sys.argv[1:3] + ["1", "25"][len(sys.argv) - 1:]))
     somas = [await ao_acaso(i) for i in range(de, de + n)]

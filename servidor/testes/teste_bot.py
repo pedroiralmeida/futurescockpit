@@ -211,6 +211,102 @@ def contas_da_lista():
     ver("1000PEPE é PEPE, vezes mil", separar("1000PEPE") == ("PEPE", 1000) and separar("1MBABYDOGE") == ("BABYDOGE", 1000000) and separar("1INCH") == ("1INCH", 1) and separar("H") == ("H", 1))
 
 
+class RedeBinance:
+    """A Binance (ou a Aster) a responder ao que a lista do dia pergunta. moedas: {símbolo: (preço, o que tem de diferente)}"""
+
+    def __init__(self, hora, moedas, alpha, vista=()):
+        self.hora, self.moedas, self.alpha, self.vista, self.recusa, self.maus, self.corta, self.pedidos = hora, moedas, alpha, vista, False, set(), 0, []
+
+    def get(self, url, params=None):
+        q, casa, rota = params or {}, url.split("/")[2], url.split("?")[0].rsplit("/", 1)[1]
+        self.pedidos.append((casa, rota, q.get("pair") or q.get("symbol"), q.get("interval")))
+        if casa == "data-api.binance.vision":
+            return Resposta({"symbols": [{"baseAsset": m, "quoteAsset": "USDT", "status": "TRADING"} for m in self.vista]})
+        if casa == "www.binance.com":
+            return Resposta({"data": self.alpha})
+        if self.recusa and casa == "fapi.binance.com":
+            return Resposta({}, 451)
+        if rota == "exchangeInfo":
+            return Resposta({"symbols": [{"symbol": s, "baseAsset": s[:-4], "quoteAsset": "USDT", "contractType": "PERPETUAL", "status": "TRADING", "onboardDate": 0, **x} for s, (_, x) in self.moedas.items()]})
+        if rota == "price":
+            return Resposta([{"symbol": s, "price": str(px)} for s, (px, _) in self.moedas.items()])
+        s, n, ate = q.get("pair") or q["symbol"], int(q["limit"]), int(q["endTime"])
+        if s in self.maus:
+            return Resposta({"code": -1121}, 400)
+        passo = {"1h": HORA_MS, "1d": DIA, "1m": 60_000}[q["interval"]]
+        v, semente, px = [], sum(map(ord, s)), self.moedas[s][0]
+        ritmo, semente = (1.7, 0) if s in ("BTCUSDT", "SEGUEUSDT") else (2.9, semente)  # uma que anda ao lado da Bitcoin, e as outras à toa
+        for t in range((ate // passo + 1 - n) * passo, ate, passo):
+            h = t // HORA_MS
+            a, b, vol = px * (1 + .01 * math.sin(h * ritmo + semente)), px * (1 + .01 * math.sin(h * ritmo + semente + 1)), 1e5
+            if s == "F0USDT" and h == self.hora - 17 and passo == HORA_MS:  # explodiu ontem
+                a, b, vol = px, px * 1.2, 1e7
+            if rota == "premiumIndexKlines":
+                a = b = .001
+            v.append([t, str(a), str(max(a, b) * (1.0001 if passo < DIA else 1.06)), str(min(a, b)), str(b), "0", t + passo - 1, str(vol), 0, "0", "0", "0"])
+        return Resposta(v[:len(v) - self.corta] if s == "BTCUSDT" else v)
+
+
+class Resposta:
+    def __init__(self, j, status=200):
+        self.j, self.status = j, status
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    async def json(self, content_type=None):
+        return self.j
+
+
+async def lista_inteira():
+    """Do que as bolsas respondem até à lista das 8h: quem entra na família, quem fica de fora, e o que falha"""
+    hora, ritmo, E.Fonte.RITMO = 20800 * 24 + 8, E.Fonte.RITMO, 1e12
+    no_alpha = lambda m, px, **x: {"symbol": m, "price": str(px), "circulatingSupply": "20000000", "offline": False, "count24h": "9000", **x}
+    boas = {f"F{i}USDT": (1.0 + i / 10, {}) for i in range(11)}
+    casos = {"NAVISTAUSDT": (1, {}), "SEMALPHAUSDT": (1, {}), "OUTRAUSDT": (1, {}), "NOVAUSDT": (1, {"onboardDate": hora * HORA_MS - 30 * DIA}), "FECHADAUSDT": (1, {"status": "SETTLING"}), "EMUSDCUSDT": (1, {"quoteAsset": "USDC"}), "TRIMESTREUSDT": (1, {"contractType": "CURRENT_QUARTER"}),
+             "FORAUSDT": (1, {}), "FORAVIVAUSDT": (1, {}), "ACAOUSDT": (1, {}), "RWAUSDT": (1, {}), "1000MILUSDT": (2, {}), "DUASUSDT": (1, {}), "JAVELHAUSDT": (1, {"onboardDate": hora * HORA_MS - 31 * DIA}), "SEGUEUSDT": (1, {}), "BTCUSDT": (90000, {})}
+    alpha = [*(no_alpha(s[:-4], px) for s, (px, _) in boas.items()), no_alpha("NAVISTA", 1), no_alpha("OUTRA", 3), no_alpha("NOVA", 1), no_alpha("FECHADA", 1), no_alpha("EMUSDC", 1), no_alpha("TRIMESTRE", 1), no_alpha("FORA", 1, offline=True, count24h="5"), no_alpha("FORAVIVA", 1, offline=True, count24h="500"),
+             no_alpha("ACAO", 1, stockState=1), no_alpha("RWA", 1, rwaInfo={"x": 1}), no_alpha("MIL", .00201, circulatingSupply="9000000000"), no_alpha("DUAS", 1.3, circulatingSupply="1"), no_alpha("duas", 1.01), no_alpha("JAVELHA", 1), no_alpha("SEGUE", 1)]
+    rede = RedeBinance(hora, {**boas, **casos}, alpha, ("NAVISTA", "BTC"))
+    l = await E.Estrategia(rede).lista(hora); quais = {x["moeda"] for x in l["familia"]}
+    ver("a família: sem mercado à vista, no Alpha com o mesmo preço, há 31 dias ou mais, a negociar, e sem seguir a Bitcoin", quais == {*(s[:-4] for s in boas), "FORAVIVA", "MIL", "DUAS", "JAVELHA"} and l["vistas"] == 16 and l["fonte"] == "Binance" and not l["faltam"], quais ^ {*(s[:-4] for s in boas), "FORAVIVA", "MIL", "DUAS", "JAVELHA"}, l["vistas"])
+    mil, duas, f0 = (next(x for x in l["familia"] if x["moeda"] == m) for m in ("MIL", "DUAS", "F0"))
+    ver("as que se vendem aos mil: preço e tamanho por uma moeda", .0019 < mil["preco"] < .0021 and 1.7e7 < mil["cap"] < 1.9e7, mil); ver("com duas fichas da mesma sigla, conta a do preço mais parecido", 1.9e7 < duas["cap"] < 2.1e7, duas)
+    ver("quem explodiu ontem é o sinal, e mais ninguém", [(x["moeda"], x["fresca"]) for x in l["sinais"]] == [("F0", True)] and f0["explodiu"] == (hora - 16) * HORA_MS and math.isclose(l["sinais"][0]["subida"], .2), l["sinais"])
+    ver("quanto mexe por dia, e a lista por ordem dos pontos", .06 < f0["mexe"] < .09 and [x["pontos"] for x in l["familia"]] == sorted((x["pontos"] for x in l["familia"]), reverse=True) and all(x["pontos"] == 4 + (x["cap"] < 5e7) + ((x["saltos"] or 0) >= 3) + ((x["saltos"] or 0) >= 8) + (x["mexe"] >= .1) for x in l["familia"]), f0)
+    rede.maus = {"F3USDT"}; l = await E.Estrategia(rede).lista(hora); ver("uma moeda que não responde fica de fora, e diz-se qual", l["faltam"] == ["F3"] and len(l["familia"]) == 14, l["faltam"])
+
+    async def falha(**x):
+        r = RedeBinance(hora, rede.moedas, rede.alpha, rede.vista)
+        for k, v in x.items():
+            setattr(r, k, v)
+        try:
+            return await E.Estrategia(r).lista(hora), r
+        except Erro as e:
+            return str(e), r
+    ver("com muitas a falhar não há lista", "Não consegui ler 2 das 16" in (await falha(maus={"F3USDT", "F4USDT"}))[0]); ver("nem sem a última vela da Bitcoin", "ainda não chegou" in (await falha(corta=1))[0])
+    ver("nem com uma das listas da Binance cortada a meio", "Só encontrei 5 moedas" in (await falha(alpha=alpha[:5]))[0])
+    l, r = await falha(recusa=True); ver("se a Binance não responder a esta máquina, usa-se a Aster, com o preço do índice", l["fonte"] == "Aster" and {x["moeda"] for x in l["familia"]} == quais and ("fapi.asterdex.com", "indexPriceKlines", "F0USDT", "1h") in r.pedidos and r.pedidos[0][0] == "fapi.binance.com", l if isinstance(l, str) else l["fonte"])
+    E.Fonte.RITMO = ritmo
+
+
+async def leituras():
+    """As velas da Aster vêm às 1500 de cada vez, e um reforço na conta a fingir faz a média"""
+    pedidos = []
+
+    class As1500:
+        def get(self, url, params):
+            pedidos.append(int(params["startTime"]))
+            return Resposta([[t, "1", "1", "1", "1", "0", 0, "5"] for t in range(int(params["startTime"]), int(params["endTime"]) + 1, MIN)][:int(params["limit"])])
+    v = await Aster(As1500()).velas("AAAUSDT", "1m", 600 * MIN, 4600 * MIN); ver("quatro mil velas: pede-se outra vez a partir da última, sem falhas nem repetidas", [k[0] // MIN for k in v] == list(range(600, 4600)) and [p // MIN for p in pedidos] == [600, 2100, 3600], (len(v), pedidos))
+    k = Casa({"AAAUSDT": 1.0}); ordem = {"moeda": "AAA", "lado": "long", "tipo": "mercado", "alav": 1, "valor": 100}; await k.c.regras("AAAUSDT"); await k.c.mercado_agora({**ordem, "pedido": "a"}); um = dict(k.c.c.d["posicoes"]["AAAUSDT"])
+    k.p.por("AAAUSDT", 2.0); await k.c.mercado_agora({**ordem, "pedido": "b"}); p, a, b = k.c.c.d["posicoes"]["AAAUSDT"], float(um["qtd"]), await k.c.negocio("b")
+    ver("um reforço: a entrada é a média pelo que se pagou, e a margem soma", math.isclose(p["entrada"], (a * um["entrada"] + b["qtd"] * b["preco"]) / (a + b["qtd"])) and math.isclose(float(p["qtd"]), a + b["qtd"]) and math.isclose(p["margem"], um["margem"] + b["qtd"] * b["preco"]) and 1.3 < p["entrada"] < 1.37, p)
+
+
 # ------------------------------------------------------------------------------------------------ O bot
 async def percurso():
     ver("alvos encostados aos números redondos", [round(encostar(x), 6) for x in (.203, .2, .1995, .207, .25, 4.1, 9.99, 10.2)] == [.1994, .1994, .1994, .207, .25, 3.988, 9.97, 9.97], [encostar(x) for x in (.203, .2, .1995, .207, .25, 4.1, 9.99, 10.2)])
@@ -802,6 +898,8 @@ async def principal():
         AsterAFingir.GUARDA = 10 ** 9; await ao_acaso(int(os.environ["SO"]), True)
         return
     contas_da_lista()
+    await lista_inteira()
+    await leituras()
     await percurso()
     await niveis()
     await cuidados()

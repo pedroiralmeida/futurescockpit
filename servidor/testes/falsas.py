@@ -360,6 +360,8 @@ class HyperliquidFalsa(Base):
                 self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": True, "triggerPx": o["t"]["trigger"]["triggerPx"], "orderType": "Take Profit Market" if o["t"]["trigger"]["tpsl"] == "tp" else "Stop Market",
                                     "reduceOnly": o["r"] and not self.esquece_reduz, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "filha": a["grouping"] == "normalTpsl", "isPositionTpsl": a["grouping"] == "positionTpsl", "cloid": o.get("c"), "timestamp": int(time.time() * 1000)}
                 est.append("waitingForFill" if a["grouping"] == "normalTpsl" else "waitingForTrigger")
+            elif o["t"]["limit"]["tif"] == "Ioc" and (px < self.PX[s] if o["b"] else px > self.PX[s]):  # o pior preço que se aceita fica aquém do que há
+                est.append({"error": "Order could not immediately match against any resting orders. asset=0"})
             elif o["t"]["limit"]["tif"] == "Ioc":
                 f = self.executar(s, o["b"], n, self.PX[s], o["r"])
                 est.append({"filled": {"totalSz": str(f), "avgPx": str(self.PX[s]), "oid": oid}} if f else {"error": "Reduce only order would increase position. asset=0"})

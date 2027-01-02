@@ -137,6 +137,11 @@ async def principal():
         await p("POST", "/ordens/cancelar", {"corretora": i, "moeda": "SOL", "id": j["ordem"]}); await dormir(3); x = await pos(); ver(f"{i}: uma ordem cancelada não deixa o stop dela na posição", x and x["stop"] is None and not saidas("stop"), (x, f.ordens))
 
         # ---------- Fechar ----------
+        # Uma ordem de fecho que não levasse a marca de só reduzir podia abrir uma posição ao contrário
+        for lado, s_ in (("long", 1), ("short", -1)):
+            marcas, boa = [], f.executar; f.executar = lambda s, compra, q, px, reduz: (marcas.append((compra, bool(reduz))), boa(s, compra, q, px, reduz))[1]
+            await limpo(); e, j = await p("POST", "/ordens", {**ordem, "lado": lado, "stop": 100 - 5 * s_, "alvo": None}); r = [(await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": x}))[0] for x in (0.5, 1)]; del f.executar
+            ver(f"{i}: um {lado} abre-se sem a marca de só reduzir, e fecha-se sempre com ela", e == 200 and r == [200, 200] and marcas == [(s_ > 0, False), (s_ < 0, True), (s_ < 0, True)] and not f.pos, (e, j, r, marcas, f.pos))
         await limpo(); await p("POST", "/ordens", ordem); f.corta = ["depois"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
         ver(f"{i}: fechar, e a resposta perde-se: vê que fechou e tira os stops", e == 200 and j["resta"] == 0 and not f.pos and not f.ordens, (e, j, f.pos, f.ordens))
         await limpo(); await p("POST", "/ordens", ordem); f.corta = ["antes"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})

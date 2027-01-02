@@ -393,4 +393,37 @@ console.log('A mesma moeda aberta em dois dispositivos ao mesmo tempo');
     certo(`${lado}: fechar ${parte === 1 ? 'tudo' : 'metade'} para lá da liquidação perde só a margem`, q.motivo === 'liquidada' && Math.abs(antes - C.saldo('kraken') - 200) < 1e-6, [q.motivo, antes - C.saldo('kraken')]);
   }
 }
+
+// Números que se mostram, ou com que a app decide, e que estas provas não viam: trocar um sinal em qualquer deles passava despercebido
+{
+  const T = 0.0005, plano = (m) => ({ compras: [[m, 1e9]], vendas: [[m, 1e9]] }), novo = (k = 1000) => { L.receberTudo(null); L.mudarSaldos({ kraken: k, hyperliquid: 1000 }); }, sol = (x) => C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5, stop: null, alvo: null, ...x }, plano(100));
+  const nao = (f) => { try { f(); return ''; } catch (e) { return e.message; } }, agora = Date.now;
+  for (const lado of ['long', 'short']) {
+    const s = lado === 'long' ? 1 : -1, t0 = agora(); novo(); Date.now = () => t0 - 10000; let p = sol({ lado }); Date.now = agora; const z = C.precoSemPerda(p);
+    certo(`${lado}: o preço de sair a zero paga as duas comissões, e mais nada`, s * (z - 100) > 0 && Math.abs(C.resultadoDe(p, z, p.qtd)) < 0.01 && Math.abs(C.resultadoDe(p, 100 + s * 2 * T * 100, p.qtd)) < 0.01, [z, C.resultadoDe(p, z, p.qtd)]);
+    certo(`${lado}: fechar 4 moedas a ${100 + 10 * s} dá o ganho menos as comissões de entrar e de sair`, perto(C.resultadoDe(p, 100 + 10 * s, 4), 40 - 4 * 100 * T - 4 * (100 + 10 * s) * T) && perto(C.resultadoDe(p, 100 + 10 * s, 4, true), 40 - 4 * 100 * T - 4 * (100 + 10 * s) * 0.0002), C.resultadoDe(p, 100 + 10 * s, 4));
+    const antes = C.saldo('kraken') + 1000 * T; C.fechar(p.id, 0.5, plano(100 + 10 * s)); C.porFunding(p.id, [{ t: t0 - 5000, taxa: 0.0001 }], 100); [p] = C.posicoes(); const r = C.resultado(p, 100 + 10 * s), f = C.fechar(p.id, 1, plano(100 + 10 * s));
+    certo(`${lado}: o ganho em aberto, depois de fechar metade, é o que a conta ganha se se fechar já`, perto(r.bruto, 50) && perto(r.liquido, C.saldo('kraken') - antes, 1e-9) && f.estado === 'fechada', [r, C.saldo('kraken') - antes]);
+  }
+  novo(); const t0 = Date.now(); Date.now = () => t0 - 40 * 864e5; C.fechar(sol().id, 1, plano(100)); Date.now = () => t0 - 31 * 864e5; let p = sol({ valor: 500 }); Date.now = () => t0 - 29 * 864e5; C.fechar(p.id, 1, plano(100)); Date.now = () => t0 - 1000; sol({ corretora: 'hyperliquid', valor: 200 }); sol({ valor: 300 }); Date.now = agora;
+  certo('comissões dos últimos 30 dias: só as pagas nesses dias, nessa corretora', perto(C.comissoesDe('kraken'), (500 + 300) * T, 1e-9) && perto(C.comissoesDe('hyperliquid'), 200 * 0.00045, 1e-9) && perto(C.comissoesDe('kraken', 50), (2000 + 1000 + 300) * T, 1e-9), C.comissoesDe('kraken'));
+  novo(200.4); certo('a margem e a comissão têm de caber as duas no que há livre', /Só tens/.test(nao(() => sol())) && C.posicoes().length === 0); novo(200.6); certo('  e quando cabem à justa, segue', !nao(() => sol()) && C.posicoes().length === 1, nao(() => sol()));
+  novo(); p = sol({ stop: 90, alvo: 120 }); C.ajustar(p.id, { stop: 95 }, 100); certo('mudar só o stop deixa o alvo, e mudar só o alvo deixa o stop', C.posicoes()[0].stop === 95 && C.posicoes()[0].alvo === 120 && (C.ajustar(p.id, { alvo: 130 }, 100), C.posicoes()[0].stop === 95 && C.posicoes()[0].alvo === 130)); C.porSaidas(p.id, { stop: 95, alvo: 125, partes: [] }, 100); certo('  na janela também', C.posicoes()[0].alvo === 125 && C.posicoes()[0].stop === 95);
+  novo(); p = sol(); C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 10 }, plano(50)); certo('um reforço: a margem dele é o valor a dividir pela alavancagem dele, e fica no acontecimento', perto(C.posicoes()[0].margem, 250) && perto(C.posicoes()[0].eventos.at(-1).margem, 50) && perto(C.posicoes()[0].alav, 1500 / 250), C.posicoes()[0]);
+  certo('só se confirma com os outros dispositivos quando algum preço desta moeda, nesta corretora, está para disparar', (C.ajustar(p.id, { stop: 70 }, 80), !C.aDisparar('kraken', 'SOL', 80) && C.aDisparar('kraken', 'SOL', 69) && !C.aDisparar('hyperliquid', 'SOL', 69) && !C.aDisparar('kraken', 'BTC', 69)));
+
+  // O funding que dois dispositivos contaram, cada um com os seus
+  const { juntarPosicao, fundingDe } = await import('../js/registos.js'); novo(); const base = { ...structuredClone(sol()), upd: 10 }, com = (funding, x = {}) => ({ ...structuredClone(base), funding, ...x }), junta = (a, b) => { const x = juntarPosicao(a, b), y = juntarPosicao(b, a); return JSON.stringify(x.funding) === JSON.stringify(y.funding) ? x : { funding: 'não dá o mesmo pelas duas ordens' }; };
+  let j = junta(com([[1, -1, 0], [3, -2, 1]]), com([[2, -4, 0], [3, -8, 0]])); certo('juntam-se os pagamentos dos dois, por ordem, e de cada hora fica o certo e não o estimado', JSON.stringify(j.funding) === '[[1,-1,0],[2,-4,0],[3,-8,0]]' && fundingDe(j) === -13, j.funding);
+  j = junta(com([[1, -1, 0]]), com([[1, -1.5, 0]])); certo('  se os dois a têm por certa e não dizem o mesmo, conta-se o que custa mais, e uma vez só', JSON.stringify(j.funding) === '[[1,-1.5,0]]', j.funding); j = junta(com(undefined), com([[1, -1, 0]])); certo('  e se um é de uma versão da app que não o contava, vale o do outro', fundingDe(j) === -1, j.funding);
+  const fim_ = { estado: 'fechada', fechada: 50, saida: 100, motivo: 'manual', qtd: 0, margem: 0, upd: 20 }, soma = com([[3, -9, 0]], { ...fim_, fundingFeito: true }); j = junta(soma, com([[1, -1, 0], [2, -2, 0]], fim_)); certo('  e quem já fez as contas até ao fim vale por cima de quem ainda vai a meio', fundingDe(j) === -9 && j.fundingFeito === true, j.funding);
+}
+
+// A corretora escolhida, e fechar quando ela não responde
+{
+  const livros = { kraken: livro(100), bitstamp: livro(100, 0.02), hyperliquid: livro(100.01) }, ordem = (x) => ({ moeda: 'SOL', lado: 'long', valor: 500, tipo: 'mercado', alav: 5, ...x }), esc = (x = {}) => R.escolher({ livros, ordem: ordem(x.ordem), livre: () => 1000, ativas: ['kraken', 'bitstamp', 'hyperliquid'], folga: 0, ...x }), ja = (c, x = {}) => [{ moeda: 'SOL', lado: 'long', corretora: c, ...x }];
+  certo('um long entra pelo preço de quem vende, e um short pelo de quem compra', perto(R.custoOrdem('kraken', { compras: [[99, 1e6]], vendas: [[101, 1e6]] }, { lado: 'short', valor: 1000 }).preco, 99) && perto(R.custoOrdem('kraken', { compras: [[99, 1e6]], vendas: [[101, 1e6]] }, { lado: 'long', valor: 1000 }).preco, 101));
+  const nova = esc().id, outra = nova === 'kraken' ? 'bitstamp' : 'kraken'; certo('um reforço vai para onde a posição está, mesmo que outra seja mais barata', esc({ posicoes: ja(outra) }).id === outra, [nova, esc({ posicoes: ja(outra) }).id]); certo('  mas só se for da mesma moeda, do mesmo lado, e numa das que estão em uso', esc({ posicoes: ja(outra, { lado: 'short' }) }).id === nova && esc({ posicoes: ja(outra, { moeda: 'BTC' }) }).id === nova && esc({ posicoes: ja('okx') }).id === nova);
+  const longe = esc({ livros: { ...livros, [nova]: livro(103) } }); certo('uma corretora com o preço a 3 % do das outras não serve', longe.id !== nova && /preço/.test(longe.lista.find((x) => x.id === nova).nao), longe.lista); certo('  nem uma em que não há margem que chegue', esc({ livre: (id) => (id === nova ? 99 : 1000) }).id !== nova && esc({ livre: (id) => (id === nova ? 101 : 1000) }).id === nova);
+}
 fim();

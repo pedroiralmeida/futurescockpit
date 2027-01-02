@@ -62,8 +62,9 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   `servidor/requirements.txt`; sem isso, passa à frente.
 - `servidor/testes/teste_acaso.py` faz sessões ao acaso contra corretoras a fingir que falham: no fim, cada posição tem de ter o stop que se pediu, para o
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
-- `servidor/testes/teste_limites.py` é mais largo, só com ordens limite: corre-se antes e depois de mexer em `proteger_o_que_entrou` ou em `quem_executou`, e compara-se. Falham umas oito
-  sessões em setecentas, e sabe-se porquê (está no princípio dele); por isso não corre com as outras.
+- `servidor/testes/teste_limites.py` é mais largo, só com ordens limite: corre-se antes e depois de mexer em `proteger_o_que_entrou` ou em `quem_executou`, e compara-se. Falham entre quatro e
+  oito sessões em setecentas, e sabe-se porquê (está no princípio dele); por isso não corre com as outras.
+- `servidor/testes/teste_revisao.py` tem os casos que duas revisões encontraram no servidor: uma corretora que recusa um stop uns segundos, duas ordens de seguida, o dono a mexer no site dela.
 - `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
 - `servidor/testes/teste_desbloqueios.py` prova as vendas antes dos desbloqueios: os dias de abrir e de fechar, os dois lados, e meses ao acaso em que o funding tem de ser o que se cobrou.

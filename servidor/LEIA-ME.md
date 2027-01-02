@@ -34,7 +34,7 @@ Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão nã
 "Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.6).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.7).
 
 ## Experimentar no próprio PC
 
@@ -104,7 +104,7 @@ mesma ordem duas vezes.
   nova não fica com o stop nem com o alvo que outra, já fechada, lá tenha deixado. Um stop que ainda se está a tentar pôr não se perde com um reforço,
   um fecho parcial ou outra ordem. Se a corretora não deixar tirar o stop antigo quando se põe um novo, o servidor insiste até ele sair.
 - **Executam várias ordens limite entre duas voltas** (ou com o servidor em baixo). Fica o stop da última que o traga: uma que não o traz não o tira à posição. E um stop que tenhas
-  posto no site da corretora fica lá (desde a versão 2.6).
+  posto no site da corretora fica lá (desde a versão 2.7, também enquanto se insiste num alvo que ela recusa).
 - **O stop desaparece da corretora, ou a posição cresce por fora da app** e o stop deixa de chegar para tudo: a app avisa.
 - **O preço mudou mais de 1 %** desde que se carregou no botão, ou o preço de uma ordem limite está mais de 1 % para lá do mercado: a ordem não segue.
 - **O ficheiro das chaves estraga-se** (falta de luz a meio de uma gravação): usa a cópia anterior, `dados.bak`.
@@ -170,8 +170,11 @@ servidor noutra máquina.
 ## O que já foi testado, e o que não
 
 - Testado contra corretoras a fingir que respondem no formato da documentação de cada uma: `venv/bin/python testes/teste_servidor.py`. O que
-  acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso. `testes/teste_limites.py` faz o mesmo só com ordens limite, com mais coisas a cruzarem-se: das
-  setecentas sessões que se viram, falham umas oito, todas com o preço a atravessar várias ordens e um stop em dois segundos.
+  acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso. `testes/teste_limites.py` faz o mesmo só com ordens limite, com mais coisas a cruzarem-se: falham
+  entre quatro e oito sessões em cada setecentas, quase todas com o preço a atravessar várias ordens e um stop em dois segundos. `testes/teste_revisao.py` tem o que duas revisões encontraram.
+- **Uma fraqueza conhecida.** Com várias ordens limite na mesma moeda, o servidor adivinha qual executou, pelo que a posição cresceu. Quase sempre acerta; quando não acerta, a posição pode ficar
+  com o stop de outra ordem. Perguntar à corretora o que cada ordem executou é mais seguro, e está experimentado contra corretoras a fingir, mas falta confirmar as respostas verdadeiras. Até lá, com
+  dinheiro verdadeiro, usa uma ordem limite de cada vez em cada moeda, e escreve o stop em todas.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
   cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Foi visto em direto

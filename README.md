@@ -254,7 +254,10 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Na conta real, mudar o endereço de uma wallet mostrava o saldo do antigo enquanto a rede não respondesse.
   - A percentagem da margem, numa posição reforçada depois de fechar uma parte, conta com tudo o que lá se pôs.
   - A aba Bot diz quando há um servidor mais novo do que o teu.
-- **Servidor 2.6** (com a 1.16.7). Para o ter, atualiza o servidor:
+- **Servidor 2.7** (com a 1.16.9). Para o ter, atualiza o servidor:
+  - Com dinheiro verdadeiro, da terceira revisão: na Bitstamp, a segunda de duas ordens limite podia ficar sem stop; um alvo recusado pela corretora fazia tirar o stop que lá estava; um stop
+    recusado uma vez podia perder-se se outra ordem executasse entretanto; e na Hyperliquid uma moeda presa atrasava os stops das outras.
+- **Servidor 2.6.**
   - Com dinheiro verdadeiro, o que a segunda revisão encontrou: uma ordem limite sem stop podia apagar o stop de outra, ou o que tivesses posto no site da corretora; uma posição nova podia
     ficar com o stop da que tinha acabado de fechar; e um servidor que fosse abaixo a mudar um stop podia, ao voltar, fechar uma posição que já era outra.
   - A Bitstamp não aceita ligações de alguns servidores alugados. Agora diz-se isso, em vez de "erro 403".

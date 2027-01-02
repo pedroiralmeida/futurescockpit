@@ -188,9 +188,9 @@ class Corretora:
         if o["tipo"] == "limite" and s * (o["preco"] / px - 1) > self.DESVIO:
             raise Erro(f"Com esse preço a ordem executava já, a mercado: o preço está em {agora}. Muda o preço da ordem, ou abre a mercado.")
 
-    async def abrir(self, o, registar=lambda antes, tinha, quer=None: None):
+    async def abrir(self, o, registar=lambda antes, tinha, quer=None, sobras=(): None):
         """registar chama-se mesmo antes de a ordem seguir, com o tamanho da posição que já havia e o stop e o alvo que ela tinha: é com isso que o
-        servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr. quer: quantas moedas leva uma ordem limite."""
+        servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr. quer: quantas moedas leva uma ordem limite. sobras: o que lá ficou de uma posição que já fechou."""
         conta = await self.conta()
         ja = next((p for p in conta["posicoes"] if p["moeda"] == o["moeda"]), None)
         if ja and ja["lado"] != o["lado"]:
@@ -204,9 +204,10 @@ class Corretora:
             o = {**o, "alav": ja["alav"]}  # reforço: fica com a alavancagem que a posição já tem
         # Num reforço, o stop e o alvo que lá estavam têm o tamanho da posição antiga: também se trocam
         antes, tinha, perdida = ja["qtd"] if ja else 0, {k: ja.get(k) for k in ("stop", "alvo")} if ja else {}, False
+        sobras = conta["sobras"].get(o["moeda"], [])
         if o["tipo"] == "limite":
             e = self.mercado(o["moeda"]).get("e", 1)
-            registar(antes, tinha, float(await self.quantidade(o, o["preco"] * e)) * e)
+            registar(antes, tinha, float(await self.quantidade(o, o["preco"] * e)) * e, sobras)
             try:
                 r = {"ordem": await self.limite(o), "antes": antes}
                 if o.get("recusou"):
@@ -214,7 +215,7 @@ class Corretora:
                 return r
             except (SemResposta, *REDE):
                 return {"ordem": await self.procurar(o, antes), "antes": antes}
-        registar(antes, tinha)
+        registar(antes, tinha, sobras=sobras)
         try:
             await self.mercado_agora(o)
         except (SemResposta, *REDE):

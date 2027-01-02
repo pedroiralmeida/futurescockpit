@@ -15,8 +15,8 @@ correr ficheiros node testes/ficheiros.mjs
 for f in testes/*.test.mjs; do correr "$(basename "$f" .test.mjs)" node "$f"; done
 python3 -c 'import talib' 2>/dev/null && correr indicadores.py python3 testes/indicadores.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor python3 servidor/testes/teste_servidor.py
-# As três corretoras ao mesmo tempo: uma a seguir à outra, são treze minutos
-avarias() { local i r=0 quem=(); for i in kraken bitstamp hyperliquid; do python3 servidor/testes/teste_avarias.py $i > "$TMPDIR/avarias-$i" & quem+=($!); done; for i in "${quem[@]}"; do wait "$i" || r=1; done; cat "$TMPDIR"/avarias-*; awk '/ de .* certos$/ { a += $1; b += $3 } END { print a " de " b " certos" }' "$TMPDIR"/avarias-*; return $r; }
+# As três corretoras e as duas provas ao mesmo tempo: uma a seguir à outra, são mais de meia hora
+avarias() { local i p r=0 quem=(); for p in avarias revisao; do for i in kraken bitstamp hyperliquid; do python3 servidor/testes/teste_$p.py $i > "$TMPDIR/avarias-$p-$i" & quem+=($!); done; done; for i in "${quem[@]}"; do wait "$i" || r=1; done; cat "$TMPDIR"/avarias-*; awk '/ de .* certos$/ { a += $1; b += $3 } END { print a " de " b " certos" }' "$TMPDIR"/avarias-*; return $r; }
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/avarias avarias
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/acaso python3 servidor/testes/teste_acaso.py todas 1 8
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/bot python3 servidor/testes/teste_bot.py

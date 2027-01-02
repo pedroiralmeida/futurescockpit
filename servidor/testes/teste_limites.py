@@ -188,8 +188,7 @@ async def correr(i, semente, quantas):
                 pr.bilhete = (stop, alvo); e, j = await pede("POST", "/ordens", {"corretora": i, "moeda": "SOL", "lado": lado, "tipo": "mercado", "valor": R.choice([200, 300, 500]), "alav": 3, "stop": stop, "alvo": alvo, "visto": px}); pr.bilhete = None
                 passos.append(f"abre {lado} {stop}/{alvo} {e} {'' if e == 200 else j['detail'][:60]}")
             elif x < 0.42:
-                n = R.choice([1, 1, 2, 3])
-                for z in range(n):
+                for z in range(R.choice([1, 1, 2, 3])):  # e não com um n: é o dos pedidos, e com ele repetido o servidor responde o que já fez, sem fazer nada
                     p = round(px * (1 - s_ * 0.004 * (z + 1 + R.randint(0, 2))), 2); ha_ = {q_[4] for q_ in pr.ordens() if q_[2] == "limite"}
                     while any(abs(p - y) < 0.05 for y in ha_): p = round(p - s_ * 0.07, 2)  # a dois preços iguais não se sabe qual executa primeiro
                     st = round(p * (1 - s_ * R.choice([0.01, 0.02, 0.03])), 2) if R.random() < 0.5 else None; al = round(p * (1 + s_ * 0.025), 2) if R.random() < 0.25 else None

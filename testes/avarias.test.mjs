@@ -105,6 +105,17 @@ certo('a mesma ordem numa posição em cada dispositivo: conta uma vez só', j.s
 certo('  o alvo parcial dela fica na posição certa', j.sim.ordens[`${r1.id}-0`].pid === nova && L.juntar(B, A).sim.ordens[`${r1.id}-0`].pid === nova);
 const outraVez = (x, y) => JSON.stringify(L.juntar(x, y).sim) === JSON.stringify(x.sim); certo('  e juntar outra vez não muda nada', outraVez(j, j) && outraVez(j, L.juntar(B, A))); let vai = j; for (let i = 0; i < 6; i++) vai = L.juntar(vai, i % 2 ? A : B); certo('  nem com um dispositivo atrasado a mandar o antigo', vai.sim.posicoes[antiga].estado === 'fechada' && vai.sim.posicoes[antiga].eventos.length === 2 && (vai.sim.posicoes[antiga].upd || 0) <= (j.sim.posicoes[antiga].upd || 0) + 1, [vai.sim.posicoes[antiga].upd, j.sim.posicoes[antiga].upd]);
 
+console.log('O funding e as saídas, ao juntar');
+{ const H = 36e5, t0 = Math.floor(T0 / H) * H, ev = (t, tipo, qtd, preco, x = {}) => ({ t, k: `${tipo}-${t}`, tipo, qtd, preco, comissao: 0, ...(tipo === 'abrir' || tipo === 'reforço' ? { margem: (qtd * preco) / 5 } : { pnl: qtd * (preco - 100), motivo: 'stop' }), ...x });
+  const P = (eventos, x = {}) => R.refazer({ id: 'x', moeda: 'SOL', lado: 'long', corretora: 'kraken', alav: 5, aberta: t0, stop: 90, alvo: null, upd: t0 + eventos.length, ...x }, eventos), abre = ev(t0, 'abrir', 10, 100), dois = (a, b) => { const x = R.juntarPosicao(a, b), y = R.juntarPosicao(b, a); certo('  (pela outra ordem dá o mesmo)', JSON.stringify(x) === JSON.stringify(y)); return x; };
+  const julgava = P([abre], { funding: [[t0 + H, -1, 0], [t0 + 2 * H, -1, 0], [t0 + 3 * H, -2, 1]] }), sabia = P([abre, ev(t0 + 1.5 * H, 'parcial', 4, 95, { estimado: true })], { funding: [[t0 + H, -1, 0]] }), x = dois(julgava, sabia);
+  certo('uma parte que saiu, e que só o outro sabia: o funding de depois conta com o que sobrou', perto(x.qtd, 6) && x.funding.map((f) => f[1].toFixed(6)).join() === '-1.000000,-0.600000,-1.200000', x.funding); certo('  e juntar outra vez não o encolhe de novo', JSON.stringify(R.juntarPosicao(x, julgava).funding) === JSON.stringify(x.funding), R.juntarPosicao(x, julgava).funding);
+  const final = P([abre, ev(t0 + 2.5 * H, 'fecho', 10, 95)], { funding: [[t0 + 2 * H, -2, 0]], fundingFeito: true }); certo('  o que já está fechado e feito não se mexe', dois(final, julgava).funding.map((f) => f[1]).join() === '-2', R.juntarPosicao(final, julgava).funding);
+  // Da mesma saída, vale quem a viu em direto. Com uma entrada pelo meio, são duas saídas
+  const viu = ev(t0 + 2 * H, 'fecho', 10, 94.9, { todo: true }), contas = ev(t0 + H, 'fecho', 10, 95, { todo: true, estimado: true }), mais = ev(t0 + 1.5 * H, 'reforço', 3, 96);
+  let j = dois(P([abre, viu]), P([abre, contas])); certo('a mesma saída vista em direto num, e feita pelas velas no outro: conta uma, a que se viu', j.estado === 'fechada' && j.eventos.length === 2 && j.saida === 94.9, j.eventos); j = dois(P([abre, mais, { ...viu, qtd: 13 }]), P([abre, contas]));
+  certo('  se entre as duas se comprou mais, a primeira levou o que havia e a segunda o que se comprou depois', j.estado === 'fechada' && j.eventos.map((e) => e.qtd).join() === '10,10,3,3', j.eventos.map((e) => [e.tipo, e.qtd])); }
+
 // ---------- Ao acaso ----------
 let semente = Number(process.env.SEMENTE) || 7; const acaso = () => { semente = (semente * 1103515245 + 12345) % 2147483648; return semente / 2147483648; }, um = (v) => v[Math.floor(acaso() * v.length)];
 // O que tem de ser verdade em qualquer altura. Devolve o que estiver errado, ou ''.

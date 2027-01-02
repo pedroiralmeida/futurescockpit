@@ -176,8 +176,8 @@ servidor noutra máquina.
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
   cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Foi visto em direto
   a fazer a lista com os dados da Binance, e a comprar e vender a fingir nos livros da Aster, da Hyperliquid e da Kraken. Falta vê-lo a entregar um aviso num telemóvel.
-- Mudar o stop na Hyperliquid põe o novo antes de tirar o antigo. A documentação dela não diz se aceita dois stops da posição toda ao mesmo tempo: se não aceitar, a app
-  mostra o erro e o antigo fica. Experimenta primeiro na conta de teste.
+- Mudar o stop na Hyperliquid põe o novo antes de tirar o antigo. A documentação dela não diz se aceita dois stops da posição toda ao mesmo tempo, mas vê-se que sim no histórico público
+  de outras contas (a 2 de janeiro de 2027: há dois vivos durante dias). Se um dia deixar de aceitar, a app mostra o erro e o antigo fica.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem
@@ -186,8 +186,8 @@ servidor noutra máquina.
 - Os stops parciais só foram testados com as corretoras a fingir. O servidor distingue-os do stop da posição toda pela identificação que lhes
   dá, e a lista de ordens de cada corretora tem um campo para ela (`cliOrdId` na Kraken, `client_order_id` na Bitstamp, `cloid` na
   Hyperliquid). Falta vê-lo numa conta verdadeira: põe um stop de 50 %, muda o da posição toda e confirma que o primeiro continua lá.
-- Não ficou confirmado o que cada corretora faz a uma ordem de fecho quando a posição acaba. O servidor não conta com isso:
-  cancela ele as que ficarem sem posição.
+- A Hyperliquid cancela sozinha as ordens de fecho quando a posição acaba (também se vê no histórico público). Na Kraken e na Bitstamp não ficou confirmado. O servidor não conta com
+  isso: cancela ele as que ficarem sem posição.
 - Também não ficou confirmado, na Kraken e na Bitstamp, o que acontece a um stop maior do que a posição que restou depois de
   uma ordem de fecho executar. Por ser uma ordem que só reduz deve fechar só o que resta, mas confirma-o com um valor pequeno.
 - O total da conta que a Kraken e a Hyperliquid dizem já traz o que as posições abertas estão a ganhar ou a perder, e a app conta com isso. O da Bitstamp (`account_margin`) deve

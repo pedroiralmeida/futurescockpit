@@ -106,6 +106,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - `posto` é a hora a que se pôs o stop e o alvo de uma posição (ou o preço de uma ordem); o `upd` anda também quando a app executa alguma coisa sozinha. É pelo `posto` que se sabe, ao juntar,
   quais são os últimos, e a partir de quando é que as velas contam para eles. `com` diz quais eram: uma versão antiga da app muda o stop e deixa ficar a hora antiga, e aí vale o `upd`. Por
   isso lê-se sempre com `desdeQuando` (`js/registos.js`), e escreve-se com `porHora` (`js/conta.js`).
+- Onde a corretora não dá velas (a Kraken, e o fim das da Aster), usam-se as da Binance encostadas ao preço dela (`encostadas`, em `js/vigia.js`). A diferença entre as duas não é sempre a
+  mesma: mede-se também no princípio do buraco (`local.precos`), e acima de 1 % só conta um toque que lá chegue com as duas.
 - As velas de antes de um reforço contam para a posição que lá estava, com menos moedas e outra liquidação, e não para a de agora (`recuperar`, em `js/conta.js`).
 - "Até quando se viu" (`vistos`) só vale para o que quem esteve a ver já sabia: um stop que esse dispositivo ainda não conhecia fica por ver desde que foi posto (`vistosPor`, em `js/loja.js`).
 - O que se executa com um buraco por ver é provisório. Fica em `local.porRefazer` como estava antes, e refaz-se quando as velas vierem (`refazerBuraco`, em `js/conta.js`).
@@ -178,6 +180,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`DA_KRAKEN`, em `js/corretoras.js`). Depois dessa
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
 - As velas do preço mark da Aster chegam um a três minutos atrasadas: o fim do buraco vê-se pelas da Binance (`velasDaPosicao`, em `js/vigia.js`).
+- Kraken: mais de uns trinta pedidos seguidos na ligação em direto, e ela recusa os que sobram sem dizer de que moeda são. Pedem-se todas num pedido só, e a que não vier pede-se outra vez
+  (`repetir`, em `js/corretoras.js`).
 - Kraken: um preço que já vinha a caminho ainda chega depois de se largar a moeda. Não se guarda, senão era dado como o de agora da próxima vez que ela se seguisse.
 - Velas: a Hyperliquid só guarda as últimas 5000 de cada tamanho (as de um minuto chegam a três dias e meio) e a OKX dá cem de cada vez. Quem
   procurar o que aconteceu há muito tempo tem de escolher um tamanho que ainda lá chegue (`tamanho`, em `js/vigia.js`).

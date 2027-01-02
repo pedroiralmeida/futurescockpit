@@ -41,7 +41,8 @@ export const praca = { caminho: () => 100, so: {}, /* so.aster(moeda, t): o pre�
 // O preço muda agora para p, e fica assim até mudar outra vez. As velas lembram-se do que foi.
 const historia = [[0, 100]]; export const preco = (p) => { historia.push([certa() / 1000, p]); praca.caminho = (_, t) => { for (let i = historia.length - 1; ; i--) if (historia[i][0] <= t || !i) return historia[i][1]; }; };
 const SEG = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1H': 3600, '4H': 14400 };
-function velas(sitio, moeda, s, de, ate, max) { const v = [], agora = certa() / 1000, fim = Math.min(ate, praca.velasAte(sitio, agora)); for (let t = Math.ceil(de / s) * s; t <= fim && v.length < max; t += s) { let o, h = -Infinity, l = Infinity, c; for (let x = t; x < t + s && x <= agora; x++) { const p = praca.so[sitio]?.(moeda, x) ?? praca.caminho(moeda, x); o ??= p; h = Math.max(h, p); l = Math.min(l, p); c = p; } if (o !== undefined) v.push([t, o, h, l, c]); } return v; }
+// A última vem a meio, também quando vêm atrasadas: a 2/1/2027, às 07:20:46, a última da Aster era a das 07:18, com 29 dos 60 preços.
+function velas(sitio, moeda, s, de, ate, max) { const v = [], chega = Math.min(certa() / 1000, praca.velasAte(sitio, certa() / 1000)), fim = Math.min(ate, chega); for (let t = Math.ceil(de / s) * s; t <= fim && v.length < max; t += s) { let o, h = -Infinity, l = Infinity, c; for (let x = t; x < t + s && x <= chega; x++) { const p = praca.so[sitio]?.(moeda, x) ?? praca.caminho(moeda, x); o ??= p; h = Math.max(h, p); l = Math.min(l, p); c = p; } if (o !== undefined) v.push([t, o, h, l, c]); } return v; }
 const livro = (p) => [[[p * 0.9999, 1e6]], [[p * 1.0001, 1e6]]];
 // ---------- O GitHub ----------
 export const github = { texto: '{"v":1}', sha: 0, cai: false, gravou: [], por(e) { this.texto = typeof e === 'string' ? e : JSON.stringify(e); this.sha++; }, get dados() { return JSON.parse(this.texto); } };

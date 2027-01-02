@@ -1,6 +1,6 @@
 // Conta simulada: abre, gere e fecha posições com preços reais, mas sem dinheiro. As ordens a mercado executam-se
 // contra o livro de ordens verdadeiro da corretora escolhida e pagam a comissão dela. O funding também conta (ver funding-pago.js).
-import { estado, gravar, carimbo, porRegisto, mexidas, receber } from './loja.js';
+import { estado, local, gravar, carimbo, porRegisto, mexidas, receber } from './loja.js';
 import { taxasDe, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd, meio } from './rota.js';
 import { sitio, eWallet, contaEnvio, validarEnvio } from './envios.js';
@@ -248,6 +248,7 @@ export function cancelar(oid) {
 // ---------- Fechar ----------
 function sair(p0, qtd, px, motivo, { t = agora(), taxa = taxasDe(p0.corretora, p0.moeda).taker, estimado, o, resto = 0 } = {}) {
   const p = structuredClone(p0);
+  t = Math.max(t, ...p.eventos.filter((e) => e.pnl === undefined).map((e) => e.t)); // pelas velas a hora é a do princípio do minuto: não se sai de antes de lá ter entrado, senão, ao refazer, o reforço voltava a abrir
   qtd = Math.min(qtd, p.qtd);
   const tudo = p.qtd - qtd <= p.qtd * 1e-9;
   const pnl = sinal(p.lado) * (px - p.entrada) * qtd, comissao = px * qtd * taxa;
@@ -450,14 +451,15 @@ function liquidar(p, liq, extra) {
 // Cada posição e cada ordem só se compara com as velas depois da última vez que mudou: um stop posto há uma hora noutro dispositivo
 // não pode disparar com o preço de ontem.
 // corretora: só as posições e as ordens dessa corretora (as velas são as dela); sem isso, as de todas.
-export function recuperar(moeda, velas, corretora = null) {
-  const daqui = (x) => x.moeda === moeda && (!corretora || x.corretora === corretora), feito = [], reforco = (x) => Math.max(0, ...(x.eventos || []).filter((e) => e.tipo === 'reforço').map((e) => e.t));
+// viu: até quando se esteve a ver o preço. O que se reforçou até aí (ou logo a seguir, antes do preço seguinte) já lá estava quando se deixou de olhar: o resto desse minuto é da posição toda.
+export function recuperar(moeda, velas, corretora = null, viu = 0) {
+  const daqui = (x) => x.moeda === moeda && (!corretora || x.corretora === corretora), feito = [], reforco = (x) => Math.max(0, ...(x.eventos || []).filter((e) => e.tipo === 'reforço' && e.t > viu + 5000).map((e) => e.t));
   // Até ao último reforço a posição era outra, com menos moedas e outra liquidação: vê-se primeiro o que as velas lhe faziam, e junta-se ao resto como num buraco por refazer
   for (const p of posicoes()) {
     const ate = daqui(p) ? reforco(p) : 0;
     if (!(ate > desdeQuando(p) && ate > velas[0]?.t * 1000)) continue;
     const antes = refazer(p, porOrdem(p.eventos.filter((e) => e.t < ate)));
-    if (aberta(antes)) feito.push(...refazerBuraco({ ate, posicoes: [{ ...antes, upd: p.upd - 1, ...(p.funding ? { funding: p.funding.filter((x) => x[0] < ate) } : {}) }], ordens: ordens().filter((o) => daqui(o) && o.criada < ate) }, moeda, velas, p.corretora));
+    if (aberta(antes)) feito.push(...refazerBuraco({ desde: viu, ate, posicoes: [{ ...antes, upd: p.upd - 1, ...(p.funding ? { funding: p.funding.filter((x) => x[0] < ate) } : {}) }], ordens: ordens().filter((o) => daqui(o) && o.criada < ate) }, moeda, velas, p.corretora));
   }
   const desde = new Map([...posicoes(), ...ordens()].map((x) => [x.id, Math.max(desdeQuando(x), reforco(x))])), cedo = (x, t) => t < Math.max(x.aberta || x.criada || 0, desde.get(x.id) || 0);
   for (const v of velas) {
@@ -475,9 +477,9 @@ export function recuperar(moeda, velas, corretora = null) {
 export const retrato = (corretora, moeda) => { const daqui = (x) => x.corretora === corretora && x.moeda === moeda; return { posicoes: posicoes().filter(daqui), ordens: ordens().filter(daqui) }; };
 export const daParaRefazer = (r) => ['posicoes', 'ordens'].every((g) => r[g].every((x) => estado.sim[g][x.id] && !estado.sim[g][x.id].anulada)); // a simulação pode ter recomeçado
 export function refazerBuraco(r, moeda, velas, corretora) {
-  const comoEsta = structuredClone(estado), depois = retrato(corretora, moeda);
+  const comoEsta = structuredClone(estado), vistos = { ...local.vistos }, depois = retrato(corretora, moeda);
   for (const g of ['posicoes', 'ordens']) { estado.sim[g] = { ...estado.sim[g] }; for (const x of depois[g]) delete estado.sim[g][x.id]; for (const x of r[g]) porRegisto(g, x); }
-  const feito = recuperar(moeda, velas.filter((v) => v.t * 1000 < r.ate), corretora);
-  receber(comoEsta);
+  const feito = recuperar(moeda, velas.filter((v) => v.t * 1000 < r.ate), corretora, r.desde);
+  receber(comoEsta); local.vistos = vistos; // o que lá está agora não é novo: uma posição que se esteve sempre a ver não se vê outra vez pelas velas
   return feito;
 }

@@ -89,9 +89,12 @@ export async function fecharLimite(p, { preco, fracao }) { return real() ? srv.f
 const saidas = (tipo, p, s) => ordens().filter((o) => o.tipo === tipo && (real() ? o.corretora === p.corretora && o.moeda === p.moeda : o.pid === p.id)).sort((a, b) => s * (p.lado === 'long' ? 1 : -1) * (a.preco - b.preco));
 export const fechos = (p) => saidas('fecho', p, 1);
 export const stops = (p) => saidas('stop', p, -1);
+// Na conta simulada, a vigia guarda como estava o que se vai mudar, se ainda não souber o que o preço lhe fez (ver vigia.js)
+export const aoMexer = { antes: () => {} };
+const mexer = (x, f) => { aoMexer.antes(x); return f(); };
 // Muda o preço de um alvo ou de um stop parcial. Na conta real não há "mudar": cancela-se a ordem e põe-se outra igual ao preço novo.
-export async function mudarSaida(p, o, preco) { return real() ? srv.mudarSaida(p, o, preco) : sim.mudarSaida(o.id, preco, marca(p)); }
+export async function mudarSaida(p, o, preco) { return real() ? srv.mudarSaida(p, o, preco) : mexer(p, () => sim.mudarSaida(o.id, preco, marca(p))); }
 // Põe de uma vez o stop, o alvo e a lista completa das partes: ver conta.js
-export async function porSaidas(p, x) { return real() ? srv.porSaidas(p, x, [...fechos(p), ...stops(p)]) : sim.porSaidas(p.id, x, marca(p)); }
-export async function ajustar(p, x) { return real() ? srv.ajustar(p, x) : sim.ajustar(p.id, x, marca(p)); }
-export async function cancelar(o) { return real() ? srv.cancelar(o) : sim.cancelar(o.id); }
+export async function porSaidas(p, x) { return real() ? srv.porSaidas(p, x, [...fechos(p), ...stops(p)]) : mexer(p, () => sim.porSaidas(p.id, x, marca(p))); }
+export async function ajustar(p, x) { return real() ? srv.ajustar(p, x) : mexer(p, () => sim.ajustar(p.id, x, marca(p))); }
+export async function cancelar(o) { return real() ? srv.cancelar(o) : mexer(o, () => sim.cancelar(o.id)); }

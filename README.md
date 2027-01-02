@@ -235,6 +235,13 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
   - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
   - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
+- **Uma terceira revisão** (1.16.8). São casos raros, que precisam todos de uma falha curta na altura errada:
+  - Com a Kraken calada, ou ao abrir a app, uma moeda em que o preço dela ande afastado do da Binance podia sair no stop sem lá ter chegado.
+  - Com mais de trinta moedas abertas na Kraken, algumas ficavam sem preço: ela recusa muitos pedidos seguidos.
+  - Reforçar uma posição e guardar logo o telemóvel: se o stop fosse tocado nesse mesmo minuto, o reforço ficava aberto.
+  - Mudar um stop de manhã, antes de a app ver o que o preço fez de noite, apagava o que lhe tinha acontecido.
+  - Uma posição fechada em dois dispositivos podia voltar a abrir por uns segundos ao juntarem-se. E com a app aberta em duas janelas, podia ficar a gravar no GitHub sem parar.
+  - Na OKX, o funding de uma ausência de mais de um mês podia nunca se contar.
 - **Menos dados** (1.16.7). Com uma posição na Hyperliquid, a app gastava uns 65 MB por hora só para saber o preço dela, porque a corretora o manda junto com o de todas as moedas. Passa a
   vir em direto, uma vez por segundo, e gasta cerca de 1 MB. Se a ligação falhar, a app volta a perguntar como antes.
 - **A Aster e a MEXC mudaram a maneira de se lhes pedir dados** (1.16.7). A app e o bot já usam as novas: as antigas ainda respondem, mas podem parar em qualquer dia.

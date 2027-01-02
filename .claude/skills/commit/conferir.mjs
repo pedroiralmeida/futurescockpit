@@ -62,6 +62,9 @@ for (const f of mudados.filter(existsSync)) {
 const conhecidos = new Set(linhas(git('log', '--format=%ae%n%ce', 'origin/main')));
 for (const c of commits) if (linhas(git('log', '-1', '--format=%ae%n%ce', c)).some((e) => !conhecidos.has(e))) bloqueios.add(`commit ${c.slice(0, 7)}: leva um email que ainda não é público. Refazê-lo com a identidade do costume`);
 
+// Quem reescreve um ficheiro inteiro tira-lhe a permissão de correr, e os comandos do CLAUDE.md deixam de funcionar (aconteceu ao testes/correr.sh)
+for (const l of linhas(git('diff', '--summary', 'origin/main'))) { const f = l.match(/^ mode change 100755 => 100644 (.+)$/)?.[1]; if (f) bloqueios.add(`${f}: deixou de se poder correr. Resolve-se com chmod +x ${f}`); }
+
 // ---------- Versões ----------
 const versao = (t) => t.match(/^const VERSAO = '(?:futurescockpit-v)?([\d.]+)'/m)?.[1] || '', fixos = (t) => +t.match(/futurescockpit-fixos-(\d+)/)?.[1] || 0;
 const maior = (a, b) => { const [x, y] = [a, b].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };

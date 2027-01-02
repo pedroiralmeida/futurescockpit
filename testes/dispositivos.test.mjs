@@ -93,7 +93,7 @@ console.log('Kraken: fechar e reabrir a mesma moeda uma hora depois');
 const REDE = 40, px = (s) => praca.caminho(s === 'PF_XBTUSD' ? 'BTC' : 'SOL', certa() / 1000), nivel = (x) => [{ price: x, qty: 1e6 }];
 globalThis.WebSocket = class {
   constructor(url) { this.url = url; this.readyState = 0; this.quer = new Map(); setTimeout(() => { if (this.readyState) return; this.readyState = 1; this.onopen?.(); this.bate = setInterval(() => this.manda({ channel: 'heartbeat' }), 1000); }, 3 * REDE); }
-  send(t) { const j = JSON.parse(t), q = `${j.params.channel}|${j.params.symbol[0]}`; setTimeout(() => this.servidor(j.method, q), REDE); }
+  send(t) { const j = JSON.parse(t); for (const s of j.params.symbol) setTimeout(() => this.servidor(j.method, `${j.params.channel}|${s}`), REDE); }
   manda(j) { const d = JSON.stringify(j); setTimeout(() => { if (this.readyState === 1) this.onmessage?.({ data: d }); }, REDE); }
   servidor(m, q) { clearInterval(this.quer.get(q)); clearTimeout(this.quer.get(q)); this.quer.delete(q); if (m !== 'subscribe' || this.readyState !== 1) return;
     const [c, s] = q.split('|'), mark = () => this.manda({ channel: 'ticker', type: 'update', data: [{ symbol: s, mark: px(s) }] }), livro = () => this.manda({ channel: 'book', type: 'snapshot', data: [{ symbol: s, bids: nivel(px(s) * 0.9999), asks: nivel(px(s) * 1.0001) }] });

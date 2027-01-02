@@ -84,4 +84,17 @@ console.log('O funding de uma parte que saiu sem se ver, ao juntar com quem aind
   const p = no(a, ({ L, C }) => { L.mudarSaldos({ [HL]: 3000 }); return C.abrirMercado(sol({ partes: [{ que: 'stop', preco: 96, parte: 0.5 }] }), livroA(100)); }); junta(b, a); salta(10 * 3600); paga(a); paga(b); no(a, ({ C }) => C.recuperar('SOL', [{ t: Math.floor((certa() - 8 * H) / 6e4) * 60, o: 100, h: 100, l: 95.9, c: 100 }], HL)); junta(a, b); junta(b, a);
   const r = [a, b].map((d) => pos(d, p).funding.reduce((s, x) => s + x[1], 0)); certo('conta só o das moedas que ainda havia', r.every((x) => perto(x, devia(pos(a, p)), 1e-6)), [r, devia(pos(a, p))]);
 }
+console.log('De manhã, antes de se verem as velas da noite (o GitHub demora oito segundos), já se mexeu num stop ou numa ordem');
+{
+  const f0 = globalThis.fetch; let lento = 0; globalThis.fetch = async (u, o) => { if (lento && String(u).includes('github')) await dormir(lento); return f0(u, o); };
+  for (const [nome, baixo, { stop = 95, limite, muda }, certa_] of [
+    ['sobe-se o stop para 97: conta o de 95, que foi tocado de noite', 94, { muda: (d, p) => d.contas.porSaidas(pos(d, p), { stop: 97, alvo: null, partes: [] }) }, (q) => q.estado === 'fechada' && perto(q.saida, 95, 0.004)],
+    ['  se de noite não se tocou em nada, fica o novo', 99, { muda: (d, p) => d.contas.porSaidas(pos(d, p), { stop: 97, alvo: null, partes: [] }) }, (q) => q.estado === 'aberta' && q.stop === 97],
+    ['cancela-se uma ordem limite a 96 que de noite já tinha executado: conta', 94, { stop: 90, limite: 96, muda: (d) => d.contas.cancelar(d.C.ordens()[0]) }, (q) => q.estado === 'aberta' && perto(q.qtd, 10 + 500 / 96, 0.01)],
+  ]) {
+    const [so, outro] = await dois(); fechar(outro); const p = no(so, ({ C }) => { const x = C.abrirMercado(sol({ stop }), livroA(100)); if (limite) C.abrirLimite(sol({ valor: 500, preco: limite, stop: null }), livroA(100)); return x; }); await passa(60); await noBolso(so); salta(3600); preco(baixo); salta(1200); preco(100); salta(3600);
+    lento = 8000; volta(so); await passa(5); await no(so, () => muda(so, p)); await passa(60); lento = 0; await passa(60); certo(nome, certa_(pos(so, p)), conta(pos(so, p))); acabou(so);
+  }
+  globalThis.fetch = f0;
+}
 fim();

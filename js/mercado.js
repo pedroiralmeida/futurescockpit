@@ -4,6 +4,7 @@
 // comprado a mercado, que é o que o CVD precisa. Se a moeda não existir lá, usa-se a Binance à vista e, por fim, a
 // Hyperliquid (que não dá esse dado, por isso aí não há CVD).
 import { pedir, dormir, emissor } from './util.js';
+import { agora } from './hora.js';
 
 export const TEMPOS = [
   { id: '1m', nome: '1m', s: 60 }, { id: '5m', nome: '5m', s: 300 }, { id: '15m', nome: '15m', s: 900 },
@@ -80,7 +81,7 @@ async function listaFuturos() {
 async function listaVista() {
   const precos = await pedir(`${SPOT}/api/v3/ticker/24hr?type=MINI`, { espera: 20000 });
   for (const t of precos) {
-    if (!t.symbol.endsWith('USDT') || !(Number(t.quoteVolume) > 0) || t.closeTime < Date.now() - 864e5) continue; // os que já saíram de lá continuam na lista, com o preço parado
+    if (!t.symbol.endsWith('USDT') || !(Number(t.quoteVolume) > 0) || t.closeTime < agora() - 864e5) continue; // os que já saíram de lá continuam na lista, com o preço parado
     const { moeda, e } = limparBase(t.symbol.slice(0, -4));
     juntar(moeda, 'vista', { s: t.symbol, e }, Number(t.lastPrice) / e, Number(t.lastPrice) / Number(t.openPrice) - 1, Number(t.quoteVolume));
   }
@@ -115,7 +116,7 @@ export async function garantirMoeda(moeda) {
   if (dadosDe(moeda)) return dadosDe(moeda);
   try {
     const t = await pedir(`${SPOT}/api/v3/ticker/24hr?symbol=${encodeURIComponent(moeda)}USDT`);
-    if (!(Number(t.quoteVolume) > 0) || t.closeTime < Date.now() - 864e5) moedas.set(moeda, { moeda, semGrafico: true }); // já saiu de lá, e o preço está parado (ver listaVista)
+    if (!(Number(t.quoteVolume) > 0) || t.closeTime < agora() - 864e5) moedas.set(moeda, { moeda, semGrafico: true }); // já saiu de lá, e o preço está parado (ver listaVista)
     else juntar(moeda, 'vista', { s: t.symbol, e: 1 }, Number(t.lastPrice), Number(t.priceChangePercent) / 100, Number(t.quoteVolume));
   } catch (e) { if (e.status) moedas.set(moeda, { moeda, semGrafico: true }); } // sem resposta nenhuma, volta-se a perguntar da próxima vez
   return moedas.get(moeda);
@@ -146,7 +147,7 @@ export async function velas(moeda, tf, { limite = 1000, desde, ate } = {}) {
   const f = fonteDe(moeda);
   if (!f) throw new Error(`Não há gráfico para ${moeda}`);
   if (f.fonte === 'hyperliquid') {
-    const s = tempo(tf).s, fim = ate ?? Math.floor(Date.now() / 1000);
+    const s = tempo(tf).s, fim = ate ?? Math.floor(agora() / 1000);
     const r = await hl({ type: 'candleSnapshot', req: { coin: f.s, interval: tf, startTime: (desde ?? fim - s * limite) * 1000, endTime: fim * 1000 } });
     return r.map((k) => daHl(k, f.e));
   }
@@ -162,8 +163,8 @@ export async function velas(moeda, tf, { limite = 1000, desde, ate } = {}) {
 // Velas entre dois instantes no tempo mais fino que não passe de 'max' velas. É do que o perfil de volume precisa: quanto mais finas
 // forem, mais certo é o preço a que cada volume aconteceu.
 // min: segundos da vela mais pequena que serve. A Hyperliquid só guarda as últimas 5000 de cada tamanho: lá, contam-se até agora.
-export async function velasFinas(moeda, desde, { ate = Math.floor(Date.now() / 1000), max = 4500, min = 0 } = {}) {
-  const f = fonteDe(moeda), hl = f?.fonte === 'hyperliquid', quantas = (s) => ((hl ? Date.now() / 1000 : ate) - desde) / s;
+export async function velasFinas(moeda, desde, { ate = Math.floor(agora() / 1000), max = 4500, min = 0 } = {}) {
+  const f = fonteDe(moeda), hl = f?.fonte === 'hyperliquid', quantas = (s) => ((hl ? agora() / 1000 : ate) - desde) / s;
   const { id, s } = TEMPOS.find((x) => x.s >= min && quantas(x.s) < (hl ? 4900 : max)) || TEMPOS.at(-1);
   const lote = f?.fonte === 'futuros' ? 1500 : f?.fonte === 'vista' ? 1000 : 4900, partes = [];
   for (let a = Math.floor(desde / s) * s; a <= ate; a += lote * s) partes.push(velas(moeda, id, { desde: a, ate: Math.min(ate, a + lote * s - 1), limite: lote }));

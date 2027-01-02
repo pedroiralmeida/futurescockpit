@@ -96,7 +96,9 @@ for (const h of [8, 4, 1]) {
 }
 const T = Math.floor(agora / (8 * H)) * 8 * H; let todos;
 globalThis.fetch = async (u) => { const q = new URL(u).searchParams, a = Number(q.get('before')), b = Number(q.get('after')); return { ok: true, status: 200, json: async () => ({ data: todos.filter((t) => t > a && t < b).reverse().slice(0, Number(q.get('limit'))).map((t) => ({ fundingTime: String(t), realizedRate: '0.0001' })) }) }; };
-for (const h of [4, 1]) { todos = Array.from({ length: 720 / h }, (_, i) => T + (i + 1) * h * H); const r = await K.fundingCobrado('okx', 'OKB', T, T + 720 * H + 60000); certo(`OKX, um mês fora numa moeda que paga de ${h} em ${h} horas: vêm todos`, r.length === 720 / h, r.length); }
+{ const f0 = globalThis.fetch, st = globalThis.setTimeout; let aoMesmoTempo = 0, mais = 0, pedidos = 0; globalThis.setTimeout = (f, ms, ...x) => st(f, 0, ...x); globalThis.fetch = async (u) => { pedidos++; mais = Math.max(mais, ++aoMesmoTempo); await new Promise((ok) => st(ok, 1)); aoMesmoTempo--; return f0(u); };
+  for (const [dias, h] of [[30, 8], [30, 4], [30, 1], [90, 8], [90, 1]]) { todos = Array.from({ length: (dias * 24) / h }, (_, i) => T + (i + 1) * h * H); pedidos = 0; const r = await K.fundingCobrado('okx', 'OKB', T, T + dias * 24 * H + 60000); certo(`OKX, ${dias} dias fora numa moeda que paga de ${h} em ${h} horas: vêm todos, uma página de cada vez`, r.length === (dias * 24) / h && mais === 1 && pedidos === Math.floor(r.length / 100) + 1, [r.length, mais, pedidos]); }
+  globalThis.fetch = f0; globalThis.setTimeout = st; }
 const viu = new Map([2, 3, 4, 5].map((h) => [T + h * H, 0.0001])), pede = (deFora) => F.taxasEntre('kraken', 'CSPR', T, T + 5 * H, { cobrado: async () => null, visto: () => viu, deFora }).then((x) => x.length, (e) => e.message);
 certo('uma moeda que as outras bolsas não têm, com um buraco: conta o que se viu passar', (await pede(async () => [])) === 4 && (await pede(async () => { throw Object.assign(new Error('400'), { status: 400 }); })) === 4);
 certo('  mas se a outra bolsa só não respondeu, volta-se a tentar', (await pede(async () => { throw new Error('sem rede'); })) === 'sem rede');

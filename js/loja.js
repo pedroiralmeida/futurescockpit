@@ -30,6 +30,7 @@ export let estado = vazio();
 export let local = {
   moeda: 'BTC', tf: '15m', ecra: 'grafico', lista: 'quentes', modo: 'simulado', visto: 0, vistos: {},
   porRefazer: {}, // o que se fez sem se saber o que o preço tinha feito antes, até haver velas que o digam (ver vigia.js)
+  precos: {}, // a que preço estava cada moeda quando se deixou de a ver: 'kraken|BTC' -> [instante, preço] (ver encostadas, em vigia.js)
   fonte: null, // de que bolsa vem a última moeda que se viu no gráfico (ver lembrar, em mercado.js)
   comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)
@@ -86,8 +87,8 @@ const PASSAGEIROS = ['futurescockpit.alta.v1', 'futurescockpit.quentes.v1', 'fut
 let outraVez = null;
 function guardar() {
   // Outro separador pode ter escrito sem que este desse por isso (os que estão parados não recebem o aviso): junta-se antes de escrever por cima
-  const la = tirar(CHAVE);
-  if (la !== escrito && la) { try { estado = juntar(JSON.parse(la), estado); } catch { /* estava estragado: fica o daqui */ } }
+  const la = tirar(CHAVE), antes = la !== escrito && la && semHora(estado);
+  if (antes) { try { estado = juntar(JSON.parse(la), estado); } catch { /* estava estragado: fica o daqui */ } if (semHora(estado) !== antes) setTimeout(mudou.emitir, 0, 'sync'); } // diz-se: senão ficava no ecrã, e a ser seguida, uma posição que lá já tinha fechado
   const t = JSON.stringify(estado);
   let erro = null;
   try { localStorage.setItem(CHAVE, t); } catch { try { for (const k of PASSAGEIROS) localStorage.removeItem(k); localStorage.setItem(CHAVE, t); } catch (e) { erro = e; } }

@@ -57,5 +57,6 @@ certo('margem de um trade fechado em partes é a do início', ts.some((x) => per
 certo('percentagem sobre a margem', ts.every((x) => perto(x.daMargem, x.pnl / x.margem)));
 // 1000 $ a 5x, metade fechada, e mais 500 $ a 10x: pôs-se 200 + 50 de margem, e a alavancagem do fim é outra
 const mista = { id: 'm', moeda: 'SOL', lado: 'long', corretora: 'kraken', alav: 1000 / 150, entrada: 100, saida: 110, qtd: 0, aberta: 1, fechada: 9, realizado: 150, comissoes: 0, motivo: 'alvo', eventos: [{ t: 1, tipo: 'abrir', preco: 100, qtd: 10, margem: 200, comissao: 0 }, { t: 2, tipo: 'parcial', preco: 110, qtd: 5, pnl: 50, comissao: 0 }, { t: 3, tipo: 'reforço', preco: 100, qtd: 5, margem: 50, comissao: 0 }, { t: 9, tipo: 'fecho', preco: 110, qtd: 10, pnl: 100, comissao: 0 }] };
+const semMargem = { ...mista, alav: 5, eventos: mista.eventos.map(({ margem: _, ...e }) => e), funding: [[2, -7, 0]] }; certo('  num trade de uma versão antiga, sem a margem de cada entrada, conta-se pela alavancagem; e o funding entra no PnL', trade(semMargem).margem === 300 && trade(semMargem).pnl === 143, [trade(semMargem).margem, trade(semMargem).pnl]);
 certo('margem de um trade reforçado depois de fechar uma parte: o que lá se pôs', trade(mista).margem === 250 && perto(trade(mista).daMargem, 0.6), trade(mista).margem);
 fim();

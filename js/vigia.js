@@ -59,9 +59,9 @@ export function semDisparates(v, daBolsa, ref, quando) {
 }
 // As velas de uma corretora: as dela, se as der. Senão (a Kraken), ou se não responder, as da bolsa do gráfico, encostadas ao preço dela: há
 // sempre uma pequena diferença entre as duas, que chegava para disparar um stop a mais ou a menos.
-// px: o último preço que se viu nela, e quando. Se já for antigo, compara-se com a vela desse instante e não com a de agora.
+// px: o último preço que se viu nela, e quando. Se já for antigo, compara-se com a vela desse instante e não com a de agora. noInicio: o preço dela no princípio do buraco, se se souber.
 const acertos = new Map();
-export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = ate, ref = px) {
+export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = ate, ref = px, noInicio = NaN) {
   const lote = Math.min(1000, loteDeVelas(corretora, moeda)), par = `${corretora}|${moeda}`;
   if (lote) {
     try {
@@ -72,24 +72,26 @@ export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = 
       // As do preço mark chegam atrasadas (a 2/1/2027, as da Aster andavam um a três minutos atrás, de todos os tamanhos). O bocado que falta no fim vê-se pelas da bolsa do gráfico,
       // como na Kraken: sem isso dava-se por visto o que ninguém viu. Pelas de um minuto sabe-se até onde vão.
       if (v.length && DE_MARK.includes(corretora)) {
-        const u = (s === 60 ? v : await velasDe(corretora, moeda, 60, ate - 600, ate)).at(-1), fim = u?.t ?? ate - 600;
-        return fim + 60 > ate ? v : [...v, ...(await encostadas(par, moeda, Math.max(desde, fim), ate, px, quando, u).catch(() => []))].sort((x, y) => x.t - y.t);
+        const um = s === 60 ? v : await velasDe(corretora, moeda, 60, ate - 600, ate), fim = um.at(-1)?.t ?? ate - 600;
+        return fim + 60 > ate ? v : [...v, ...(await encostadas(par, moeda, Math.max(desde, fim), ate, px, quando, um.slice(-6, -1)).catch(() => []))].sort((x, y) => x.t - y.t);
       }
       if (v.length) return iguais ? aparar(v, w, chega(60, desde, ate, tem) ? 0 : viragem(s, desde, ate)) : v;
     } catch (e) { console.warn('velas', corretora, moeda, e.message); }
   }
-  return encostadas(par, moeda, desde, ate, px, quando);
+  return encostadas(par, moeda, desde, ate, px, quando, [], noInicio);
 }
-// As velas da bolsa do gráfico, encostadas ao preço da corretora: o de agora ou, sem ele, o da última vela que ela deu (dela). Numa moeda quente as duas podem andar afastadas mais de
-// 1 %, e as de fora, tal como vêm, disparavam um stop sozinhas. Só não se encostam se estiverem tão longe que nem é a mesma moeda.
-async function encostadas(par, moeda, desde, ate, px, quando, dela) {
-  const v = await velasDaBolsa(moeda, desde, ate, 1000), u = v.at(-1), ja = px > 0 && ate - quando < 5, k0 = ja ? px / u?.c : dela?.c / v.find((y) => y.t === dela?.t)?.c;
-  if (!u) return v;
-  if (ja || k0 > 0) { if (Math.abs(k0 - 1) < SALTO) acertos.set(par, k0); } else if (px > 0 && !acertos.has(par)) {
-    const x = v.findLast((y) => y.t <= quando), k = x && px / limitar(px, x.l, x.h);
-    return k && perto(k) ? vezes(v, k) : v;
-  }
-  return acertos.has(par) ? vezes(v, acertos.get(par)) : v;
+// As velas da bolsa do gráfico, encostadas ao preço da corretora. Numa moeda quente as duas podem andar afastadas mais de 1 %, e as de fora, tal como vêm, disparavam um stop sozinhas. Só não
+// se encostam se estiverem tão longe que nem é a mesma moeda.
+// A diferença entre as duas mede-se com o preço de agora ou, sem ele: com as últimas velas inteiras que a corretora deu (dela; a última da Aster vem a meio, e acaba noutro instante), ou com
+// o último preço dela, à hora dele (de tudo o que essa vela deixa, a mais parecida com a da última vez). Fica guardada: enquanto a corretora estiver calada, não há outra.
+// A de agora pode não ter sido a do buraco todo: quando a moeda está a mexer, uma vai atrás da outra. Se passar de 1 %, só conta o que também lá chegava com a do princípio (ou, sem se saber, com nenhuma).
+async function encostadas(par, moeda, desde, ate, px, quando, dela = [], noInicio = NaN) {
+  const todas = await velasDaBolsa(moeda, Math.min(desde, dela[0]?.t ?? desde), ate, 1000), v = dela.length ? todas.filter((x) => x.t > desde - 60) : todas, u = v.at(-1), ja = px > 0 && ate - quando < 1.5;
+  const serve = (k) => Math.abs(k - 1) < SALTO, antes = acertos.get(par), a = (p, x) => limitar(antes ?? 1, p / x?.h, p / x?.l), doInicio = a(noInicio, v[0]), dasVelas = mediana(dela.map((x) => x.c / todas.find((y) => y.t === x.t)?.c).filter((k) => k > 0));
+  const k = [ja ? px / u?.c : NaN, dasVelas, a(px, v.findLast((x) => x.t <= quando)), antes, doInicio].find(serve), k2 = !ja || perto(k) ? k : [dasVelas, doInicio, antes].find(serve), [a0, b0] = [k, k2 ?? 1].sort((x, y) => x - y);
+  if (!u || !k) return v;
+  acertos.set(par, k);
+  return v.map((x, i) => { const z = i < v.length - 1 ? k2 ?? k : k; return { ...x, o: x.o * z, c: x.c * z, h: x.h * a0, l: x.l * b0 }; });
 }
 
 // O preço da mesma moeda noutro sítio, para tirar a teima quando o da corretora dá um salto enorme. null se não houver.
@@ -104,21 +106,26 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   const daqui = (k) => [...sim.posicoes(), ...sim.ordens()].filter((x) => chave(x) === k);
   const pares = () => [...new Set([...sim.posicoes(), ...sim.ordens()].map(chave))];
 
-  // Ao fim de uma semana sem velas, desiste-se: há moedas de que nenhuma bolsa as dá
-  const porRefazer = (k) => (local.porRefazer[k] || []).filter((x) => hora() - x.ate < 7 * 864e5 && sim.daParaRefazer(x));
+  // Ao fim de uma semana sem velas, desiste-se: há moedas de que nenhuma bolsa as dá. Mas só depois de se tentar: a app pode ter estado essa semana fechada
+  const porRefazer = (k) => (local.porRefazer[k] || []).filter((x) => (hora() - x.ate < 7 * 864e5 || !(falhas.get(k)?.n >= 3)) && sim.daParaRefazer(x));
+
+  // Muda-se um stop, um alvo ou uma ordem à mão antes de se verem as velas do que não se viu: o de antes pode já ter sido tocado, e elas ainda o dizem
+  contas.aoMexer.antes = (x) => { const k = chave(x), desde = vistoAte(k); if (hora() - desde > BURACO) { local.porRefazer[k] = [...porRefazer(k), { desde, ate: hora(), ...sim.retrato(x.corretora, x.moeda) }]; gravarLocal(); } };
 
   // Até quando se esteve a olhar para uma moeda, aqui ou noutro dispositivo. O que ainda não existia nessa altura não conta como buraco.
   function vistoAte(k) {
     const v = Math.max(local.vistos[k] || 0, estado.sim.vistos[k] || 0) || Math.max(local.visto || 0, estado.sim.visto || 0), xs = daqui(k);
     return Math.min(hora(), Math.max(v, xs.length ? Math.min(...xs.map((x) => x.aberta || x.criada || 0)) : hora()));
   }
-  function marcarVisto(k, t) {
+  // px: o preço dela nessa altura
+  function marcarVisto(k, t, px) {
+    if (px > 0) local.precos = { ...local.precos, [k]: [t, px] };
     if (t > (local.vistos[k] || 0) || local.vistos[k] > t + 60000) local.vistos[k] = t; // o segundo caso: o relógio andou para trás
     const ps = pares(), todos = Math.min(...ps.map((x) => local.vistos[x] || 0));
     if (ps.length) local.visto = local.visto > t + 60000 ? todos : Math.max(local.visto || 0, todos); // é o que as versões antigas da app leem: até quando se viram todas
     gravarLocal();
     // Os outros dispositivos ficam a saber, de cinco em cinco minutos, até quando se esteve a vigiar
-    if (sincroniza() && Math.abs(t - (estado.sim.vistos[k] || 0)) > 300000) {
+    if (sincroniza() && ps.includes(k) && Math.abs(t - (estado.sim.vistos[k] || 0)) > 300000) {
       for (const x of ps) if ((local.vistos[x] || 0) > (estado.sim.vistos[x] || 0) || estado.sim.vistos[x] > t + 60000) estado.sim.vistos[x] = local.vistos[x];
       for (const x of Object.keys(estado.sim.vistos)) if (!ps.includes(x) && estado.sim.vistos[x] < t - 30 * 864e5) delete estado.sim.vistos[x];
       estado.sim.visto = Math.max(estado.sim.visto, local.visto || 0); gravar('visto');
@@ -173,36 +180,36 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
       let l = null;
       try { [, l] = await Promise.all([confirmar(4000), Promise.race([Promise.resolve(livro(corretora, moeda)).catch(() => null), dormir(3000)])]); } catch { /* sem confirmação, segue-se com o que há */ } finally { aConfirmar.delete(k); }
       if (contas.real() || !pronto) return;
-      if (conta && hora() - vistoAte(k) > BURACO) return olharParaTras(k, px); // ao confirmar soube-se de um stop, ou de uma ordem, que ninguém vigiou desde que foi posto: primeiro as velas
+      if (conta && hora() - vistoAte(k) > BURACO) return olharParaTras(k); // ao confirmar soube-se de um stop, ou de uma ordem, que ninguém vigiou desde que foi posto: primeiro as velas, encostadas ao preço de agora (o de antes de confirmar já não é o da última)
       // Com um buraco por ver (conta é falso), o que agora se fizer é provisório: guarda-se como estava, e refaz-se quando as velas vierem, mesmo que a app se feche entretanto
       const era = !conta && { desde: vistoAte(k), ate: hora(), ...sim.retrato(corretora, moeda) }, feito = sim.avaliar(corretora, moeda, px, hora(), l || null, !conta);
       if (era && feito.length) { local.porRefazer[k] = [...porRefazer(k), era]; gravarLocal(); }
       contar(feito);
     }
-    if (conta) marcarVisto(k, hora());
+    if (conta) marcarVisto(k, hora(), px);
   }
 
   // O que aconteceu enquanto não se esteve a olhar. soEras: a moeda está a ser vista, e só falta refazer o que se fez de um buraco antigo. Enquanto as velas não chegam, o que
   // lá estiver agora continua a ser vigiado em direto.
   async function olharParaTras(k, px = contas.marcas.get(k)?.px, soEras = false) {
     if (aOlhar.has(k) || (soEras && aRefazer.has(k))) return;
-    const [corretora, moeda] = partes(k), viu = vistoAte(k), desde = Math.min(viu, ...porRefazer(k).map((x) => x.desde)), agora = hora(), ultimo = contas.marcas.get(k), preso = soEras ? aRefazer : aOlhar;
+    const [corretora, moeda] = partes(k), viu = vistoAte(k), desde = Math.min(viu, ...porRefazer(k).map((x) => x.desde)), agora = hora(), ultimo = contas.marcas.get(k), preso = soEras ? aRefazer : aOlhar, [t0, px0] = local.precos[k] || [];
     preso.add(k);
     try {
       // Também aqui se confirma primeiro com os outros dispositivos: um stop que se afastou no telemóvel, ou uma ordem que lá se cancelou, não pode contar pelas velas
-      const [v] = await Promise.all([pedirVelas(corretora, moeda, desde / 1000, agora / 1000, ultimo?.daVela ? NaN : px, (ultimo?.t ?? agora) / 1000, ultimo?.px ?? px), confirmar(4000).catch(() => {})]);
+      const [v] = await Promise.all([pedirVelas(corretora, moeda, desde / 1000, agora / 1000, ultimo?.daVela ? NaN : px, (ultimo?.t ?? agora) / 1000, ultimo?.px ?? px, t0 === desde ? px0 : NaN), confirmar(4000).catch(() => {})]);
       if (contas.real()) return;
-      if (!soEras && vistoAte(k) < viu) { preso.delete(k); return await olharParaTras(k, px); } // soube-se agora de um stop que outro dispositivo pôs antes: pedem-se as velas desde aí
+      if (!soEras && vistoAte(k) < viu) { preso.delete(k); return await olharParaTras(k); } // soube-se agora de um stop que outro dispositivo pôs antes: pedem-se as velas desde aí
       const eras = porRefazer(k); // só agora: o que se fez com o preço do momento enquanto as velas vinham a caminho também se refaz
       // Uma parte da primeira vela já se tinha visto, e aí nada disparou: se ela lá chega, foi depois. Mas se foi em direto que se viu, o preço
       // das velas não é exatamente o mesmo, e um toque à justa pode ser só essa diferença: nessa vela tem de passar um pouco.
-      const desdeQue = (t) => v.filter((_, i) => !(v[i + 1]?.t * 1000 <= t)).map((p) => (p.t * 1000 < t - 2000 && daVela.get(k)?.t !== t ? { ...p, h: Math.max(p.o, p.c, p.h * 0.9995), l: Math.min(p.o, p.c, p.l * 1.0005) } : p));
-      const feito = [...(soEras ? [] : sim.recuperar(moeda, desdeQue(viu), corretora)), ...eras.flatMap((x) => sim.refazerBuraco(x, moeda, desdeQue(x.desde), corretora))]; delete local.porRefazer[k]; // por esta ordem: refazer conta como mexer agora, e o resto do buraco ficava por ver
+      const desdeQue = (t) => v.filter((_, i) => !(v[i + 1]?.t * 1000 <= t)).map((p) => (p.t * 1000 < t - 2000 && daVela.get(k)?.t !== t ? { ...p, h: Math.min(p.h, Math.max(p.o, p.c, p.h * 0.9995)), l: Math.max(p.l, Math.min(p.o, p.c, p.l * 1.0005)) } : p));
+      const feito = [...(soEras ? [] : sim.recuperar(moeda, desdeQue(viu), corretora, viu)), ...eras.flatMap((x) => sim.refazerBuraco(x, moeda, desdeQue(x.desde), corretora))]; delete local.porRefazer[k]; // por esta ordem: refazer conta como mexer agora, e o resto do buraco ficava por ver
       if (feito.length) contar(feito, nasceu > desde + 60000 ? ' Foi enquanto a app esteve fechada.' : ' Foi enquanto não chegavam preços.');
       falhas.delete(k); if (soEras) return gravarLocal();
-      marcarVisto(k, agora);
-      // Sem preço em direto, mostra-se o da última vela
       const u = v.at(-1), m = contas.marcas.get(k);
+      marcarVisto(k, agora, u?.c);
+      // Sem preço em direto, mostra-se o da última vela
       if (u) daVela.set(k, { px: u.c, t: agora });
       if (u && (!m || agora - m.t > CEGO)) { contas.marcas.set(k, { px: u.c, t: agora, daVela: true }); mudou(); }
     } catch (e) {

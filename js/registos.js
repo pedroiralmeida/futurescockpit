@@ -42,10 +42,15 @@ export const porOrdem = (es) => { const abre = (e) => (e.tipo === 'abrir' ? 0 : 
 export function refazer(p0, eventos) {
   const s = sinal(p0.lado), p = { ...p0, qtd: 0, entrada: 0, margem: 0, comissoes: 0, realizado: 0, eventos: [], sobras: [], estado: 'aberta' };
   for (const k of ['fechada', 'saida', 'motivo']) delete p[k];
-  // Da mesma saída, um dispositivo que estava a ver o preço sabe mais do que um que fez as contas depois, pelas velas. Se entre as duas houve uma entrada, não é a mesma: são duas
-  const deTodo = (e) => !entra(e) && (e.tipo === 'fecho' || e.todo), vivas = eventos.filter((e) => deTodo(e) && !e.estimado), entradas = eventos.filter((e) => entra(e) && !e.noutra);
-  const jaVista = (e) => deTodo(e) && e.estimado && vivas.some((f) => !entradas.some((g) => g.t > Math.min(e.t, f.t) && g.t <= Math.max(e.t, f.t)));
-  for (const e0 of eventos) {
+  // Da mesma saída, um dispositivo que estava a ver o preço sabe mais do que um que fez as contas depois, pelas velas: a dele conta primeiro, e à outra só fica o que ele não sabia que lá
+  // havia (um reforço feito noutro sítio). Se entre as duas houve uma entrada, não é a mesma: são duas
+  const deTodo = (e) => !entra(e) && (e.tipo === 'fecho' || e.todo), entradas = eventos.filter((e) => entra(e) && !e.noutra), fila = [], espera = new Map();
+  const mesma = (e, f) => !entradas.some((g) => g.t > Math.min(e.t, f.t) && g.t <= Math.max(e.t, f.t));
+  for (const [i, e] of eventos.entries()) {
+    const j = deTodo(e) && e.estimado ? eventos.findLastIndex((f) => deTodo(f) && !f.estimado && mesma(e, f)) : -1;
+    if (j > i) espera.set(j, [...(espera.get(j) || []), e]); else fila.push(e, ...(espera.get(i) || []));
+  }
+  for (const e0 of fila) {
     const { quer, resto: _, ...e } = e0;
     if (e.noutra) { p.sobras.push(e0); continue; } // uma ordem que contou noutra posição (ver umaVezSo)
     if (entra(e)) {
@@ -55,7 +60,7 @@ export function refazer(p0, eventos) {
       p.eventos.push({ ...e, tipo: p.eventos.length ? 'reforço' : 'abrir' });
       continue;
     }
-    if (!(p.qtd > 0) || jaVista(e)) { p.sobras.push(e0); continue; }
+    if (!(p.qtd > 0)) { p.sobras.push(e0); continue; }
     const pedida = quer ?? e.qtd, qtd = Math.min(pedida, p.qtd), tudo = p.qtd - qtd <= p.qtd * 1e-9, pnl = s * (e.preco - p.entrada) * qtd, comissao = (e.comissao * qtd) / e.qtd;
     // Numa liquidação perde-se a margem toda: o que sobrava dela fica com a corretora
     const resto = e.motivo === 'liquidada' && tudo ? Math.max(0, p.margem + pnl) : 0;

@@ -65,6 +65,7 @@ class Bot:
         self.c, self.e, self.agora, self.avisar = corretora, estrategia, agora, avisar
         self.trinco, self.acorda = asyncio.Lock(), asyncio.Event()
         self.conta, self.erro, self.falhas, self.espera, self.a_ver, self.juntos = None, "", 0, 0.0, False, []
+        self.cortou = 0  # o dia em que já se cortou sem a lista
         self.sem_lista = ""  # porque é que a lista de hoje ainda não está feita: entre duas tentativas passam minutos, e a app tem de o dizer
 
     @property
@@ -171,8 +172,10 @@ class Bot:
             self.sem_lista = f"Ainda não tenho a lista de hoje: {porque}"
             if self.falhas == 3:
                 self.nota(f"Ainda não consegui fazer a lista de hoje: {porque} Vou continuar a tentar.", "erro", True)
-                async with self.trinco:  # cortar não depende da Binance: não fica à espera dela
+            if self.falhas >= 3 and self.cortou != hora:
+                async with self.trinco:  # cortar não depende da Binance: não fica à espera dela. Se também a Aster não responder agora, fica para a tentativa seguinte
                     await self.planear(hora, None)
+                self.cortou = hora
             raise
         finally:
             self.a_ver = False

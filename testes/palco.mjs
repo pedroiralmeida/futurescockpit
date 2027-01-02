@@ -48,6 +48,8 @@ export const github = { texto: '{"v":1}', sha: 0, cai: false, gravou: [], por(e)
 const de64 = (t) => Buffer.from(t, 'base64').toString(), para64 = (t) => Buffer.from(t).toString('base64'), da = (st, j, h = {}) => ({ ok: st < 300, status: st, headers: { get: (k) => h[k] ?? null }, json: async () => j });
 // Ao fechar-se uma janela, o browser corta os pedidos dela que vão a meio, menos os que levam keepalive
 const esperar = (ms, fica) => new Promise((ok) => { const id = ++nr, d = aqui(); fila.set(id, { quando: mono + ms, d: fica ? null : d, f: () => quem.run(d, ok) }); });
+// Nada daqui pode ir à rede verdadeira: sem ligações em direto, a não ser numa prova que traga as dela (ver dispositivos.test.mjs)
+globalThis.WebSocket = class { constructor(url) { this.url = url; this.readyState = 0; setTimeout(() => { this.readyState = 3; this.onclose?.(); }, 500); } send() {} close() { this.readyState = 3; } };
 globalThis.fetch = async (u, o = {}) => {
   const U = new URL(u), q = U.searchParams, h = U.hostname, b = o.body && JSON.parse(o.body), met = o.method || 'GET', dono = aqui(), sitio = ['github', 'hyperliquid', 'asterdex', 'okx', 'bitstamp', 'binance'].find((x) => h.includes(x)) || h;
   await esperar(praca.atraso * 500, o.keepalive);

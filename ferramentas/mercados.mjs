@@ -117,7 +117,7 @@ const GRUPO_B = new Set('AEON ASTEROID AVL BAY BASECAT CARDS CATE DELTA FONE MEM
 async function aster() {
   const FORA = new Set(['STOCK', 'ETF', 'Semiconductor', 'Commodities', 'Forex', 'pre-launch', 'USD1-RWA']);
   const [{ symbols }, marcas, { data }] = await Promise.all([
-    json('https://fapi.asterdex.com/fapi/v1/exchangeInfo'), json('https://fapi.asterdex.com/fapi/v1/premiumIndex'),
+    json('https://fapi.asterdex.com/fapi/v3/exchangeInfo'), json('https://fapi.asterdex.com/fapi/v3/premiumIndex'),
     json('https://www.asterdex.com/bapi/futures/v1/friendly/future/common/brackets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
   ]);
   const px = Object.fromEntries(marcas.map((x) => [x.symbol, n(x.markPrice)])), niveis = Object.fromEntries(data.brackets.map((x) => [x.symbol, x.riskBrackets]));

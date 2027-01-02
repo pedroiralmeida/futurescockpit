@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Corre os testes todos e diz os que falharam.
 #
-#   testes/correr.sh                  só os das contas (uns minutos: o do servidor com avarias tem de esperar por elas)
+#   testes/correr.sh                  só os das contas (uns dez minutos: o do servidor com avarias tem de esperar por elas)
 #   testes/correr.sh ecra             também as provas no ecrã (uns 40 minutos)
 #   testes/correr.sh ecra https://…   as provas no ecrã contra a app publicada
 cd "$(dirname "$0")/.." || exit 1
@@ -15,7 +15,9 @@ correr ficheiros node testes/ficheiros.mjs
 for f in testes/*.test.mjs; do correr "$(basename "$f" .test.mjs)" node "$f"; done
 python3 -c 'import talib' 2>/dev/null && correr indicadores.py python3 testes/indicadores.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor python3 servidor/testes/teste_servidor.py
-python3 -c 'import aiohttp' 2>/dev/null && correr servidor/avarias python3 servidor/testes/teste_avarias.py
+# As três corretoras ao mesmo tempo: uma a seguir à outra, são treze minutos
+avarias() { local i r=0 quem=(); for i in kraken bitstamp hyperliquid; do python3 servidor/testes/teste_avarias.py $i > "$TMPDIR/avarias-$i" & quem+=($!); done; for i in "${quem[@]}"; do wait "$i" || r=1; done; cat "$TMPDIR"/avarias-*; awk '/ de .* certos$/ { a += $1; b += $3 } END { print a " de " b " certos" }' "$TMPDIR"/avarias-*; return $r; }
+python3 -c 'import aiohttp' 2>/dev/null && correr servidor/avarias avarias
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/acaso python3 servidor/testes/teste_acaso.py todas 1 8
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/bot python3 servidor/testes/teste_bot.py
 python3 -c 'import aiohttp' 2>/dev/null && correr servidor/retiradas python3 servidor/testes/teste_retiradas.py

@@ -235,6 +235,9 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
   - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
   - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
+- **Menos dados** (1.16.7). Com uma posição na Hyperliquid, a app gastava uns 65 MB por hora só para saber o preço dela, porque a corretora o manda junto com o de todas as moedas. Passa a
+  vir em direto, uma vez por segundo, e gasta cerca de 1 MB. Se a ligação falhar, a app volta a perguntar como antes.
+- **A Aster e a MEXC mudaram a maneira de se lhes pedir dados** (1.16.7). A app e o bot já usam as novas: as antigas ainda respondem, mas podem parar em qualquer dia.
 - **Uma segunda revisão, às próprias correções** (1.16.6). Encontrou erros que elas tinham trazido, e alguns que tinham ficado a meio:
   - Um stop subido num dispositivo ainda com a versão antiga podia disparar no outro, já com a nova, por causa do preço de há minutos.
   - Reforçar uma posição fazia contar para a posição nova os preços de antes do reforço: podia sair, ou ser liquidada, por um preço a que ainda não tinha o que se comprou depois.
@@ -244,7 +247,12 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Na conta real, mudar o endereço de uma wallet mostrava o saldo do antigo enquanto a rede não respondesse.
   - A percentagem da margem, numa posição reforçada depois de fechar uma parte, conta com tudo o que lá se pôs.
   - A aba Bot diz quando há um servidor mais novo do que o teu.
-- **Servidor 2.5** (com a 1.16.5). Para o ter, atualiza o servidor:
+- **Servidor 2.6** (com a 1.16.7). Para o ter, atualiza o servidor:
+  - Com dinheiro verdadeiro, o que a segunda revisão encontrou: uma ordem limite sem stop podia apagar o stop de outra, ou o que tivesses posto no site da corretora; uma posição nova podia
+    ficar com o stop da que tinha acabado de fechar; e um servidor que fosse abaixo a mudar um stop podia, ao voltar, fechar uma posição que já era outra.
+  - A Bitstamp não aceita ligações de alguns servidores alugados. Agora diz-se isso, em vez de "erro 403".
+  - O bot: se a lista do dia não vier, e a Aster também falhar nesse instante, cortar as que caíram para metade tenta-se outra vez.
+- **Servidor 2.5.**
   - O bot vai ver os calendários dos desbloqueios uma vez por semana. Antes, a lista era a que tinha vindo com o servidor, e em oito meses dois terços deles mudam de data ou de tamanho. A aba diz
     de quando é o calendário.
   - Com dinheiro verdadeiro: se o servidor fosse abaixo a meio de mudar um stop, podiam ficar o novo e o antigo. Agora, ao voltar, acaba a mudança.

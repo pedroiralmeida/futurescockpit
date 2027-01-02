@@ -37,6 +37,13 @@ async def prova(e, p, url):
     q.so.clear(); v = await e.ate(ALARME, lambda x: not x); q.px['SOL'] = 94.9; v2 = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada'); ok(T + '  volta ao normal, e o stop continua a funcionar', not v and v2 == 'fechada', (v, v2)); await fim(q)
     q = Praca(); await abrir(q); q.px['SOL'] = 60; v = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 20); x = await estado_de('p1'); perda = x['realizado'] - x['comissoes']; ok(T + 'uma queda de 40 % a sério, em todas as bolsas: sai, e a perda não passa da margem', v == 'fechada' and -201 < perda < -100, (v, perda)); await fim(q)
 
+    # O preço da Hyperliquid vem em direto. Perguntar por ele trazia o das moedas todas: com uma posição lá, eram 65 MB por hora
+    perguntas = lambda: sum(1 for x in q.pedidos if x[1] == 'hyperliquid' and (x[4] or {}).get('type') == 'metaAndAssetCtxs')
+    for direto in (True, False):
+        q = Praca(); q.sem_direto = not direto; await abrir(q); await e.esperar(5000); n = perguntas(); await e.esperar(13000); n = perguntas() - n; q.px['BTC'] = 53000; v = await e.ate(ESTADO_DE('p2'), lambda x: x == 'fechada', 20); x = await estado_de('p2')
+        ok(T + ('Hyperliquid em direto: não se volta a perguntar pelo preço' if direto else '  sem a ligação em direto, pergunta-se de quatro em quatro segundos') + ', e o stop sai', (n <= 1 if direto else n >= 3) and v == 'fechada' and x['motivo'] == 'stop', (n, v, x.get('motivo'))); await fim(q)
+    q = Praca(); await abrir(q); await e.esperar(4000); q.hiper[-1]['aberta'] = False; q.px['BTC'] = 53000; v = await e.ate(ESTADO_DE('p2'), lambda x: x == 'fechada', 25); ok(T + '  e se ela se calar a meio, volta a perguntar, e o stop sai', v == 'fechada', v); await fim(q)
+
     # ---------- Corretoras que falham ----------
     q = Praca(); await abrir(q); q.congelada = True; v = await e.ate(GANHO('SOL'), lambda x: 'preço de há' in (x or ''), 50); ok(T + 'a ligação da Kraken fica muda: a posição diz que o preço está parado', 'preço de há' in (v or ''), v); await e.foto('preco-parado')
     q.picos['SOL'] = [(time.time() + 1, 94.5, 100)]; v = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 100); x = await estado_de('p1'); ok(T + '  e o stop é visto pelas velas', v == 'fechada' and x['motivo'] == 'stop' and abs(x['saida'] - 95) < .1, (v, x.get('saida'))); n = len(q.kraken); q.congelada = False; ok(T + '  sem deixar de tentar ligar outra vez', n > 1, n); await fim(q)

@@ -24,8 +24,9 @@ class Praca:
         self.fora, self.lixo, self.calados = set(), set(), set()   # não se chega lá; respondem disparates; não respondem nunca
         self.atraso = 0                                            # quantos segundos demora cada resposta
         self.congelada = False                                     # a ligação em direto da Kraken fica aberta e deixa de mandar
+        self.sem_direto = False                                    # a ligação em direto da Hyperliquid não abre: os preços dela só vêm a quem pergunta
         self.sem_nova = False                                      # a ligação nova da Kraken não abre: fica só a antiga
-        self.sem_livro, self.pedidos, self.kraken, self.fluxos = set(), [], [], []
+        self.sem_livro, self.pedidos, self.kraken, self.hiper, self.fluxos = set(), [], [], [], []
         self.github = None    # função(rota, método, corpo) -> (estado, resposta), se a prova quiser sincronizar
     async def ligar(self, c):
         await c.route(re.compile(r'^https?://(?!localhost|127\.0\.0\.1)'), self.http)
@@ -112,6 +113,15 @@ class Praca:
                     if (j.get('method') or j.get('event')) == 'subscribe': x['quer'].add((canal, p)); self._kraken(x, canal, p)
                     else: x['quer'].discard((canal, p))
             w.on_message(chegou)
+        elif s == 'hyperliquid':
+            if self.sem_direto: return await w.close(code=1011)
+            y = {'w': w, 'quer': set(), 'aberta': True}; self.hiper.append(y); w.on_close(lambda *_: y.update(aberta=False))
+            def disse(m):
+                j = json.loads(m); p = (j.get('subscription') or {}).get('coin')
+                if j['method'] == 'subscribe': y['quer'].add(p); self._hiper(y, p)
+                elif j['method'] == 'unsubscribe': y['quer'].discard(p)
+                elif s not in self.calados and not self.morto(s): self._mandar(w, {'channel': 'pong'})
+            w.on_message(disse)
         elif 'kline' in w.url and s in ('binance', 'vista'): self.fluxos.append((s, w)); w.on_close(lambda *_: None)
     def _mandar(self, w, d):
         try: w.send(json.dumps(d))
@@ -130,11 +140,16 @@ class Praca:
             a, b = [[{'price': p, 'qty': q} for p, q in l] for l in self.livro('kraken', m)]
             if nova: mandar('snapshot', {'bids': a, 'asks': b})
             else: self._mandar(x['w'], {'feed': 'book_snapshot', 'product_id': p, 'bids': a, 'asks': b})
+    def _hiper(self, x, m):
+        if x['aberta'] and m in self.px and 'hyperliquid' not in self.calados and not self.morto('hyperliquid'): self._mandar(x['w'], {'channel': 'activeAssetCtx', 'data': {'coin': m, 'ctx': {'markPx': str(self.preco('hyperliquid', m)), 'funding': '0.0000125'}}})
     def tique(self, moeda=None):
         """Manda já os preços de agora a quem está ligado"""
         for x in self.kraken:
             for feed, p in sorted(x['quer']): # o livro antes do preço mark, como numa bolsa a sério
                 if not moeda or p in ('', KRAKEN[moeda]): self._kraken(x, feed, p)
+        for x in self.hiper:
+            for m in sorted(x['quer']):
+                if not moeda or m == moeda: self._hiper(x, m)
         for s, w in self.fluxos:
             if self.morto(s): continue
             m, tf = re.search(r'/(\w+)usdt@kline_(\w+)', w.url).groups(); m = m.upper()

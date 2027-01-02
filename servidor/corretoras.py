@@ -111,9 +111,15 @@ class Corretora:
             j = await r.json(content_type=None)
         except ValueError:
             j = None
+        if r.status == 403 and j is None:
+            raise SemResposta(self.a_porta())
         if r.status >= 500 or j is None:
             raise SemResposta(f"A {self.nome} respondeu com o erro {r.status}." if r.status >= 400 else f"A {self.nome} deu uma resposta que não se percebe.")
         return j
+
+    def a_porta(self):
+        """Uma página com o erro 403 é de quem está à frente da corretora: o pedido nem lhe chegou. A Bitstamp faz isto a alguns servidores alugados, e a de teste não."""
+        return f"A {self.nome} não aceita ligações desta máquina (erro 403). Acontece com alguns servidores alugados, por causa do endereço deles na internet."
 
     def mercado(self, moeda):
         m = self.mercados.get(moeda)
@@ -131,9 +137,9 @@ class Corretora:
 
     @staticmethod
     def sobras(saidas, posicoes):
-        """Quantos stops e alvos há de moedas em que já não há posição"""
+        """Os preços dos stops e dos alvos que há de moedas em que já não há posição"""
         ha = {p["moeda"] for p in posicoes}
-        return {moeda: len(x) for moeda, x in saidas.items() if moeda not in ha}
+        return {moeda: [s["preco"] for s in x] for moeda, x in saidas.items() if moeda not in ha}
 
     async def posicao(self, moeda):
         return next((p for p in (await self.conta())["posicoes"] if p["moeda"] == moeda), None)
@@ -221,7 +227,8 @@ class Corretora:
             for tentativa in range(2):
                 try:
                     # Num reforço fica o que a posição já tinha. Numa posição nova, o que lá estiver é de outra que já fechou, e sai
-                    await self.proteger(o["moeda"], o.get("stop") or (ja and p.get("stop")), o.get("alvo") or (ja and p.get("alvo")), p)
+                    # O que já lá não está também conta: o preço pode ter chegado ao stop antigo, que só fechou a parte que havia
+                    await self.proteger(o["moeda"], *(o.get(que) or (ja and (p.get(que) or ja.get(que))) for que in ("stop", "alvo")), p)
                     saida["protegida"] = True
                     break
                 except (Erro, *REDE) as e:
@@ -612,7 +619,8 @@ class Bitstamp(Corretora):
     async def _ler_regras(self):
         out = {}
         for m in await self._pedir("GET", "markets/", privado=False):
-            if m.get("market_type") != "PERPETUAL" or m.get("trading") != "Enabled":
+            # Numa paragem, trading pode continuar "Enabled" para se porem ordens limite: é matching que diz que nada executa, e os stops são recusados (desde 9/11/2026)
+            if m.get("market_type") != "PERPETUAL" or m.get("trading") != "Enabled" or m.get("matching", "Enabled") != "Enabled":
                 continue
             passo = Decimal(str(m["tick_size"])) if m.get("tick_size") else Decimal(1).scaleb(-int(m["counter_decimals"]))
             out[m["market_symbol"]] = {"passo": passo, "lote": Decimal(1).scaleb(-int(m["base_decimals"])), "min_qtd": m.get("minimum_order_amount") or 0,
@@ -762,7 +770,7 @@ class Hyperliquid(Corretora):
             if r.status == 429:
                 raise Erro("A Hyperliquid pediu para esperar um bocadinho: demasiados pedidos.")
             if r.status >= 400:
-                raise Erro(f"A Hyperliquid respondeu com o erro {r.status}.")
+                raise Erro(self.a_porta() if r.status == 403 else f"A Hyperliquid respondeu com o erro {r.status}.")
             try:
                 return await r.json(content_type=None)
             except ValueError as e:  # uma página no lugar dos dados
@@ -809,7 +817,7 @@ class Hyperliquid(Corretora):
 
     async def conta(self):
         u = self.cred["endereco"]
-        if time.time() - self._modo_t > 600:  # só muda no site dela, e perguntá-lo de cada vez era quase metade do gasto
+        if not self._modo or time.time() - self._modo_t > 600:  # só muda no site dela, e perguntá-lo de cada vez era quase metade do gasto
             self._modo, self._modo_t = await self.info(type="userAbstraction", user=u), time.time()
         modo = self._modo
         est, vista, abertas = await asyncio.gather(self.info(type="clearinghouseState", user=u), self.info(type="spotClearinghouseState", user=u), self.info(type="frontendOpenOrders", user=u))

@@ -54,7 +54,7 @@ class Caderno:
 
 class Aster:
     """O que a Aster diz a toda a gente, sem conta."""
-    BASE = "https://fapi.asterdex.com"
+    BASE = "https://fapi.asterdex.com/fapi/v3"  # a v1 saiu da documentação dela a 2 de novembro de 2026. As respostas são iguais
 
     def __init__(self, http, agora=time.time):
         self.http, self.agora = http, agora
@@ -64,7 +64,7 @@ class Aster:
         """Só se leem dados: um pedido que falhe repete-se sem perigo."""
         for tentativa in range(3):
             try:
-                async with self.http.get(f"{self.BASE}/fapi/v1/{rota}", params={k: str(v) for k, v in p.items() if v is not None}) as r:
+                async with self.http.get(f"{self.BASE}/{rota}", params={k: str(v) for k, v in p.items() if v is not None}) as r:
                     if r.status not in (418, 429) and r.status < 500:
                         j = await r.json(content_type=None)
                         if r.status >= 400:

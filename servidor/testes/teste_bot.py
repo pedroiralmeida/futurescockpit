@@ -215,13 +215,15 @@ class RedeBinance:
     """A Binance (ou a Aster) a responder ao que a lista do dia pergunta. moedas: {símbolo: (preço, o que tem de diferente)}"""
 
     def __init__(self, hora, moedas, alpha, vista=()):
-        self.hora, self.moedas, self.alpha, self.vista, self.recusa, self.maus, self.corta, self.pedidos = hora, moedas, alpha, vista, False, set(), 0, []
+        self.hora, self.moedas, self.alpha, self.vista, self.recusa, self.maus, self.corta, self.pedidos, self.versoes = hora, moedas, alpha, vista, False, set(), 0, [], set()
 
     def get(self, url, params=None):
         q, casa, rota = params or {}, url.split("/")[2], url.split("?")[0].rsplit("/", 1)[1]
+        self.versoes.add((casa, rota, url.split("/")[4]))
         self.pedidos.append((casa, rota, q.get("pair") or q.get("symbol"), q.get("interval")))
         if casa == "data-api.binance.vision":
-            return Resposta({"symbols": [{"baseAsset": m, "quoteAsset": "USDT", "status": "TRADING"} for m in self.vista]})
+            # Uma que lá esteve e já não se negoceia, ou que só se negoceia em bitcoins, não conta como estando à vista
+            return Resposta({"symbols": [{"baseAsset": m, "quoteAsset": "USDT", "status": "TRADING"} for m in self.vista] + [{"baseAsset": "F5", "quoteAsset": "USDT", "status": "BREAK"}, {"baseAsset": "F6", "quoteAsset": "BTC", "status": "TRADING"}]})
         if casa == "www.binance.com":
             return Resposta({"data": self.alpha})
         if self.recusa and casa == "fapi.binance.com":
@@ -290,6 +292,13 @@ async def lista_inteira():
     ver("com muitas a falhar não há lista", "Não consegui ler 2 das 16" in (await falha(maus={"F3USDT", "F4USDT"}))[0]); ver("nem sem a última vela da Bitcoin", "ainda não chegou" in (await falha(corta=1))[0])
     ver("nem com uma das listas da Binance cortada a meio", "Só encontrei 5 moedas" in (await falha(alpha=alpha[:5]))[0])
     l, r = await falha(recusa=True); ver("se a Binance não responder a esta máquina, usa-se a Aster, com o preço do índice", l["fonte"] == "Aster" and {x["moeda"] for x in l["familia"]} == quais and ("fapi.asterdex.com", "indexPriceKlines", "F0USDT", "1h") in r.pedidos and r.pedidos[0][0] == "fapi.binance.com", l if isinstance(l, str) else l["fonte"])
+    ver("  a Binance pergunta-se na v1, menos os preços, e a Aster na v3", {v for c, x, v in r.versoes if c == "fapi.asterdex.com"} == {"v3"} and {v for c, x, v in rede.versoes if c == "fapi.binance.com" and x == "price"} == {"v2"} and {v for c, x, v in rede.versoes if c == "fapi.binance.com" and x != "price"} == {"v1"}, sorted(rede.versoes))
+    # Devagar, para não tirar a vez a outros programas da mesma máquina: o peso de cada pedido é pelas velas que pede
+    E.Fonte.RITMO = 100; f, t, fim = E.Fonte(None, "X", "", 0, ""), time.monotonic(), {}
+
+    async def um(n):
+        await f.vez(n); fim[n] = time.monotonic() - t
+    await asyncio.gather(*(um(n) for n in (1500, 500, 100, 1))); ver("os pedidos da lista esperam uns pelos outros, conforme o peso de cada um", fim[1500] < .05 and .09 < fim[500] < .2 and .14 < fim[100] < .25 and .16 < fim[1] < .3, fim)
     E.Fonte.RITMO = ritmo
 
 
@@ -305,6 +314,12 @@ async def leituras():
     k = Casa({"AAAUSDT": 1.0}); ordem = {"moeda": "AAA", "lado": "long", "tipo": "mercado", "alav": 1, "valor": 100}; await k.c.regras("AAAUSDT"); await k.c.mercado_agora({**ordem, "pedido": "a"}); um = dict(k.c.c.d["posicoes"]["AAAUSDT"])
     k.p.por("AAAUSDT", 2.0); await k.c.mercado_agora({**ordem, "pedido": "b"}); p, a, b = k.c.c.d["posicoes"]["AAAUSDT"], float(um["qtd"]), await k.c.negocio("b")
     ver("um reforço: a entrada é a média pelo que se pagou, e a margem soma", math.isclose(p["entrada"], (a * um["entrada"] + b["qtd"] * b["preco"]) / (a + b["qtd"])) and math.isclose(float(p["qtd"]), a + b["qtd"]) and math.isclose(p["margem"], um["margem"] + b["qtd"] * b["preco"]) and 1.3 < p["entrada"] < 1.37, p)
+    (await k.c.pub.regras())["AAAUSDT"]["aberto"] = False; antes = dict(k.c.c.d["posicoes"]["AAAUSDT"])
+    try:
+        foi = await k.c.mercado_agora({**ordem, "pedido": "c"})
+    except Erro as e:
+        foi = str(e)
+    ver("um mercado em pausa não deixa comprar", "não tem este mercado aberto" in str(foi) and k.c.c.d["posicoes"]["AAAUSDT"] == antes, foi)
 
 
 # ------------------------------------------------------------------------------------------------ O bot
@@ -466,6 +481,23 @@ async def cuidados():
     k.p.estado["AAAUSDT"] = "SETTLING"; k.r.t += 700; await k.b.volta()
     a = k.b.d["apostas"][0]
     ver("a Aster retirou a moeda", a["estado"] == "fechada" and a["saidas"][0]["porque"] == "retirada" and k.bate_certo(), a)
+    z = Casa({"AAAUSDT": 1.0}); z.l.sinais = {z.dia: [("AAA", True)]}; z.b.mudar({"ligado": True}); await z.b.volta(); z.p.por("AAAUSDT", .4); z.l.falha, boa, binance = 99, z.c.conta, z.l.lista; z.r.ate(1, 8.001)
+
+    async def sem_aster():
+        raise Erro("A Aster não respondeu.")
+
+    async def as_duas(hora):  # à terceira tentativa, enquanto se espera pela Binance, a Aster também deixa de responder
+        z.c.conta = sem_aster if z.b.falhas == 2 else boa
+        return await binance(hora)
+    z.l.lista = as_duas
+    for _ in range(300):
+        z.r.t += 15
+        try:
+            await z.b.volta()
+        except Erro:
+            pass
+        z.c.conta = boa
+    ver("  e se nesse instante também a Aster não responder, corta na tentativa a seguir", not z.b.abertas() and z.bate_certo(), [n["texto"] for n in z.b.d["notas"]])
     m = Casa({"1000AAAUSDT": 1.0, **{f"X{i}USDT": 1.0 for i in range(60)}}); m.l.sinais = {m.dia: [("AAA", True)]}; m.b.mudar({"ligado": True}); await m.b.volta(); a = m.b.abertas()[0]
     del m.p.px["1000AAAUSDT"]; m.r.t += 700; await m.b.volta()
     ver("  e tirou-a da lista, sendo uma das que se vendem aos mil: as contas continuam por uma moeda", a["estado"] == "fechada" and len(a["saidas"]) == 1 and abs(a["ganho"]) < .05 and m.bate_certo(), a)

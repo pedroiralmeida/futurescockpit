@@ -104,7 +104,8 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   const daqui = (k) => [...sim.posicoes(), ...sim.ordens()].filter((x) => chave(x) === k);
   const pares = () => [...new Set([...sim.posicoes(), ...sim.ordens()].map(chave))];
 
-  const porRefazer = (k) => (local.porRefazer[k] || []).filter(sim.daParaRefazer);
+  // Ao fim de uma semana sem velas, desiste-se: há moedas de que nenhuma bolsa as dá
+  const porRefazer = (k) => (local.porRefazer[k] || []).filter((x) => hora() - x.ate < 7 * 864e5 && sim.daParaRefazer(x));
 
   // Até quando se esteve a olhar para uma moeda, aqui ou noutro dispositivo. O que ainda não existia nessa altura não conta como buraco.
   function vistoAte(k) {

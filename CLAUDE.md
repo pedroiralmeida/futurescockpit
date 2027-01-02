@@ -62,6 +62,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   `servidor/requirements.txt`; sem isso, passa à frente.
 - `servidor/testes/teste_acaso.py` faz sessões ao acaso contra corretoras a fingir que falham: no fim, cada posição tem de ter o stop que se pediu, para o
   tamanho todo. `SO=38 python3 servidor/testes/teste_acaso.py kraken 1` repete uma delas, passo a passo.
+- `servidor/testes/teste_limites.py` é mais largo, só com ordens limite: corre-se antes e depois de mexer em `proteger_o_que_entrou` ou em `quem_executou`, e compara-se. Falham umas oito
+  sessões em setecentas, e sabe-se porquê (está no princípio dele); por isso não corre com as outras.
 - `servidor/testes/teste_bot.py` prova o bot contra uma Aster a fingir com um relógio que anda depressa: as regras, os níveis, e meses inventados em que as
   respostas se perdem e a máquina vai abaixo a meio de gravar. `SO=12 …` repete uma sessão e mostra o que ele fez. `testes/ecra/bot.py` prova a aba.
 - `servidor/testes/teste_desbloqueios.py` prova as vendas antes dos desbloqueios: os dias de abrir e de fechar, os dois lados, e meses ao acaso em que o funding tem de ser o que se cobrou.
@@ -115,6 +117,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras. Uma ordem de entrada conta numa posição só, mesmo que dois dispositivos a
   tenham posto em posições diferentes (`umaVezSo`).
 - As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
+- No servidor, uma ordem limite sem stop nunca tira um stop: nem o de outra que executou com ela, nem o que o dono pôs no site da corretora. Só sai o que se sabe que é de uma posição que já
+  fechou (`sobras` e `tinha`, em `servidor/servidor.py`).
 - No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. Um erro 5xx, ou uma página no lugar dos dados, é o mesmo (`ler`, em `servidor/corretoras.py`).
   O que está a meio fica escrito no ficheiro antes de a ordem seguir.
   O que falta pôr está em `espera`, e é de cada ordem: antes de tocar numa posição, põe-se em dia o que lá estiver (`em_dia`, em `servidor/servidor.py`).
@@ -152,6 +156,11 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Cada moeda da Aster paga o funding com o seu intervalo (oito, quatro ou uma hora, e às vezes muda). `fundingInfo` di-lo e responde a páginas web; o que já cobrou (`fundingRate`), não. Na
   OKX também há moedas de quatro em quatro horas.
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
+- Hyperliquid: o preço mark só se pergunta com o das moedas todas (73 kB, sem compressão). Por isso segue-se em direto (`activeAssetCtx`), que o manda uma vez por segundo mesmo que não mude;
+  se se calar, pergunta-se (`emDireto`, em `js/corretoras.js`).
+- Aster: a v1 saiu da documentação a 2 de novembro de 2026. Usa-se a v3, que responde igual. A MEXC disse que o JSON em direto dos futuros acabava a 1 de dezembro de 2026: pede-se em Protobuf
+  (`daMexc`, em `js/funding.js`), e ainda se lê o JSON se for isso que vier.
+- Bitstamp: nas regras de um mercado, `trading` pode dizer "Enabled" com o mercado parado. É `matching` que diz se alguma coisa executa; parado, ela recusa os stops.
 - Hyperliquid: um stop da posição posto com um tamanho fica sempre com esse; com tamanho 0 é a posição toda. E só deixa gastar 1200 por minuto, a contar tudo, também as ordens: ler a lista
   das ordens, ou o modo da conta, gasta 20 de cada vez, e ler a posição 2.
 - A Bitstamp responde 403 a tudo o que vem de alguns servidores alugados, também às perguntas sem chave, e a de teste (sandbox) não. Daí não dá para lhe mandar ordens verdadeiras, e as
@@ -166,7 +175,7 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - O funding não prevê os pumps (visto a 31/12/2026 em seis corretoras, à mão e com um modelo que aprende): não acrescenta nada ao preço e ao volume. Ficar comprado só
   para receber funding negativo também não dá: o preço cai o que se recebe, ou mais. Nas moedas da família, a Aster é a corretora mais cara para estar comprado.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a
-  antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`LIGACOES`, em `js/corretoras.js`). Depois dessa
+  antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`DA_KRAKEN`, em `js/corretoras.js`). Depois dessa
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
 - As velas do preço mark da Aster chegam um a três minutos atrasadas: o fim do buraco vê-se pelas da Binance (`velasDaPosicao`, em `js/vigia.js`).
 - Kraken: um preço que já vinha a caminho ainda chega depois de se largar a moeda. Não se guarda, senão era dado como o de agora da próxima vez que ela se seguisse.

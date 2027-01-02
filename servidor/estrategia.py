@@ -152,11 +152,12 @@ class Fonte:
         await asyncio.sleep(self.livre - agora - peso / self.RITMO)
 
     async def pedir(self, rota, **p):
-        erro = None
+        # A Aster tirou a v1 da documentação a 2 de novembro de 2026, e a Binance pede que o preço de todas se leia na v2. O resto dela continua na v1
+        erro, versao = None, "v3" if self.nome == "Aster" else "v2" if rota == "ticker/price" else "v1"
         for tentativa in range(4):
             await self.vez(p.get("limit", 1))
             try:
-                async with self.vagas, self.http.get(f"{self.base}/fapi/v1/{rota}", params={k: str(v) for k, v in p.items()}) as r:
+                async with self.vagas, self.http.get(f"{self.base}/fapi/{versao}/{rota}", params={k: str(v) for k, v in p.items()}) as r:
                     if r.status == 200:
                         return await r.json(content_type=None)
                     if r.status in (403, 451):

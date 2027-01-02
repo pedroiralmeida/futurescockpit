@@ -40,7 +40,7 @@ const porUnidade = (niveis, e) => niveis.map(([p, q]) => [p / e, q * e]);
 // precisa para a ler. Um número diferente em cada pedido obriga-a a responder de novo.
 const bitstamp = (rota, mais = '') => pedir(`https://www.bitstamp.net/api/v2/${rota}/?_=${Date.now()}${Math.floor(Math.random() * 1e4)}${mais}`);
 
-const ASTER = 'https://fapi.asterdex.com/fapi/v1';
+const ASTER = 'https://fapi.asterdex.com/fapi/v3'; // a v1 saiu da documentação dela a 2 de novembro de 2026. As respostas são iguais
 
 const LIVRO = {
   async bitstamp(m) {
@@ -118,12 +118,12 @@ export async function velasDe(id, moeda, s, desde, ate) {
 
 // O funding: de tempos a tempos, quem está do lado com mais gente paga uma taxa a quem está do outro. Estas são as que cada corretora já cobrou,
 // [instante em ms, taxa], positivas quando são os longs a pagar. max: quantas vêm em cada pedido; cada: de quantas em quantas horas são (a OKX
-// dá cem de cada vez, mas há moedas lá que pagam de quatro em quatro horas ou de duas em duas).
+// dá cem de cada vez, mas há moedas lá que pagam de hora a hora).
 const HORA = 3600000;
 const COBRADO = {
   bitstamp: { cada: 8, max: 100, ler: async (m, a, b) => (await bitstamp(`funding_rate_history/${m.s}`, `&limit=100&since_timestamp=${Math.floor(a / 1000)}&until_timestamp=${Math.ceil(b / 1000)}`)).funding_rate_history.map((x) => [n(x.timestamp) * 1000, n(x.funding_rate)]) },
   hyperliquid: { cada: 1, max: 500, ler: async (m, a, b) => ((await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'fundingHistory', coin: m.s, startTime: a, endTime: b }) })) || []).map((x) => [x.time, n(x.fundingRate)]) },
-  okx: { cada: 8, max: 25, ler: async (m, a, b) => (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${b + 1}`)).data.map((x) => [n(x.fundingTime), n(x.realizedRate || x.fundingRate)]) },
+  okx: { cada: 8, max: 12, ler: async (m, a, b) => (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${b + 1}`)).data.map((x) => [n(x.fundingTime), n(x.realizedRate || x.fundingRate)]) },
   lighter: { cada: 1, max: 500, ler: async (m, a, b) => (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/fundings?market_id=${m.id}&resolution=1h&start_timestamp=${a}&end_timestamp=${b}&count_back=500`)).fundings.map((x) => [x.timestamp * 1000, (x.direction === 'short' ? -1 : 1) * n(x.rate) / 100]) },
 };
 // Na Aster depende da moeda (oito, quatro, duas ou uma) e às vezes muda: vê-se pelas horas dos pagamentos que se viram passar depois de 'de'
@@ -151,8 +151,9 @@ export function verFunding(id, moeda, taxa, quando) {
 //
 // Uma ligação pode morrer sem avisar (o telemóvel adormeceu, mudou de rede): fica aberta e não chega mais nada. Elas dão sinal de vida de
 // tempos a tempos: sem nada durante 'calada' ms, o que se sabe já não serve; durante 'morta' ms, deita-se fora e liga-se outra vez.
+// sinal: o que se manda quando há silêncio, para ela responder se ainda lá estiver.
 const FUNDO = 500; // quantos preços de cada lado se pedem à nova. Ela só diz o que muda nesses: os que ficam de fora têm de se deitar fora
-const LIGACOES = [{
+const DA_KRAKEN = [{
   url: 'wss://uws.kraken.com/v2/public', calada: 8000, morta: 14000,
   pedido: (liga, canal, s) => ({ method: liga ? 'subscribe' : 'unsubscribe', params: { channel: canal, asset_class: 'derivatives', symbol: [s], ...(canal === 'book' ? { depth: FUNDO } : {}) } }),
   ler(j, k) {
@@ -170,6 +171,13 @@ const LIGACOES = [{
     if (j.feed === 'book' && j.price !== undefined) { const x = [[j.price, j.qty]]; k.mudarLivro(j.product_id, j.side === 'buy' ? x : [], j.side === 'buy' ? [] : x); }
   },
 }];
+// A Hyperliquid responde a pedidos normais, mas o preço mark só vem com o de todas as moedas: 73 kB de cada vez, de quatro em quatro segundos, eram 65 MB por hora e um quarto dos pedidos
+// que ela deixa fazer. Em direto vem o da moeda, uma vez por segundo, mesmo que não mude.
+const DA_HYPERLIQUID = [{
+  url: 'wss://api.hyperliquid.xyz/ws', calada: 8000, morta: 25000, sinal: '{"method":"ping"}',
+  pedido: (liga, _, s) => ({ method: liga ? 'subscribe' : 'unsubscribe', subscription: { type: 'activeAssetCtx', coin: s } }),
+  ler(j, k) { if (j.channel === 'activeAssetCtx') k.preco(j.data.coin, n(j.data.ctx?.markPx)); },
+}];
 // Um lado do livro está sempre por ordem, do melhor preço para o pior. s: 1 nas vendas, -1 nas compras. Uma quantidade zero tira o preço.
 function porNivel(v, preco, qtd, s) {
   let a = 0, b = v.length;
@@ -177,9 +185,11 @@ function porNivel(v, preco, qtd, s) {
   const ha = v[a]?.[0] === preco;
   if (!(qtd > 0)) { if (ha) v.splice(a, 1); } else if (ha) v[a] = [preco, qtd]; else v.splice(a, 0, [preco, qtd]);
 }
-const kraken = {
+const emDireto = (ligacoes) => ({
   ws: null, qual: 0, livros: new Map(), marcas: new Map(), funding: new Map(), querem: new Map(), mudou: emissor(), falhas: 0, ouvida: 0, vigia: null, espera: null,
-  viva() { return this.ws?.readyState === 1 && Date.now() - this.ouvida < LIGACOES[this.qual].calada; },
+  viva() { return this.ws?.readyState === 1 && Date.now() - this.ouvida < ligacoes[this.qual].calada; },
+  // O preço desta moeda é mesmo de agora? A ligação pode estar viva e calada só quanto a ela
+  fresco(s) { return Date.now() - (this.marcas.get(s)?.t || 0) < ligacoes[this.qual].calada; },
   pedirCanal(canal, s) {
     const k = `${canal}|${s}`;
     this.querem.set(k, (this.querem.get(k) || 0) + 1);
@@ -196,7 +206,7 @@ const kraken = {
     };
   },
   enviar(liga, canal, s) {
-    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(LIGACOES[this.qual].pedido(liga, canal, s)));
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(ligacoes[this.qual].pedido(liga, canal, s)));
     else if (!this.ws && liga) this.ligar();
   },
   largarLigacao() {
@@ -206,9 +216,9 @@ const kraken = {
   },
   ligar() {
     this.largarLigacao();
-    const l = LIGACOES[this.qual], ws = (this.ws = new WebSocket(l.url));
+    const l = ligacoes[this.qual], ws = (this.ws = new WebSocket(l.url));
     this.ouvida = Date.now();
-    this.vigia = setInterval(() => { if (Date.now() - this.ouvida > l.morta) this.caiu(); }, 3000);
+    this.vigia = setInterval(() => { const ha = Date.now() - this.ouvida; if (ha > l.morta) this.caiu(); else if (l.sinal && ha > 5000 && ws.readyState === 1) ws.send(l.sinal); }, 3000);
     ws.onopen = () => {
       if (l.ola) ws.send(l.ola);
       for (const k of this.querem.keys()) this.enviar(true, ...k.split('|'));
@@ -219,11 +229,11 @@ const kraken = {
   },
   caiu() {
     this.largarLigacao(); this.falhas++;
-    if (this.falhas % 2 === 0) this.qual = 1 - this.qual;
+    if (this.falhas % 2 === 0) this.qual = (this.qual + 1) % ligacoes.length;
     if (this.querem.size) this.espera = setTimeout(() => { if (!this.ws && this.querem.size) this.ligar(); }, Math.min(15000, 700 * 2 ** this.falhas));
   },
   // A app voltou a estar à vista, ou a rede voltou: não se espera pelo relógio
-  acordar() { if (this.querem.size && (!this.ws || Date.now() - this.ouvida > LIGACOES[this.qual].calada)) { this.falhas = 0; this.ligar(); } },
+  acordar() { if (this.querem.size && (!this.ws || Date.now() - this.ouvida > ligacoes[this.qual].calada)) { this.falhas = 0; this.ligar(); } },
   // Um preço ou um livro que já vinham a caminho quando se largou a moeda não se guardam: da próxima vez que ela se seguisse, pareciam os de agora
   preco(s, px, taxa, quando) {
     if (!(px > 0) || !this.querem.has(`ticker|${s}`)) return;
@@ -247,8 +257,9 @@ const kraken = {
     if (l.compras[0][0] >= l.vendas[0][0]) { this.livros.delete(s); this.enviar(false, 'book', s); this.enviar(true, 'book', s); return null; }
     return l;
   },
-};
-export const acordarCorretoras = () => kraken.acordar();
+});
+const kraken = emDireto(DA_KRAKEN), hyperliquid = emDireto(DA_HYPERLIQUID);
+export const acordarCorretoras = () => { kraken.acordar(); hyperliquid.acordar(); };
 
 function arrumar(livro, m) {
   const e = m.e || 1;
@@ -332,20 +343,21 @@ export function seguirMarcas(pares, cb) {
   for (const [idc, lista] of porCorretora) {
     const ms = [...new Set(lista.map((x) => x[1]))].map((moeda) => [moeda, mercadoEm(idc, moeda)]).filter((x) => x[1]);
     if (!ms.length) continue;
-    if (idc === 'kraken') {
+    const direto = { kraken, hyperliquid }[idc];
+    if (direto) {
       const porS = new Map(ms.map(([moeda, m]) => [m.s, [moeda, m]]));
-      for (const [, m] of ms) largar.push(kraken.pedirCanal('ticker', m.s));
-      const dizer = (s) => { const x = porS.get(s), p = kraken.marcas.get(s); if (!x || !p || parado) return; verFunding(idc, x[0], ...(kraken.funding.get(s) || [])); cb(idc, x[0], p.px / (x[1].e || 1)); };
-      largar.push(kraken.mudou.ouvir(dizer));
+      for (const [, m] of ms) largar.push(direto.pedirCanal('ticker', m.s));
+      const dizer = (s) => { const x = porS.get(s), p = direto.marcas.get(s); if (!x || !p || parado) return; verFunding(idc, x[0], ...(direto.funding.get(s) || [])); cb(idc, x[0], p.px / (x[1].e || 1)); };
+      largar.push(direto.mudou.ouvir(dizer));
       for (const s of porS.keys()) dizer(s);
-      continue;
+      if (idc === 'kraken') continue; // às outras também se pode perguntar: é o que se faz enquanto a ligação não traz nada
     }
     // Numa janela escondida pergunta-se menos vezes, mas não se deixa de perguntar: num computador, a app minimizada continua a vigiar
     const volta = async () => {
       if (parado) return;
-      try {
+      if (!direto || ms.some(([, m]) => !direto.fresco(m.s))) try {
         const px = await MARCA[idc](ms);
-        if (!parado) for (const [moeda, m] of ms) if (px[moeda] > 0) cb(idc, moeda, px[moeda] / (m.e || 1));
+        if (!parado) for (const [moeda, m] of ms) if (px[moeda] > 0 && !direto?.fresco(m.s)) cb(idc, moeda, px[moeda] / (m.e || 1));
       } catch (e) { console.warn('preço mark', idc, e.message); }
       if (!parado) relogios[idc] = setTimeout(volta, document.hidden ? 15000 : idc === 'lighter' ? 6000 : 4000);
     };

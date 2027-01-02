@@ -23,7 +23,7 @@ class Base:
         # Avarias: corta tira a ligação às próximas ordens, antes de as executar ("antes") ou sem dizer que as executou ("depois"); None deixa
         # passar uma. Com "pagina" também executa, mas responde com uma página de erro, com "pagina 200" com uma página que diz que está tudo bem, e com
         # "não sei" com o erro da Bitstamp para quando não teve confirmação a tempo. parcial executa só essa parte de uma ordem a mercado.
-        # falhar_cancelar recusa os próximos pedidos de cancelar. em_baixo tira a ligação a tudo, ou responde a tudo com essa página ("pagina").
+        # falhar_cancelar recusa os próximos pedidos de cancelar. em_baixo tira a ligação a tudo, ou responde a tudo com essa página ("pagina") ou com a de quem não deixa entrar ("recusada").
         # pendurada aceita os pedidos e não responde.
         self.corta, self.parcial, self.falhar_cancelar, self.em_baixo, self.pendurada = [], 1.0, 0, False, False
 
@@ -39,6 +39,8 @@ class Base:
         """Em vez da resposta: uma página de erro de quem está à frente da corretora, ou nada"""
         if como == "pagina":
             return web.Response(text="<html><h1>502 Bad Gateway</h1></html>", status=502, content_type="text/html")
+        if como == "recusada":
+            return web.Response(text="<html><head><META NAME='ROBOTS'></head></html>", status=403, content_type="text/html")
         if como == "pagina 200":
             return web.Response(text="<html><h1>Just a moment...</h1></html>", content_type="text/html")
         if como == "não sei":
@@ -173,6 +175,7 @@ class BitstampFalsa(Base):
 
     def __init__(self):
         super().__init__()
+        self.parada = False  # o mercado aceita ordens limite, mas nada executa
         self.alav, self.nonces, self.lista, self.lista_t, self.cache, self.diz_reduz = {}, set(), [], 0, 10, False
         self.ids = itertools.count(1453282316578816)
 
@@ -203,7 +206,7 @@ class BitstampFalsa(Base):
         if (fora := self.estragada(req, self.em_baixo)) is not None:
             return fora
         if rota == "markets":
-            return J([{"name": n, "market_symbol": s, "market_type": "PERPETUAL", "trading": "Enabled", "counter_decimals": 0 if "btc" in s else 2, "base_decimals": 5 if "btc" in s else 1, "minimum_order_value": "10", "minimum_order_amount": "0.00001" if "btc" in s else "0.1"} for s, n in self.NOMES.items()])
+            return J([{"name": n, "market_symbol": s, "market_type": "PERPETUAL", "trading": "Enabled", "matching": "Disabled" if self.parada else "Enabled", "counter_decimals": 0 if "btc" in s else 2, "base_decimals": 5 if "btc" in s else 1, "minimum_order_value": "10", "minimum_order_amount": "0.00001" if "btc" in s else "0.1"} for s, n in self.NOMES.items()])
         if rota.startswith("ticker/"):
             p = self.PX[rota[7:]]
             return J({"bid": str(p * 0.9999), "ask": str(p * 1.0001), "last": str(p), "mark_price": str(p)})

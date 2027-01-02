@@ -218,7 +218,7 @@ export const cancelar = (o) => depois(pedir('/ordens/cancelar', { metodo: 'POST'
 
 // ---------- O bot ----------
 // Corre no servidor, com a app fechada. Aqui só se vê o que ele anda a fazer e se lhe muda o que se quer.
-export const BOT_DESDE = 1.5, ATUAL = 2.5; // a do servidor que vem com esta app (testes/ficheiros.mjs confere que é a mesma)
+export const BOT_DESDE = 1.5, ATUAL = 2.6; // a do servidor que vem com esta app (testes/ficheiros.mjs confere que é a mesma)
 export const temBot = () => parseFloat(servidor.info?.versao) >= BOT_DESDE;
 export const bot = {
   ler: () => pedir('/bot'),

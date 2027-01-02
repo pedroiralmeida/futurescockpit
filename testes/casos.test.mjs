@@ -94,9 +94,9 @@ for (const h of [8, 4, 1]) {
   for (const ate = base + 72 * H + 3 * 60000; agora < ate; agora += 60000) { const px = await K.marcaAgora('aster', `DE${h}`); await F.acertarFunding(() => px); }
   const q = L.estado.sim.posicoes[p.id], pagos = cobrou.filter((x) => x.t > p.aberta && x.t < agora); certo(`Aster, uma moeda que paga de ${h} em ${h} horas: contam os ${pagos.length} pagamentos`, q.funding.length === pagos.length && perto(fundingDe(q), pagos.reduce((s, x) => s + x.taxa * p.qtd, 0), 1e-6), [q.funding.length, fundingDe(q)]);
 }
-const T = Math.floor(agora / (8 * H)) * 8 * H, todos = Array.from({ length: 180 }, (_, i) => T + (i + 1) * 4 * H);
+const T = Math.floor(agora / (8 * H)) * 8 * H; let todos;
 globalThis.fetch = async (u) => { const q = new URL(u).searchParams, a = Number(q.get('before')), b = Number(q.get('after')); return { ok: true, status: 200, json: async () => ({ data: todos.filter((t) => t > a && t < b).reverse().slice(0, Number(q.get('limit'))).map((t) => ({ fundingTime: String(t), realizedRate: '0.0001' })) }) }; };
-let r = await K.fundingCobrado('okx', 'OKB', T, T + 720 * H + 60000); certo('OKX, um mês fora numa moeda que paga de quatro em quatro horas: vêm todos', r.length === 180, r.length);
+for (const h of [4, 1]) { todos = Array.from({ length: 720 / h }, (_, i) => T + (i + 1) * h * H); const r = await K.fundingCobrado('okx', 'OKB', T, T + 720 * H + 60000); certo(`OKX, um mês fora numa moeda que paga de ${h} em ${h} horas: vêm todos`, r.length === 720 / h, r.length); }
 const viu = new Map([2, 3, 4, 5].map((h) => [T + h * H, 0.0001])), pede = (deFora) => F.taxasEntre('kraken', 'CSPR', T, T + 5 * H, { cobrado: async () => null, visto: () => viu, deFora }).then((x) => x.length, (e) => e.message);
 certo('uma moeda que as outras bolsas não têm, com um buraco: conta o que se viu passar', (await pede(async () => [])) === 4 && (await pede(async () => { throw Object.assign(new Error('400'), { status: 400 }); })) === 4);
 certo('  mas se a outra bolsa só não respondeu, volta-se a tentar', (await pede(async () => { throw new Error('sem rede'); })) === 'sem rede');

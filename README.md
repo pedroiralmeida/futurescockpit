@@ -225,6 +225,16 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Na Kraken, fechar e reabrir a mesma moeda podia usar por um instante o preço antigo, e fazer saltar o stop.
   - Acertar o relógio do PC com a app aberta deixava uma hora por vigiar em todos os dispositivos.
   - Se o que está guardado no browser se perdesse, e a segunda cópia demorasse a responder, a app podia escrever por cima dela.
+- **Números das bolsas** (1.16.4), a última parte da revisão:
+  - As liquidações da Gate apareciam às vezes a zero, ou a meio, nas velas de 1 hora, 4 horas e 1 dia: as somas grandes dela falham. Na Bitcoin, a 9 de dezembro, mostrava-se zero e foram
+    25 milhões de dólares. Nas velas de 1 minuto, numa hora agitada, faltavam quase todas.
+  - As liquidações que a app vai guardando enquanto está aberta contavam-se a mais, cerca de metade mais. As que já estavam guardadas ficam como estão.
+  - Uma bolsa que não respondesse ao abrir o open interest ficava de fora sem aviso, e a soma aparecia a menos. Agora volta-se a tentar, e a legenda diz quem falta.
+  - Há ações com a sigla de uma moeda (PURR, CAT, BB, ON): já não entram no open interest nem nas liquidações.
+  - "Não tem", no funding da MEXC, era falso em 13 moedas que lá têm outro nome, entre elas a TRUMP, a PUMP e a FIL. Em alta ganha a CROSS e a PHAROS, pela mesma razão.
+  - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
+  - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
+  - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
 - **Servidor 2.4.** Para o ter, atualiza o servidor:
   - O bot: nas vendas, comprar de volta se a moeda subir 50 % passa a olhar para o que já há quem ofereça por ela. Olhava para o que custava comprá-la, e com o livro de ordens vazio por uns
     minutos isso dispara sem ela ter subido: teria acontecido à DENT e à TRU, na Kraken, a 17 de abril de 2026.

@@ -5,7 +5,8 @@
 //   Binance  em direto. Só publica UMA liquidação por símbolo em cada segundo (a maior): numa cascata, o total fica abaixo do real.
 //            Não tem história: só conta o que acontecer com a app aberta.
 //   Bybit    em direto, todas (juntas de meio em meio segundo). Não tem história.
-//   OKX      em direto, todas. Guarda cerca de um dia, e dá 100 de cada vez (em BTC, umas 7 horas por pedido).
+//   OKX      em direto, mas não todas (diz ela na documentação; a 2/1/2027 vinha cerca de metade do valor). Os pedidos trazem-nas: guarda cerca de um dia,
+//            e dá 100 de cada vez (em BTC, umas 7 horas por pedido). O que fica gravado de moedas que não se estão a ver tem só as que vieram em direto.
 //   Gate     em direto, todas. Guarda a soma por período (5 minutos a 1 dia) até 180 dias para trás, e uma a uma por pedido.
 //   Bitget   em direto. Só a maior de longs e a maior de shorts de cada par em cada segundo. Não entra em "todas" enquanto não se
 //            vir a funcionar (ver TODAS).
@@ -15,6 +16,7 @@
 // vela só tem o que a Gate e a OKX guardam e o que esta app já tinha visto: essas velas saem marcadas como parciais.
 import { pedir } from './util.js';
 import { moedas, dadosDe } from './mercado.js';
+import { simboloBybit, NA_BYBIT } from './oi.js';
 import { gravar, lerGravadas, podeGravar, unir, semBuracos } from './liq-gravadas.js';
 
 export const NOMES_LIQ = { binance: 'Binance', bybit: 'Bybit', okx: 'OKX', gate: 'Gate', bitget: 'Bitget' };
@@ -136,7 +138,9 @@ function ligacao(url, { abriu, chegou, caiu = () => {}, pulso }) {
 // A Gate dá as liquidações já somadas por período. Usa-se o maior período que caiba certo dentro de uma vela; o período que ainda está
 // a decorrer vem a zeros, por isso desce-se para períodos mais finos até aos 5 minutos, e o resto pede-se liquidação a liquidação.
 // Por causa do atraso de um minuto, uma liquidação mesmo no fim de uma vela pode aparecer na vela seguinte.
-const DEGRAUS = [86400, 14400, 3600, 1800, 900, 300], NOME = { 300: '5m', 900: '15m', 1800: '30m', 3600: '1h', 14400: '4h', 86400: '1d' };
+// Não se usam períodos maiores do que 15 minutos: a Gate dá às vezes as somas de 1 hora, de 4 horas e de 1 dia a zero ou a meio (a do dia 9/12/2026 da BTC
+// vinha a zero, e foram 25 milhões), e conta-as todas ao preço do fim do período.
+const DEGRAUS = [900, 300], NOME = { 300: '5m', 900: '15m' };
 export function escada(s) {
   const p0 = DEGRAUS.find((p) => p <= s && s % p === 0);
   return p0 ? [...new Set([p0, Math.min(p0, 3600), 300])] : []; // velas de 1 minuto: nenhum período cabe
@@ -221,8 +225,9 @@ export class Liquidacoes {
     });
   }
   seguir_bybit() {
-    const ss = nomes(this.moeda).map((x) => `${x}USDT`);
-    let resposta = {};
+    const ss = nomes(NA_BYBIT[this.moeda] || this.moeda).map((x) => `${x}USDT`);
+    let resposta = {}, certo = null; // certo: o único nome que é mesmo desta moeda (a ONUSDT é uma ação)
+    simboloBybit(this.moeda).then((f) => { certo = f?.s || 'nenhum'; }, () => { /* sem se saber, contam todos */ });
     this.ligacoes.bybit = ligacao('wss://stream.bybit.com/v5/public/linear', {
       pulso: { op: 'ping' },
       // Um pedido por nome: se fossem todos no mesmo, um que não existisse deitava abaixo os outros
@@ -233,7 +238,7 @@ export class Liquidacoes {
           if (m.success) this.ligou('bybit'); else if (ss.every((x) => resposta[x] === false)) this.naoTem('bybit');
           return;
         }
-        this.juntar(ler.bybit(m));
+        this.juntar(ler.bybit(m).filter((e) => !certo || e.simbolo === certo));
       },
       caiu: (desde) => this.desligou('bybit', desde),
     });
@@ -285,11 +290,11 @@ export class Liquidacoes {
   // ---------- Contratos ----------
   // Quantas moedas vale um contrato em cada bolsa. null quer dizer que a moeda não existe lá.
   contratoGate() {
-    return (this.contratos.gate ||= pedir(`${GATE}/contracts/${this.moeda}_USDT`).then((c) => ({ nome: c.name, mult: n(c.quanto_multiplier) }),
+    return (this.contratos.gate ||= pedir(`${GATE}/contracts/${this.moeda}_USDT`).then((c) => (c.contract_type === 'stocks' ? null : { nome: c.name, mult: n(c.quanto_multiplier) }), // uma ação com a mesma sigla não é esta moeda
       (e) => { if (e.status === 400 || e.status === 404) return null; delete this.contratos.gate; throw e; }));
   }
   contratoOkx() {
-    return (this.contratos.okx ||= pedir(`${OKX}/instruments?instType=SWAP&instId=${this.moeda}-USDT-SWAP`).then((r) => { const c = r.data?.[0]; return c ? { nome: c.instId, mult: n(c.ctVal) * n(c.ctMult || 1) } : null; },
+    return (this.contratos.okx ||= pedir(`${OKX}/instruments?instType=SWAP&instId=${this.moeda}-USDT-SWAP`).then((r) => { const c = r.data?.[0]; return c && c.instCategory !== '3' ? { nome: c.instId, mult: n(c.ctVal) * n(c.ctMult || 1) } : null; },
       (e) => { if (e.status === 400 || e.status === 404) return null; delete this.contratos.okx; throw e; }));
   }
   // Para ligar é preciso o contrato. Se o pedido falhar por falta de rede, tenta-se outra vez daí a 15 segundos.
@@ -343,7 +348,7 @@ export class Liquidacoes {
         const m = minutos.get(t) || minutos.set(t, { t, longs: 0, shorts: 0 }).get(t);
         m[e.lado === 'long' ? 'longs' : 'shorts'] += e.valor;
       }
-      await gravar(this.moeda, b, [...minutos.values()], semBuracos([de, ate], this.buracos.filter((x) => x.bolsa === b).map((x) => [x.de, x.ate])));
+      await gravar(this.moeda, b, [...minutos.values()], semBuracos([desde, ate], this.buracos.filter((x) => x.bolsa === b).map((x) => [x.de, x.ate])));
       this.guardado[b] = ate;
     })).catch((e) => console.warn(e));
   }
@@ -399,17 +404,20 @@ export class Liquidacoes {
   }
   // Somas dos períodos de p segundos que começam em [a, b). Cada linha traz a hora a que o período começou.
   async blocosGate(c, p, a, b) {
-    for (let x = a; x < b; x += 2000 * p) {
-      const linhas = await pedir(`${GATE}/contract_stats?contract=${c.nome}&interval=${NOME[p]}&from=${x}&limit=${Math.min(2000, Math.round((b - x) / p))}`);
-      for (const k of linhas) if (k.time >= a && k.time < b) this.blocos.set(`${k.time}|${p}`, { t: k.time, p, longs: n(k.long_liq_usd), shorts: n(k.short_liq_usd) });
-    }
+    const pedidos = [];
+    for (let x = a; x < b; x += 2000 * p) pedidos.push(pedir(`${GATE}/contract_stats?contract=${c.nome}&interval=${NOME[p]}&from=${x}&limit=${Math.min(2000, Math.round((b - x) / p))}`));
+    for (const k of (await Promise.all(pedidos)).flat()) if (k.time >= a && k.time < b) this.blocos.set(`${k.time}|${p}`, { t: k.time, p, longs: n(k.long_liq_usd), shorts: n(k.short_liq_usd) });
   }
   // Liquidações uma a uma entre dois instantes (segundos). Cada pedido leva no máximo uma hora. Não entra o que a ligação em direto já
   // apanhou: fica só o que é anterior a ela ('falha': só o que caiu no tempo em que esteve em baixo, sem os segundos das pontas).
   async eventosGate(c, a, b, falha = false) {
     if (!c) return;
     const vivo = this.vivo.gate ? Math.floor(this.vivo.gate / 1000) : Infinity, es = [];
-    for (let x = a, k = 0; x < b && k < 6; x += 3600, k++) es.push(...ler.gateRest(await pedir(`${GATE}/liq_orders?contract=${c.nome}&from=${x}&to=${Math.min(b, x + 3600)}&limit=1000`), c.mult));
+    // Vêm mil no máximo, as mais recentes: numa hora agitada continua-se a pedir, da mais antiga das que vieram para trás
+    for (let x = a, k = 0; x < b && k < 6; x += 3600, k++) for (let fim = Math.min(b, x + 3600), r; fim >= x; fim = Math.min(fim - 1, ...r.map((e) => e.t / 1000))) {
+      es.push(...(r = ler.gateRest(await pedir(`${GATE}/liq_orders?contract=${c.nome}&from=${x}&to=${fim}&limit=1000`), c.mult)));
+      if (r.length < 1000) break;
+    }
     this.juntar(es.filter((e) => (falha ? e.t / 1000 > a && e.t / 1000 < b : e.t / 1000 >= a && e.t / 1000 < vivo)), true);
   }
   // As da OKX vêm de 100 em 100, das mais recentes para trás, e ela só guarda as do último dia. Num dia agitado, as de BTC passam das mil:

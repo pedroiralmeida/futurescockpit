@@ -13,7 +13,7 @@ async function doCoinGecko(minimo) {
   const v = [];
   for (let p = 1; p <= MAX_PAGINAS; p++) { // da maior para a mais pequena
     const r = await pedir(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=${PAGINA}&page=${p}`, { espera: 20000 });
-    v.push(...r.map((x) => [x.symbol, x.current_price, x.market_cap]));
+    v.push(...r.map((x) => [x.symbol, x.current_price, x.market_cap, x.id]));
     if (r.length < PAGINA || !(r.at(-1).market_cap >= minimo)) break;
   }
   return v;
@@ -23,14 +23,14 @@ async function doCoinPaprika(minimo) {
   return r.map((x) => [x.symbol, x.quotes.USD.price, x.quotes.USD.market_cap]).filter((x) => x[2] >= minimo);
 }
 
-// Liga as moedas da app a uma dessas listas. moedas: [{ moeda, px }]. Devolve { moeda: quantas estão em circulação }.
+// Liga as moedas da app a uma dessas listas (o quarto elemento é o nome por que o CoinGecko a conhece). moedas: [{ moeda, px }]. Devolve { moeda: quantas estão em circulação }.
 export function casar(moedas, lista) {
   const de = new Map(), r = {};
-  for (const [sigla, px, cap] of lista) {
+  for (const [sigla, px, cap, id = ''] of lista) {
     if (!(px > 0 && cap > 0)) continue;
     const s = String(sigla).toUpperCase();
     if (!de.has(s)) de.set(s, []);
-    de.get(s).push({ s, px, cap });
+    de.get(s).push({ s, px, cap, nome: id.split('-')[0].toUpperCase() });
   }
   const todas = [...de.values()].flat(), perto = (x, px, folga) => Math.abs(Math.log(x.px / px)) < folga;
   for (const { moeda, px } of moedas) {
@@ -39,6 +39,8 @@ export function casar(moedas, lista) {
     let v = (de.get(moeda) || []).filter((x) => perto(x, px, 0.3));
     // Há bolsas que acrescentam letras à sigla (RAYSOL, BEAMX) para não a repetir. Aí, o preço tem de ser quase igual.
     if (!v.length && moeda.length > 3) v = todas.filter((x) => x.s.length > 2 && (moeda.startsWith(x.s) || x.s.startsWith(moeda)) && perto(x, px, 0.02));
+    // E as que no CoinGecko têm outra sigla: a PHAROS é lá a PROS (pharos-network), e a CROSS a ONE (cross-2)
+    if (!v.length) v = todas.filter((x) => x.nome === moeda && perto(x, px, 0.02));
     if (v.length) { const x = v.reduce((a, b) => (b.cap > a.cap ? b : a)); r[moeda] = x.cap / x.px; }
   }
   return r;

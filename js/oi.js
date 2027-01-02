@@ -27,12 +27,17 @@ const pedir2 = (u) => pedir(u).catch((e) => (e.status >= 400 && e.status < 500 &
 const partir = (de, ate, p, n) => { const r = []; for (let a = de; a <= ate; a += n * p) r.push([a, Math.min(ate, a + (n - 1) * p)]); return r; };
 
 // O nome da moeda muda de bolsa para bolsa (1000PEPEUSDT são 1000 PEPE): experimentam-se os possíveis e guarda-se o que existir
-const nomesBybit = {};
-async function simboloBybit(moeda) {
+// A mesma sigla pode ser também a de uma ação (a PURR, a ON, a CAT…): essas não contam, e as bolsas dizem quais são
+const nomesBybit = {}, acoesGate = {};
+// O nome que a Bybit dá a algumas, e que não se adivinha (vistas uma a uma a 2/1/2027, pelo preço de uma semana)
+export const NA_BYBIT = { PUMP: 'PUMPFUN', NEIRO: 'NEIROCTO', LAYER: 'SOLAYER', PLAY: 'PLAYSOUT', BEAMX: 'BEAM', BROCCOLI714: 'BROCCOLI', SKYAI: 'SKYAI1', DATAIP: 'DATA' };
+const acaoNaGate = async (moeda) => (acoesGate[moeda] ??= (await pedir(`${GATE}/contracts/${moeda}_USDT`)).contract_type === 'stocks');
+export async function simboloBybit(moeda) {
   if (nomesBybit[moeda] !== undefined) return nomesBybit[moeda];
-  for (const [s, e] of [[`${moeda}USDT`, 1], [`1000${moeda}USDT`, 1e3], [`${moeda}1000USDT`, 1e3], [`10000${moeda}USDT`, 1e4], [`1000000${moeda}USDT`, 1e6]]) {
-    const r = await pedir(`${BYBIT}/tickers?category=linear&symbol=${s}`);
-    if (r.retCode === 0 && r.result?.list?.length) return (nomesBybit[moeda] = { s, e });
+  const la = NA_BYBIT[moeda] || moeda;
+  for (const [s, e] of [[`${la}USDT`, 1], [`1000${la}USDT`, 1e3], [`${la}1000USDT`, 1e3], [`10000${la}USDT`, 1e4], [`1000000${la}USDT`, 1e6]]) {
+    const r = await pedir2(`${BYBIT}/tickers?category=linear&symbol=${s}`);
+    if (r.retCode === 0 && r.result?.list?.length && (await pedir(`${BYBIT}/instruments-info?category=linear&symbol=${s}`)).result?.list?.[0]?.symbolType !== 'stock') return (nomesBybit[moeda] = { s, e });
   }
   return (nomesBybit[moeda] = null);
 }
@@ -75,6 +80,7 @@ const FONTES = {
       de = Math.max(de, Math.ceil((Date.now() / 1000 - GATE_GUARDA) / p + 1) * p);
       if (ate < de) return [];
       try {
+        if (await acaoNaGate(moeda)) return null;
         const r = (await Promise.all(partir(de - p, ate, p, 2000).map(([a, b]) => pedir2(`${GATE}/contract_stats?contract=${moeda}_USDT&interval=${NOME[p]}&from=${a}&limit=${Math.round((b - a) / p) + 1}`)))).flat();
         return r.filter((x) => x.mark_price > 0).map((x) => [x.time + p, x.open_interest_usd / x.mark_price / 2]);
       } catch (e) { if (e.status === 400 || e.status === 404) return null; throw e; }
@@ -124,23 +130,37 @@ export class OpenInterest {
       this.falhas = quais.filter((_, i) => r[i].status === 'rejected');
       this.fontes = quais.filter((_, i) => r[i].value?.some(([t, q]) => q > 0 && t <= ate + 60));
     }
-    quais.forEach((f, i) => {
-      if (!this.fontes.includes(f)) return;
-      const m = (this.pontos[f] ||= new Map());
-      for (const [t, q] of r[i].value || []) {
-        if (!(q > 0 && t <= ate + 60)) continue;
-        const k = Math.round(t / p) * p;
-        m.set(k, q);
-        this.primeiro[f] = Math.min(this.primeiro[f] ?? k, k); this.ultimo[f] = Math.max(this.ultimo[f] ?? k, k);
-      }
-    });
+    quais.forEach((f, i) => { if (this.fontes.includes(f)) this.por(f, r[i].value || [], ate); });
     this.de = this.de ? Math.min(this.de, de) : de; this.tras = {}; this.pesos = {};
     this.ate = this.fontes.length ? Math.min(...this.fontes.map((f) => this.ultimo[f])) : 0;
+  }
+  por(f, pontos, ate) {
+    const { p } = this, m = (this.pontos[f] ||= new Map());
+    for (const [t, q] of pontos) {
+      if (!(q > 0 && t <= ate + 60)) continue;
+      const k = Math.round(t / p) * p;
+      m.set(k, q);
+      this.primeiro[f] = Math.min(this.primeiro[f] ?? k, k); this.ultimo[f] = Math.max(this.ultimo[f] ?? k, k);
+    }
+  }
+  // Uma bolsa que não respondeu ao abrir volta a tentar-se de minuto a minuto. Quando vier, entra com a história toda, para as velas não darem um salto.
+  async tentarFaltas() {
+    if (!this.fontes?.length || !this.falhas.length || Date.now() - (this.tentou ?? 0) < 60000) return;
+    this.tentou = Date.now();
+    for (const f of [...this.falhas]) {
+      const { de } = this, ate = Math.floor(Date.now() / 1000 / this.p) * this.p, r = await FONTES[f].historico(this.moeda, this.p, de, ate).catch(() => undefined);
+      if (r === undefined || de !== this.de) continue; // ainda não respondeu, ou entretanto recuou-se no gráfico: fica para a próxima
+      this.falhas = this.falhas.filter((x) => x !== f);
+      if (!r?.some(([t, q]) => q > 0 && t <= ate + 60)) continue; // afinal não tem a moeda
+      this.fontes = this.pedir.filter((x) => x === f || this.fontes.includes(x)); this.por(f, r, ate);
+      this.amostras = []; this.tras = {}; this.pesos = {}; this.ate = Math.min(...this.fontes.map((x) => this.ultimo[x]));
+    }
   }
 
   // Valor deste momento, somado. Fica guardado: as bolsas demoram um ou dois minutos a publicar cada ponto.
   async atualizar() {
     if (!this.fontes?.length) return;
+    await this.tentarFaltas();
     const r = await Promise.all(this.fontes.map((f) => FONTES[f].agora(this.moeda)));
     if (r.every((q) => q > 0)) { this.amostras.push([Date.now() / 1000, r.reduce((s, q) => s + q, 0)]); if (this.amostras.length > 2000) this.amostras.splice(0, 500); }
   }

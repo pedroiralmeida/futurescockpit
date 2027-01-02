@@ -104,6 +104,7 @@ export async function atualizarLista() {
   }
   if (!haLista) throw erros[0] || new Error('Sem lista de moedas');
   if (!erros.length || futurosBloqueados) lembrada = null; // agora já se sabe: a moeda pode ter saído dessa bolsa
+  if (!erros.length) for (const [k, m] of moedas) if (m.de && m.de !== 'vista' && Date.now() - m.t > 300000) moedas.delete(k); // responderam todas e esta não veio: saiu da bolsa, e o preço ficava parado
   mudouLista.emitir();
 }
 
@@ -112,7 +113,8 @@ export async function garantirMoeda(moeda) {
   if (dadosDe(moeda)) return dadosDe(moeda);
   try {
     const t = await pedir(`${SPOT}/api/v3/ticker/24hr?symbol=${encodeURIComponent(moeda)}USDT`);
-    juntar(moeda, 'vista', { s: t.symbol, e: 1 }, Number(t.lastPrice), Number(t.priceChangePercent) / 100, Number(t.quoteVolume));
+    if (!(Number(t.quoteVolume) > 0) || t.closeTime < Date.now() - 864e5) moedas.set(moeda, { moeda, semGrafico: true }); // já saiu de lá, e o preço está parado (ver listaVista)
+    else juntar(moeda, 'vista', { s: t.symbol, e: 1 }, Number(t.lastPrice), Number(t.priceChangePercent) / 100, Number(t.quoteVolume));
   } catch (e) { if (e.status) moedas.set(moeda, { moeda, semGrafico: true }); } // sem resposta nenhuma, volta-se a perguntar da próxima vez
   return moedas.get(moeda);
 }
@@ -157,9 +159,11 @@ export async function velas(moeda, tf, { limite = 1000, desde, ate } = {}) {
 
 // Velas entre dois instantes no tempo mais fino que não passe de 'max' velas. É do que o perfil de volume precisa: quanto mais finas
 // forem, mais certo é o preço a que cada volume aconteceu.
-export async function velasFinas(moeda, desde, { ate = Math.floor(Date.now() / 1000), max = 4500 } = {}) {
-  const f = fonteDe(moeda), { id, s } = TEMPOS.find((x) => (ate - desde) / x.s < max) || TEMPOS.at(-1);
-  const lote = f?.fonte === 'futuros' ? 1500 : f?.fonte === 'vista' ? 1000 : max, partes = [];
+// min: segundos da vela mais pequena que serve. A Hyperliquid só guarda as últimas 5000 de cada tamanho: lá, contam-se até agora.
+export async function velasFinas(moeda, desde, { ate = Math.floor(Date.now() / 1000), max = 4500, min = 0 } = {}) {
+  const f = fonteDe(moeda), hl = f?.fonte === 'hyperliquid', quantas = (s) => ((hl ? Date.now() / 1000 : ate) - desde) / s;
+  const { id, s } = TEMPOS.find((x) => x.s >= min && quantas(x.s) < (hl ? 4900 : max)) || TEMPOS.at(-1);
+  const lote = f?.fonte === 'futuros' ? 1500 : f?.fonte === 'vista' ? 1000 : 4900, partes = [];
   for (let a = Math.floor(desde / s) * s; a <= ate; a += lote * s) partes.push(velas(moeda, id, { desde: a, ate: Math.min(ate, a + lote * s - 1), limite: lote }));
   return { tf: id, velas: (await Promise.all(partes)).flat() };
 }

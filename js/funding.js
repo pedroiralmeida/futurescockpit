@@ -5,6 +5,8 @@ import { dadosDe } from './mercado.js';
 
 // A mesma moeda pode chamar-se PEPE, 1000PEPE ou 1000000PEPE. Sem a lista da bolsa, pergunta-se por todos e fica o que responder.
 const possiveis = (moeda) => ['', '1000', '10000', '1000000'].map((n) => n + moeda);
+// E há as que têm lá um nome só da MEXC. Sem isto, a app dizia que ela não as tinha. (Vistas uma a uma a 2/1/2027, pelo preço de uma semana.)
+const NA_MEXC = { TRUMP: 'TRUMPOFFICIAL', PUMP: 'PUMPFUN', FIL: 'FILECOIN', ZK: 'ZKSYNC', MON: 'MONAD', OPEN: 'OPENLEDGER', SOON: 'SOONNETWORK', NEIRO: 'NEIROCTO', ARC: 'ARCSOL', RAYSOL: 'RAY', BROCCOLI714: 'BROCCOLI', DODOX: 'DODO', DATAIP: 'DATA' };
 
 // A MEXC só diz a hora do pagamento de minuto a minuto. Guarda-se a última: enquanto não passar, continua certa.
 const CHAVE = 'futurescockpit.funding.v1';
@@ -61,7 +63,7 @@ export function seguirFunding(moeda, cb) {
     aPerguntar = false;
   }
 
-  const nomesM = possiveis(moeda).map((n) => `${n}_USDT`), sabido = lembrar()[moeda];
+  const nomesM = possiveis(NA_MEXC[moeda] || moeda).map((n) => `${n}_USDT`), sabido = lembrar()[moeda];
   let certoM = null, recusas = 0, semM;
   const pararM = ligar('wss://contract.mexc.com/edge', {
     abriu: (mandar) => { recusas = 0; clearTimeout(semM); semM = setTimeout(() => { if (!certoM) mudar('mexc', false); }, 75000); for (const s of certoM ? [certoM] : nomesM) { mandar({ method: 'sub.ticker', param: { symbol: s } }); mandar({ method: 'sub.funding.rate', param: { symbol: s } }); } },

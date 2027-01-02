@@ -76,7 +76,7 @@ e = ler.gateRest([{ contract: 'ETH_USDT', left: '0', size: '-12.2', order_size: 
 certo('Gate por pedido: aqui o sinal é o da posição (negativa = short liquidado); a mesma liquidação dá o mesmo lado pelos dois caminhos', e[0].lado === 'short' && perto(e[0].valor, 12.2 * 0.01 * 1584.36) && e[0].t === 1798308137000 && e[1].lado === 'long', JSON.stringify(e));
 e = ler.bitget({ data: [{ symbol: 'BTCUSDT', side: 'buy', price: '89000', amount: '37.722858', ts: '1736371332162' }], arg: { instType: 'usdt-futures', topic: 'liquidation' }, action: 'update', ts: 1736371332162 })[0];
 certo('Bitget: buy é um long liquidado e o valor já vem em dólares', e.lado === 'long' && perto(e.valor, 37.722858) && e.t === 1736371332162);
-certo('degraus da história da Gate', escada(900).join() === '900,300' && escada(86400).join() === '86400,3600,300' && escada(43200).join() === '14400,3600,300' && escada(300).join() === '300' && escada(604800).join() === '86400,3600,300' && escada(60).length === 0, escada(43200).join());
+certo('degraus da história da Gate', [900, 86400, 43200, 604800].every((x) => escada(x).join() === '900,300') && escada(300).join() === '300' && escada(60).length === 0, escada(43200).join());
 
 // ---------- Ligações ----------
 let avisos = 0;
@@ -133,12 +133,12 @@ certo('o que a Gate já deu somado não se conta outra vez quando chega solto', 
 // Mudar o tempo das velas refaz as somas
 pedidos.length = 0; await liq.historia(agora - 3 * 86400, 14400);
 const i4 = pedidos.filter(([, p]) => p.endsWith('contract_stats')).map(([, , q]) => q.interval);
-certo('mudar para velas de 4 horas refaz as somas com períodos de 4 horas e, para o que falta, de 1 hora e de 5 minutos', i4[0] === '4h' && i4.every((x, k) => ['4h', '1h', '5m'].indexOf(x) > ['4h', '1h', '5m'].indexOf(i4[k - 1])) /* na primeira hora de cada período de 4 não há horas inteiras */ && [...liq.blocos.values()].every((b) => [14400, 3600, 300].includes(b.p)) && seguidas(liq), i4.join());
+certo('mudar para velas de 4 horas refaz as somas, sempre com períodos de 15 minutos no máximo', i4[0] === '15m' && i4.every((x) => ['15m', '5m'].includes(x)) && [...liq.blocos.values()].every((b) => [900, 300].includes(b.p)) && seguidas(liq), i4.join());
 const v4 = Array.from({ length: 12 }, (_, i) => ({ t: Math.floor(agora / 14400) * 14400 - (11 - i) * 14400 }));
 r = liq.porVela(v4, 14400);
 certo('uma vela de 4 horas fechada soma 48 períodos de 5 minutos da Gate', (() => { const g = [...liq.blocos.values()].filter((b) => b.t >= v4[5].t && b.t < v4[5].t + 14400).reduce((s, b) => s + b.longs, 0); return perto(g, 48000); })());
 pedidos.length = 0; await liq.historia(agora - 6 * 86400, 14400);
-certo('pedir mais para trás vai buscar só o que falta, e continua tudo seguido', pedidos.filter(([, p]) => p.endsWith('contract_stats')).length === 1 && pedidos.filter(([, p]) => p.endsWith('contract_stats'))[0][2].interval === '4h' && seguidas(liq) && liq.gate.de <= agora - 6 * 86400 + 14400);
+certo('pedir mais para trás vai buscar só o que falta, e continua tudo seguido', pedidos.filter(([, p]) => p.endsWith('contract_stats')).length === 1 && pedidos.filter(([, p]) => p.endsWith('contract_stats'))[0][2].interval === '15m' && seguidas(liq) && liq.gate.de <= agora - 6 * 86400 + 14400);
 
 // ---------- Ligação que cai ----------
 const b1 = de('binance'), g1 = de('gateio'), viva = Date.now();

@@ -187,13 +187,14 @@ export class Desenhos {
     if (c?.k !== k) this.vwaps.set(d.id, (c = { k, i0, lado, linha: vwap(g.velas, lado, i0, antes) }));
     return c;
   }
-  // Âncora anterior às velas carregadas: soma-se o que falta com velas maiores, em vez de carregar o gráfico todo até lá
+  // Âncora anterior às velas carregadas: soma-se o que falta com velas do mesmo tamanho das do gráfico (ou maiores, se fossem mais de 9000), em vez de o
+  // carregar todo até lá. Com outras, o máximo de cada vela é outro, e a linha saía ao lado da do TradingView (quase 1 % na BTC, com a âncora há 90 dias).
   resto(d, v0, lado) {
     const k = `${d.a.t}|${v0}|${lado}`, c = this.restos.get(d.id);
     if (c?.k === k) return c.soma;
     const novo = { k, soma: null }, { moeda } = this.g;
     this.restos.set(d.id, novo);
-    velasFinas(moeda, d.a.t, { ate: v0 - 1, max: 1400 }).then((r) => { novo.soma = somar(r.velas.filter((v) => v.t >= d.a.t && v.t < v0), lado); this.redesenhar(); })
+    velasFinas(moeda, d.a.t, { ate: v0 - 1, max: 9000, min: tempo(this.g.tf).s }).then((r) => { novo.soma = somar(r.velas.filter((v) => v.t >= d.a.t && v.t < v0), lado); this.redesenhar(); })
       .catch((e) => { console.warn(e); setTimeout(() => { if (this.restos.get(d.id) === novo) { this.restos.delete(d.id); this.redesenhar(); } }, 15000); });
     return null;
   }

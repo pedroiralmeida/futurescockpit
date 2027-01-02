@@ -1,6 +1,6 @@
 // O telemóvel e o PC com as mesmas posições, e a app a abrir quando as velas não vêm ou vêm atrasadas: o que um dispositivo muda não se pode perder, e o que aconteceu ao preço tem de
 // contar, esteja quem estiver a olhar. Nasceram da revisão de janeiro de 2027: falhavam quase todos.   node testes/dispositivos.test.mjs
-import { no, passa, salta, praca, preco, rede, acontece, github, dispositivo, abrir, naLista, livroA, esconder, noBolso, volta, fechar, horas, certa, certo, perto, fim } from './palco.mjs';
+import { no, passa, salta, praca, preco, rede, acontece, github, dispositivo, abrir, naLista, livroA, esconder, noBolso, volta, fechar, horas, certa, certo, perto, fim, MERCADOS } from './palco.mjs';
 const HL = 'hyperliquid', k = `${HL}|SOL`, sol = (x) => ({ moeda: 'SOL', lado: 'long', corretora: HL, valor: 1000, alav: 5, stop: 95, alvo: null, ...x });
 const posicao = (d, p) => d.L.estado.sim.posicoes[p.id], saiu = (p, motivo, px) => p.estado === 'fechada' && p.motivo === motivo && perto(p.saida, px, 0.004), limpa = (d) => no(d, ({ L, contas }) => { L.receberTudo(null); L.local.vistos = {}; L.local.visto = 0; L.local.porRefazer = {}; contas.marcas.clear(); d.ditos.length = 0; });
 let pc = await dispositivo('PC', { adianta: -3600000 }), tel = await dispositivo('telemóvel');
@@ -80,6 +80,13 @@ for (const [corretora, mau, segundos, lado] of [['aster', 10, 30, 'long'], ['ast
 }
 praca.so = {}; preco(100); limpa(so); p = no(so, ({ L, C }) => { L.mudarSaldos({ aster: 1000 }); return C.abrirMercado(sol({ corretora: 'aster', alav: 2, stop: 70 }), livroA(100)); }); await passa(60); praca.falha = (sitio, rota) => sitio === 'asterdex' && rota.endsWith('premiumIndex'); await passa(20); preco(60); await passa(60); preco(95); await passa(30); praca.falha = () => false; await passa(90);
 certo('uma queda de 40 % que as outras também tiveram, enquanto não chegavam preços: o stop conta', posicao(so, p).estado === 'fechada', posicao(so, p).estado); limpa(so);
+
+console.log('Uma moeda com posição aberta sai da lista da corretora');
+{
+  const sai = no(so, ({ L, C }) => { L.mudarSaldos({ [HL]: 2000 }); return [C.abrirMercado(sol(), livroA(100)), C.abrirMercado(sol({ moeda: 'BTC', stop: 90 }), livroA(100))]; }), sem = structuredClone(MERCADOS); await passa(30); for (const m of ['SOL', 'BTC']) delete sem.corretoras[HL][m];
+  no(so, () => { so.K.usarMercados(sem); so.contas.marcas.clear(); so.vigiar(); vigia.voltar(); }); await passa(60); preco(94); await passa(120); certo('o stop continua a contar, pelas velas da bolsa do gráfico', saiu(posicao(so, sai[0]), 'stop', 94.9), [posicao(so, sai[0]).estado, posicao(so, sai[0]).saida]);
+  await no(so, () => so.contas.fechar(posicao(so, sai[1]), 1)); await passa(5); certo('  e fecha-se à mão, ao último preço', posicao(so, sai[1]).estado === 'fechada' && perto(posicao(so, sai[1]).saida, 94, 0.01), posicao(so, sai[1]).saida); no(so, () => so.K.usarMercados(MERCADOS)); limpa(so); await passa(5);
+}
 
 console.log('Kraken: fechar e reabrir a mesma moeda uma hora depois');
 // Faz o que a verdadeira faz: um preço por segundo, e o livro inteiro uns 400 ms depois de pedido. O que já vinha a caminho quando se larga a moeda chega na mesma.

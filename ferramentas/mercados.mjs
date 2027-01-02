@@ -2,7 +2,7 @@
 // manutenção. A app precisa disto num ficheiro porque a Kraken não deixa uma página web pedir-lhe a lista.
 //
 // Correr:  node ferramentas/mercados.mjs        (com proxy: NODE_USE_ENV_PROXY=1 node ferramentas/mercados.mjs)
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const json = async (url, opts) => {
   const r = await fetch(url, opts);
@@ -132,10 +132,16 @@ async function aster() {
   return out;
 }
 
+// As que têm a sigla de outra moeda e um preço tão parecido que a comparação lá em baixo as deixa passar. A AI da OKX é a Gensyn; a que a Binance tem é a Sleepless AI (visto a 2/1/2027:
+// numa semana, os dois preços não andaram juntos).
+const OUTRA_MOEDA = { okx: ['AI'] };
+
 const partes = { kraken, bitstamp, hyperliquid, lighter, okx, aster };
-const corretoras = {};
+const corretoras = {}, FICHEIRO = new URL('../dados/mercados.json', import.meta.url), antes = JSON.parse(await readFile(FICHEIRO, 'utf8')).corretoras;
 for (const [id, f] of Object.entries(partes)) {
-  corretoras[id] = await f();
+  // Uma que recuse esta máquina (a Bitstamp faz isso a muitos servidores) fica como estava, e diz-se
+  corretoras[id] = await f().catch((e) => { console.log(`  a ${id} não respondeu, fica a lista de antes:`, e.message); return antes[id]; });
+  for (const m of OUTRA_MOEDA[id] || []) delete corretoras[id][m];
   console.log(id.padEnd(12), Object.keys(corretoras[id]).length, 'moedas');
 }
 
@@ -170,5 +176,5 @@ for (const m of moedas) {
 }
 for (const c of Object.values(corretoras)) for (const x of Object.values(c)) { delete x.px; for (const k of ['tick', 'min', 'mm', 'ct']) if (x[k] !== undefined) x[k] = curto(x[k]); if (x.e === 1) delete x.e; }
 
-await writeFile(new URL('../dados/mercados.json', import.meta.url), JSON.stringify({ feito: new Date().toISOString(), corretoras }));
+await writeFile(FICHEIRO, JSON.stringify({ feito: new Date().toISOString(), corretoras }));
 console.log('dados/mercados.json gravado');

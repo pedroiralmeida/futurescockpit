@@ -448,7 +448,7 @@ export class Grafico {
     if (!x) return [el('span', {}, t < oi.de && oi.aRecuar ? 'a carregar' : t < oi.de && oi.semSorte ? 'não consegui ler esta parte' : 'sem dados aqui')];
     // Para trás dos 180 dias que a Gate guarda, conta-se o peso que ela tinha
     const { tem, estimado } = oi.quais(t + tempo(this.tf).s), falta = estimado ? oi.fontes.filter((f) => !tem.includes(f)) : [];
-    const quem = el('span', { title: falta.length ? `${nomes(falta)}: não guarda tanto tempo. Conta com o peso que tinha logo a seguir.` : nomes(tem) }, ...(tem.length === 3 ? [el('span.folga', {}, nomes(tem)), el('span.aperto', {}, '3 bolsas')] : [nomes(tem), falta.length ? el('span.folga', {}, `, e ${nomes(falta)} por estimativa`) : '']));
+    const quem = el('span', { title: falta.length ? `${nomes(falta)}: não guarda tanto tempo. Conta com o peso que tinha logo a seguir.` : nomes(tem) }, ...(tem.length === 3 ? [el('span.folga', {}, nomes(tem)), el('span.aperto', {}, '3 bolsas')] : [nomes(tem), falta.length ? el('span.folga', {}, `, e ${nomes(falta)} por estimativa`) : '']), oi.falhas.length ? `. Falta: ${nomes(oi.falhas)} (não respondeu)` : '');
     return [el('b', {}, `${falta.length ? '≈ ' : ''}${grande(x)} ${this.prefs().oi.em === 'dolar' ? '$' : this.moeda}`),
       muda === null ? null : el('span', {}, el('span.folga', {}, 'nesta vela '), el(`b.${muda >= 0 ? 'long' : 'short'}`, {}, `${comSinal(muda)} %`)), quem].filter(Boolean);
   }

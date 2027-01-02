@@ -25,7 +25,7 @@ async def prova(e, p, url):
     ok(T + 'ao recuar, vai buscar os ficheiros desses dias', len(e.ficheiros) > n, (n, len(e.ficheiros)))
     if not e.movel:
         t = await legenda_em(.15); ok(T + 'há valores para lá dos 30 dias', numero(t.split('BTC')[0].replace('OI', '')) and 'sem dados' not in t, t)
-        await recuar(22); t = await e.ate(LEG, lambda v: 'a carregar' not in v, 20); await e.esperar(5000); t = await legenda_em(.1); await e.foto('oi-muito-recuado')
+        await recuar(22); t = await e.ate(LEG, lambda v: 'a carregar' not in v, 20); await e.esperar(5000); await legenda_em(.1); t = await e.ate(LEG, lambda v: 'a carregar' not in v, 40); await e.foto('oi-muito-recuado') # o mais antigo é o último a chegar
         ok(T + 'para lá dos 180 dias da Gate, diz que é uma estimativa', '≈' in t and 'Gate por estimativa' in t, t)
     ok(T + 'os pedidos às bolsas estão dentro dos limites delas', not b.erros, b.erros[:3])
     await e.fechar()

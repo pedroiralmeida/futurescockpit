@@ -168,7 +168,9 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   procurar o que aconteceu há muito tempo tem de escolher um tamanho que ainda lá chegue (`tamanho`, em `js/vigia.js`).
 - Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem
   cinco minutos atrasada. A Bybit e a Gate contam os dois lados de cada contrato.
-- Liquidações: a Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no
+- As somas que a Gate dá por hora, por 4 horas e por dia (`contract_stats`) vêm às vezes a zero ou a meio: só se usam as de 15 e de 5 minutos. E uma a uma vêm mil no máximo, as mais recentes.
+- Há ações com a sigla de uma moeda. Cada bolsa diz quais são: `contract_type: stocks` na Gate, `symbolType: stock` na Bybit, `instCategory: 3` na OKX.
+- Liquidações: a OKX em direto não as manda todas (está na documentação dela). A Binance e a Bybit só as dão em direto; a Gate guarda 180 dias e a OKX cerca de um. O que se vê em direto fica no
   dispositivo (`js/liq-gravadas.js`), com o tempo em que se esteve a ouvir, para não se confundir "não houve" com "não se sabe".
 - Market cap: nenhuma bolsa o diz. O CoinGecko responde a páginas web sem chave, mas poucas vezes por minuto, e quando recusa o browser só vê um
   erro de rede: guarda-se 12 horas, e há o CoinPaprika de reserva. As siglas repetem-se, por isso liga-se pela sigla e pelo preço (`casar`, em

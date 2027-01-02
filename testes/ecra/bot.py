@@ -14,7 +14,7 @@ try:
     from teste_bot import Listas, Praca
     from teste_retiradas import FUTUROS, Mundo as Retira
 except ImportError as x: print(f'sem as bibliotecas do servidor ({x.name}), não se prova'); sys.exit(0)
-SENHA = 'senha-de-teste'; Bot.PASSO = Retiradas.PASSO = Desbloqueios.PASSO = 0.4; Retiradas.PERGUNTA = 0; AsterAFingir.VELHA = 0; Desbloqueios.REFAZ = 10 ** 6
+SENHA = 'senha-de-teste'; Bot.PASSO = Retiradas.PASSO = Desbloqueios.PASSO = 0.4; Retiradas.PERGUNTA = 0; AsterAFingir.VELHA = 0; Desbloqueios.REFAZ = 10 ** 6; NOVA = S.VERSAO
 
 async def prova(e, p, url):
     T = e.nome + ': '; B, J = '#bot', '#caixa'; S.VERSAO = '1.4'
@@ -37,7 +37,8 @@ async def prova(e, p, url):
     S.VERSAO = '1.5'; await e.toque(B + ' button:has-text("Já atualizei")', 900); t = await e.txt(B)
     ok(T + 'aparece a conta do bot, por ligar', '1 000,00 $' in t and 'Ainda não o ligaste' in t, t)
     ok(T + 'com um servidor de antes da 2.2, diz como o atualizar, e não mistura as contas que ele tem à parte', 'O bot já faz mais' in t and 'versão 2.2' in t and t.count('git pull') == 1 and 'Antes dos grandes' not in t, t); await pg.evaluate("[...document.querySelectorAll('#bot h2')].find(x => x.textContent === 'O bot já faz mais').scrollIntoView()"); await e.foto('bot-antigo')
-    S.VERSAO = '2.2'; await e.ate("!document.querySelector('#bot').innerText.includes('O bot já faz mais')", segundos=15); t = await e.txt(B); ok(T + 'com o novo aparecem as duas coisas que faz além dos pumps', 'Antes dos grandes desbloqueios' in t and 'Moedas que a Binance retira' in t and t.count('Só abre com o bot ligado.') == 2 and 'funding' not in t.lower(), t)
+    S.VERSAO = '2.2'; await e.ate("document.querySelector('#bot').innerText.includes('Há um servidor mais novo')", segundos=15); t = await e.txt(B); ok(T + 'com um da 2.2, que já faz tudo mas não tem as correções, diz qual é a nova', f'tem a versão 2.2, e já há a {NOVA}, com correções' in t and 'O bot já faz mais' not in t and t.count('git pull') == 1, t)
+    S.VERSAO = NOVA; await e.ate("!document.querySelector('#bot').innerText.includes('Há um servidor mais novo')", segundos=15); t = await e.txt(B); ok(T + '  e com o mais novo não diz nada', 'git pull' not in t, t); ok(T + 'com o novo aparecem as duas coisas que faz além dos pumps', 'Antes dos grandes desbloqueios' in t and 'Moedas que a Binance retira' in t and t.count('Só abre com o bot ligado.') == 2 and 'funding' not in t.lower(), t)
     # ---------- Ligar ----------
     await e.toque(B + ' .b-topo button', 500); t = await e.txt(J); ok(T + 'antes de ligar, diz o que ele vai fazer', 'nível de Fibonacci a partir de +200 %' in t and '2 %' in t and '60 dias' in t and 'com 5 % da conta em cada uma' in t and not s.bot.d['desde'], t); await e.foto('bot-ligar')
     await e.toque(J + ' .d-fim .cta', 600); await e.ate("document.querySelectorAll('.b-aposta').length", lambda n: n == 2, 20); t = await e.txt(B)

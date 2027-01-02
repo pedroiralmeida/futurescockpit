@@ -235,6 +235,15 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
   - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
   - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
+- **Uma segunda revisão, às próprias correções** (1.16.6). Encontrou erros que elas tinham trazido, e alguns que tinham ficado a meio:
+  - Um stop subido num dispositivo ainda com a versão antiga podia disparar no outro, já com a nova, por causa do preço de há minutos.
+  - Reforçar uma posição fazia contar para a posição nova os preços de antes do reforço: podia sair, ou ser liquidada, por um preço a que ainda não tinha o que se comprou depois.
+  - Na Aster, uma moeda com o preço mais de 1 % ao lado do da Binance podia sair no stop só por se abrir a app.
+  - O que a app faz sem saber o que o preço andou antes refaz-se sempre quando as velas chegam: não se refazia se já houvesse outra posição, ou uma ordem, na mesma moeda.
+  - A lista das moedas ficava quase vazia durante um minuto se a Binance deixasse de responder com a app aberta.
+  - Na conta real, mudar o endereço de uma wallet mostrava o saldo do antigo enquanto a rede não respondesse.
+  - A percentagem da margem, numa posição reforçada depois de fechar uma parte, conta com tudo o que lá se pôs.
+  - A aba Bot diz quando há um servidor mais novo do que o teu.
 - **Servidor 2.5** (com a 1.16.5). Para o ter, atualiza o servidor:
   - O bot vai ver os calendários dos desbloqueios uma vez por semana. Antes, a lista era a que tinha vindo com o servidor, e em oito meses dois terços deles mudam de data ou de tamanho. A aba diz
     de quando é o calendário.

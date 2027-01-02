@@ -4,6 +4,7 @@ import { createChart, BaselineSeries, HistogramSeries, LineStyle, CrosshairMode 
 import { el, por, num, preco, dolar, dolarSinal, pct, pctSinal, duracao, diaHora } from './util.js';
 import { nomeCorretora } from './corretoras.js';
 import { mudou } from './loja.js';
+import { agora } from './hora.js';
 import * as contas from './contas.js';
 import { trade, filtrar, resumo, porTrade, porDia, diasComTrades } from './analise.js';
 import { Grafico, LETRA } from './grafico.js';
@@ -85,7 +86,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto, verPosicoes })
     if (f.moeda && !ms.includes(f.moeda)) f.moeda = '';
     if (moeda.dataset.ms !== ms.join()) { moeda.dataset.ms = ms.join(); moeda.replaceChildren(el('option', { value: '' }, 'Todas as moedas'), ...ms.map((m) => el('option', { value: m }, m))); }
     moeda.value = f.moeda;
-    ts = filtrar(todos, f); modo = f.por || (diasComTrades(ts) >= 5 ? 'dia' : 'trade'); contasFeitas = ts.length ? resumo(ts) : null;
+    ts = filtrar(todos, { ...f, agora: agora() }); modo = f.por || (diasComTrades(ts) >= 5 ? 'dia' : 'trade'); contasFeitas = ts.length ? resumo(ts) : null;
     sDias.marcar(f.dias); sPor.marcar(porQue());
     raiz.querySelector('.r-filtros').hidden = !todos.length;
     cheio.hidden = !ts.length; vazio.hidden = !!ts.length;
@@ -94,7 +95,7 @@ export function ecraResultados(raiz, { prefs, mudou: mudouAberto, verPosicoes })
     numeros();
     if (!ts.length) return;
     if (!chart) criar();
-    pontos = porQue() === 'dia' ? porDia(ts) : porTrade(ts);
+    pontos = porQue() === 'dia' ? porDia(ts, agora()) : porTrade(ts);
     const marca = JSON.stringify([porQue(), f, pontos.map((p) => [p.t, p.pnl])]);
     if (marca !== feito) {
       feito = marca; cursor = null;

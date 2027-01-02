@@ -112,7 +112,10 @@ export function ecraSaldos(raiz, { caixa }) {
     if (!contas.real() || (!ja && Date.now() < lerRedeDepois)) return;
     lerRedeDepois = Date.now() + 60000;
     const { saldosDe, juntarLeitura } = await import('./cadeia.js');
-    await Promise.all(wallets().filter((w) => w.endereco).map(async (w) => { const x = await saldosDe(w.endereco); contas.naRede.set(w.id, juntarLeitura(contas.naRede.get(w.id), x)); }));
+    await Promise.all(wallets().filter((w) => w.endereco).map(async ({ id, endereco }) => {
+      const x = await saldosDe(endereco), antes = contas.naRede.get(id);
+      if (enderecoDe(id) === endereco) contas.naRede.set(id, { ...juntarLeitura(antes?.endereco === endereco ? antes : null, x), endereco }); // o que havia noutro endereço não é o que há neste
+    }));
     numeros();
   }
 

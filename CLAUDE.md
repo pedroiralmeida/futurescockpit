@@ -20,7 +20,8 @@ serve cada ficheiro: lê-o antes de mexer.
 
 O `/commit` faz isto tudo, pela ordem certa:
 
-1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número, senão a versão não se instala). Sem isto, os dispositivos ficam com a antiga.
+1. `const VERSAO` em `js/main.js` e em `sw.js` (o mesmo número, senão a versão não se instala). Sem isto, os dispositivos ficam com a antiga. Se o
+   servidor mudou, também a dele: `VERSAO` em `servidor/servidor.py` e `ATUAL` em `js/servidor.js`, que é por onde a app diz ao dono que há um mais novo.
 2. Um ficheiro novo entra na lista `CODIGO` do `sw.js`. Se for preciso logo no arranque, entra também num `<link rel="modulepreload">` do
    `index.html`; se só se usa às vezes, carrega-se com `import()` (como `ecra-saldos.js` e `oi-antigo.js`). `node testes/ficheiros.mjs` confere.
 3. No `README.md`: uma linha em "O que mudou na versão…" e, se for o caso, em "O que faz" e na tabela dos ficheiros.
@@ -101,7 +102,9 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Um preço só entra pela vigia (`chegou`, em `js/vigia.js`): é lá que se decide se se pode confiar nele. Um buraco sem preços vê-se pelas velas
   antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
 - `posto` é a hora a que se pôs o stop e o alvo de uma posição (ou o preço de uma ordem); o `upd` anda também quando a app executa alguma coisa sozinha. É pelo `posto` que se sabe, ao juntar,
-  quais são os últimos, e a partir de quando é que as velas contam para eles.
+  quais são os últimos, e a partir de quando é que as velas contam para eles. `com` diz quais eram: uma versão antiga da app muda o stop e deixa ficar a hora antiga, e aí vale o `upd`. Por
+  isso lê-se sempre com `desdeQuando` (`js/registos.js`), e escreve-se com `porHora` (`js/conta.js`).
+- As velas de antes de um reforço contam para a posição que lá estava, com menos moedas e outra liquidação, e não para a de agora (`recuperar`, em `js/conta.js`).
 - "Até quando se viu" (`vistos`) só vale para o que quem esteve a ver já sabia: um stop que esse dispositivo ainda não conhecia fica por ver desde que foi posto (`vistosPor`, em `js/loja.js`).
 - O que se executa com um buraco por ver é provisório. Fica em `local.porRefazer` como estava antes, e refaz-se quando as velas vierem (`refazerBuraco`, em `js/conta.js`).
 - Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o
@@ -151,6 +154,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
 - Hyperliquid: um stop da posição posto com um tamanho fica sempre com esse; com tamanho 0 é a posição toda. E só deixa gastar 1200 por minuto, a contar tudo, também as ordens: ler a lista
   das ordens, ou o modo da conta, gasta 20 de cada vez, e ler a posição 2.
+- A Bitstamp responde 403 a tudo o que vem de alguns servidores alugados, também às perguntas sem chave, e a de teste (sandbox) não. Daí não dá para lhe mandar ordens verdadeiras, e as
+  provas que a usem têm de ser com uma a fingir. A OKX responde às vezes 429 com uma página: o browser só vê um erro de rede.
 - Bitstamp: 500.016 e outros códigos 500.x, mesmo com o estado 400, querem dizer que não se sabe se a ordem entrou. Ao cancelar, pode responder `{"error": "…"}` com o estado 200.
 - Num livro com pouca gente, o que custa comprar não é o preço da moeda: quem vende sai às vezes todo por uns minutos. Para saber se ela subiu, vê-se o que já oferecem (`subiu`, em
   `servidor/precos.py`).

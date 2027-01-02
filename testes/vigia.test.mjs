@@ -51,6 +51,19 @@ for (let i = 0; i < 6; i++) await tique(v, 99, 4); certo('  e insiste, cada vez 
 // A corretora não manda preço nenhum: vão-se vendo as velas
 v = novo(); await v.voltar(); abrir(); velas = async () => [V(agora - 60000, 100, 100.5, 99.5, 100.2)]; passa(60); v.rondar(); await folga(); certo('corretora calada: ao fim de um bocado, vê-se pelas velas', pedidas.length === 1 && contas.marca(C.posicoes()[0]) === 100.2); passa(20); v.rondar(); await folga(); certo('  sem pedir a toda a hora', pedidas.length === 1);
 velas = async () => [V(agora, 100, 100, 94, 96)]; passa(60); v.rondar(); await folga(); certo('  e o stop funciona', abertas() === 0, ditos);
+// Sem velas, o stop sai com o preço de agora, mas é provisório: quando elas vierem, conta o que elas disserem, também com outra coisa já posta na mesma moeda
+for (const [nome, usar] of [['', () => {}], [', com uma posição nova na moeda', () => abrir({ stop: 90, alvo: 120 })], [', com uma ordem à espera na moeda', () => C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 300, alav: 3, preco: 80 })]]) {
+  v = novo(); await v.voltar(); abrir(); const { id } = C.posicoes()[0], dela = () => C.historico().find((p) => p.id === id); await tique(v, 100); const caiu = agora; velas = async () => { throw new Error('sem velas'); }; passa(300); for (let i = 0; i < 8; i++) await tique(v, 94, 4);
+  const antes = dela()?.motivo; usar(); const posto = JSON.stringify([C.posicoes(), C.ordens()]); velas = async (c, m, a) => [V(caiu + 60000, 100, 111, 99, 108), V(caiu + 120000, 108, 108, 94, 94)].filter((x) => x.t >= a - 60); for (let i = 0; i < 60; i++) { await tique(v, 94, 4); if (i % 5 === 0) { v.rondar(); await folga(); } }
+  certo(`um stop que saiu sem se saber o que houve antes refaz-se quando as velas vêm${nome}`, antes === 'stop' && dela().motivo === 'alvo' && dela().saida === 110 && !L.local.porRefazer['kraken|SOL'] && JSON.stringify([C.posicoes(), C.ordens()]) === posto, [antes, dela()?.motivo, dela()?.saida, Object.keys(L.local.porRefazer)]);
+}
+v = novo(); await v.voltar(); abrir(); await tique(v, 100); velas = async () => { throw new Error('sem velas'); }; passa(300); for (let i = 0; i < 8; i++) await tique(v, 94, 4); abrir({ stop: 90, alvo: 120 }); velas = () => new Promise(() => {}); for (let i = 0; i < 30; i++) await tique(v, 94, 3); pedidas.length = 0; v.rondar(); await folga(); const pediu = pedidas.length; pedidas.length = 0; await tique(v, 89.9, 3); await tique(v, 89.8, 3);
+certo('  e enquanto as velas não chegam, a posição nova continua a ser vigiada', pediu === 1 && abertas() === 0 && !pedidas.length, [pediu, abertas(), pedidas.length]);
+// A vela em que se deixou de olhar já se tinha visto em parte, e o preço das velas não é exatamente o do direto: um toque à justa nela não conta
+for (const [baixo, alto, motivo] of [[94.97, 101, undefined], [94.9, 101, 'stop'], [99, 110.04, undefined], [99, 110.2, 'alvo']]) {
+  v = novo(); await v.voltar(); abrir(); passa(60 - (agora / 1000) % 60 + 20); await tique(v, 100, 0); const fim = agora; velas = async () => [V(fim, 100, alto, baixo, 100), V(fim + 60000, 100, 100.1, 99.9, 100)]; await tique(v, 100, 300);
+  certo(`na vela em que se deixou de olhar, de ${baixo} a ${alto}: ${motivo || 'nada'}`, C.historico()[0]?.motivo === motivo, C.historico()[0]?.motivo);
+}
 // O que outro dispositivo já viu
 v = novo(); await v.voltar(); abrir(); L.local.vistos = {}; L.estado.sim.posicoes[C.posicoes()[0].id].aberta = agora - 36e5; L.estado.sim.vistos['kraken|SOL'] = agora - 5000; await tique(v, 100, 1); certo('se outro dispositivo esteve a olhar até agora, não há buraco', !pedidas.length);
 

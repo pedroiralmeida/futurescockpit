@@ -69,8 +69,9 @@ async function mandar(rota, corpo) {
   for (let n = 0; ; n++) {
     try { const r = await pedir(rota, { metodo: 'POST', corpo: { ...corpo, pedido }, espera: 45000 }); esquecer(); return r; } catch (e) {
       if (!e.semResposta) { esquecer(); throw e; }
-      if (Date.now() > ate && rota === '/posicoes/fechar' && corpo.fracao >= 0.999) esquecer(); // fechar tudo pode repetir-se: só reduz. E daí a pouco já pode ser outra posição
-      if (Date.now() > ate) throw new Error('O servidor não responde, e não sei se isto chegou a ser feito. Vê em Posições. Se carregares outra vez, pergunto por este pedido em vez de mandar outro.');
+      const tudo = rota === '/posicoes/fechar' && corpo.fracao >= 0.999; // fechar tudo pode repetir-se: só reduz. E daí a pouco já pode ser outra posição
+      if (Date.now() > ate && tudo) esquecer();
+      if (Date.now() > ate) throw new Error(`O servidor não responde, e não sei se isto chegou a ser feito. Vê em Posições. ${tudo ? 'Se ela ainda lá estiver, carrega outra vez: só fecha o que houver.' : 'Se carregares outra vez, pergunto por este pedido em vez de mandar outro.'}`);
       await dormir(Math.min(8000, 1000 * 2 ** n));
     }
   }
@@ -217,7 +218,7 @@ export const cancelar = (o) => depois(pedir('/ordens/cancelar', { metodo: 'POST'
 
 // ---------- O bot ----------
 // Corre no servidor, com a app fechada. Aqui só se vê o que ele anda a fazer e se lhe muda o que se quer.
-export const BOT_DESDE = 1.5;
+export const BOT_DESDE = 1.5, ATUAL = 2.5; // a do servidor que vem com esta app (testes/ficheiros.mjs confere que é a mesma)
 export const temBot = () => parseFloat(servidor.info?.versao) >= BOT_DESDE;
 export const bot = {
   ler: () => pedir('/bot'),

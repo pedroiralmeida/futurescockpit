@@ -8,7 +8,7 @@ const DIA = 86400e3;
 // Um trade fechado, com o que é preciso para o analisar. Numa liquidação, o que sobrava da margem (resto) está guardado nas comissões, mas não é uma
 export function trade(p) {
   const entradas = p.eventos.filter((e) => e.pnl === undefined), valor = entradas.reduce((s, e) => s + e.preco * e.qtd, 0);
-  const margem = valor / (p.alav || 1), funding = fundingDe(p), pnl = p.realizado - p.comissoes + funding;
+  const margem = entradas.reduce((s, e) => s + (e.margem ?? (e.preco * e.qtd) / (p.alav || 1)), 0), funding = fundingDe(p), pnl = p.realizado - p.comissoes + funding;
   return { id: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, alav: p.alav, entrada: p.entrada, saida: p.saida, valor, margem, aberta: p.aberta, fechada: p.fechada,
     pnl, daMargem: margem > 0 ? pnl / margem : 0, comissoes: p.comissoes - p.eventos.reduce((s, e) => s + (e.resto || 0), 0), funding, fundingEstimado: (p.funding || []).some((x) => x[2]), stop: p.stop, alvo: p.alvo, motivo: p.motivo, estimado: !!p.eventos.at(-1)?.estimado, eventos: p.eventos };
 }

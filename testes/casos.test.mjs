@@ -63,6 +63,29 @@ async function ausencia(dias, saiu, { antes = false, parcial = false } = {}) {
 certo('fora dez dias, e saiu ao segundo: paga o dos dois dias', ...(await ausencia(10, 48))); certo('fora um mês, e saiu ao fim de 25 dias', ...(await ausencia(30, 600)));
 certo('se o funding se contar antes de se verem as velas, o de depois da saída não se paga', ...(await ausencia(2, 2, { antes: true }))); certo('  e num stop parcial, a parte que saiu também não', ...(await ausencia(2, 2, { antes: true, parcial: true })));
 
+console.log('O último funding ainda não veio quando a posição fecha');
+{ limpo(); const p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 2, stop: null, alvo: null }, l100), T0 = Math.floor(agora / H) * H; agora = T0 + 2 * H + 1000; C.fechar(p.id, 1, l100); const q = () => L.estado.sim.posicoes[p.id];
+  C.porFunding(p.id, [{ t: T0 + H, taxa: 0.001 }], 100); certo('só vieram os de antes: ainda não está fechado, e volta-se a perguntar', !q().fundingFeito && q().funding.length === 1, q());
+  C.porFunding(p.id, [{ t: T0 + H, taxa: 0.001 }, { t: T0 + 2 * H, taxa: 0.002 }, { t: T0 + 3 * H, taxa: 0.5 }], 100); certo('  quando vem o de depois da saída, sabe-se que já não falta nenhum: contam os dois, e esse não', q().fundingFeito && perto(fundingDe(q()), -3, 1e-9), [q().funding, q().fundingFeito]);
+  const feito = JSON.stringify(q()); C.porFunding(p.id, [{ t: T0 + 1.5 * H, taxa: 0.9 }], 100); certo('  e depois disso não se mexe', JSON.stringify(q()) === feito); }
+
+console.log('Ordens');
+{ const l = { compras: [[99.5, 1e9]], vendas: [[100.5, 1e9]] }, limite = (lado, preco) => { limpo(); return tenta(() => C.abrirLimite({ moeda: 'SOL', lado, corretora: 'kraken', valor: 500, alav: 2, preco }, l)); };
+  certo('uma ordem limite entre quem compra e quem vende fica à espera', limite('long', 100).estado === 'pendente' && limite('short', 100).estado === 'pendente'); const a = limite('long', 100.6), b = limite('short', 99.4); certo('  se já chega ao outro lado, executa logo, ao preço que lá está', perto(a.entrada, 100.5) && perto(b.entrada, 99.5), [a, b]);
+  const partes = (...xs) => { limpo(); return tenta(() => C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 2, stop: null, alvo: null, partes: xs.map(([que, preco, parte]) => ({ que, preco, parte })) }, l100)); };
+  certo('dois stops parciais não fecham mais do que a posição', /stops parciais somam 120/.test(partes(['stop', 95, 0.6], ['stop', 90, 0.6])) && /alvos parciais somam 150/.test(partes(['alvo', 105, 1], ['alvo', 110, 0.5]))); certo('  mas um stop e um alvo de 60 % podem estar os dois', partes(['stop', 95, 0.6], ['alvo', 105, 0.6]).estado === 'aberta');
+  limpo(); const o = C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 2, preco: 98 }), antes = structuredClone(o); avalia(97.9); const veio = C.posicoes()[0]; L.porRegisto('ordens', { ...antes, upd: agora + 1 }); agora += 1000; const outra = avalia(97.8);
+  certo('uma ordem que já deu posição noutro dispositivo não dá outra, mesmo que aqui ainda esteja à espera', !outra.length && C.posicoes().length === 1 && C.posicoes()[0].qtd === veio.qtd && !C.ordens().length, [outra, C.posicoes(), C.ordens()]);
+  limpo(); C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 2, stop: null, alvo: null }, l100); const r0 = C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 2, preco: 98 }), espera = structuredClone(r0); avalia(97.9); const qtd = C.posicoes()[0].qtd; L.porRegisto('ordens', { ...espera, upd: agora + 1 }); agora += 1000; avalia(97.8);
+  certo('  nem reforça duas vezes', C.posicoes()[0].qtd === qtd && qtd > 15, [qtd, C.posicoes()[0].qtd]); }
+{ limpo(); const p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 2, stop: 90, alvo: null }, l100), a = C.ajustar(p.id, { stop: 91 }, 100), b = C.ajustar(p.id, { stop: 92 }, 100), q = L.estado.sim.posicoes[p.id];
+  certo('duas mudanças no mesmo instante: a segunda é mais nova do que a primeira', q.stop === 92 && q.posto === p.posto + 2 && q.upd > a.upd - 1, [p.posto, q.posto]); }
+
+console.log('Refazer um buraco');
+{ limpo(); const p = C.abrirMercado({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 500, alav: 2, stop: 95, alvo: 110 }, l100), t0 = agora, V = (min, o, h, l, c) => ({ t: (t0 + min * 60000) / 1000, o, h, l, c }); agora += 10 * 60000; const era = { desde: t0, ate: agora, ...C.retrato('kraken', 'SOL') }; C.avaliar('kraken', 'SOL', 94, agora, null, true); const saiu = structuredClone(L.estado.sim.posicoes[p.id]);
+  agora += 30 * 60000; C.refazerBuraco(era, 'SOL', [V(1, 100, 101, 99, 100), V(5, 100, 100, 96, 96), V(12, 94, 111, 94, 111)], 'kraken'); let q = L.estado.sim.posicoes[p.id];
+  certo('o que o preço fez depois de ela sair não conta', q.motivo === 'stop' && q.saida === 94 && q.fechada === saiu.fechada, [q.motivo, q.saida]); C.refazerBuraco(era, 'SOL', [V(1, 100, 101, 99, 100), V(5, 100, 112, 96, 96), V(12, 94, 94, 94, 94)], 'kraken'); q = L.estado.sim.posicoes[p.id]; certo('  o que fez antes, sim', q.motivo === 'alvo' && q.saida === 110, [q.motivo, q.saida]); }
+
 console.log('De quantas em quantas horas se paga');
 for (const h of [8, 4, 1]) {
   const base = Math.floor(agora / (8 * H)) * 8 * H, cobrou = Array.from({ length: 24 * 4 / h }, (_, i) => ({ t: base + (i + 1) * h * H, taxa: ((i % 5) - 1.5) * 1e-4 }));

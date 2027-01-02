@@ -57,11 +57,12 @@ export const lembrar = (x) => { lembrada = x?.moeda ? x : null; };
 export const dadosDe = (moeda) => (lembrada?.moeda === moeda ? lembrada : moedas.get(moeda));
 let futurosBloqueados = false; // há países onde a Binance recusa os pedidos aos futuros
 
+const VELHA = 300000; // sem vir na lista há mais do que isto, uma moeda já não está nessa bolsa
 function juntar(moeda, fonte, dados, px, var24, vol) {
   const m = moedas.get(moeda) || { moeda };
-  m[fonte] = dados;
+  m[fonte] = { ...dados, t: Date.now() };
   const ordem = ['futuros', 'vista', 'hyperliquid'];
-  if (!m.de || ordem.indexOf(fonte) <= ordem.indexOf(m.de)) Object.assign(m, { px, var24, vol, de: fonte, t: Date.now() });
+  if (!m.de || ordem.indexOf(fonte) <= ordem.indexOf(m.de) || Date.now() - m.t > VELHA) Object.assign(m, { px, var24, vol, de: fonte, t: Date.now() }); // com a preferida calada, vale a que respondeu
   moedas.set(moeda, m);
 }
 // O preço de uma moeda na lista, se ainda for de agora. Com uma bolsa em baixo, o dela fica parado.
@@ -104,7 +105,8 @@ export async function atualizarLista() {
   }
   if (!haLista) throw erros[0] || new Error('Sem lista de moedas');
   if (!erros.length || futurosBloqueados) lembrada = null; // agora já se sabe: a moeda pode ter saído dessa bolsa
-  if (!erros.length) for (const [k, m] of moedas) if (m.de && m.de !== 'vista' && Date.now() - m.t > 300000) moedas.delete(k); // responderam todas e esta não veio: saiu da bolsa, e o preço ficava parado
+  // Responderam todas, e uma bolsa já não trouxe esta moeda: deixou de a ter, e o preço de lá ficava parado. Se outra a trouxe, o preço já é o dela (ver juntar) e a moeda fica
+  if (!erros.length) for (const [k, m] of moedas) for (const f of ['futuros', 'hyperliquid']) if (Date.now() - m[f]?.t > VELHA) { delete m[f]; if (m.de === f) moedas.delete(k); }
   mudouLista.emitir();
 }
 

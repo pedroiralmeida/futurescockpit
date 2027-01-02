@@ -18,6 +18,7 @@ async def prova(e, p, url):
     # Na aba Indicadores está tudo desligado: o gráfico de um trade não depende disso
     s = {'prefs': {'aba': {'preco': True, 'rsi': False, 'cvd': True, 'oi': False, 'liq': False}, 'upd': 5}, 'sim': {'saldos': {'kraken': 1000, 'bitstamp': 1000, 'hyperliquid': 1000}, 'posicoes': ps, 'ordens': {}, 'visto': int(agora)}}
     await e.abrir(p, url, estado=s, antes=b.ligar); pg = e.pg; await e.ir('resultados', 1200)
+    semOkx = []; pg.on('response', lambda r: semOkx.append(r.status) if 'okx.com' in r.url and r.status >= 400 else None); pg.on('requestfailed', lambda r: semOkx.append(r.failure) if 'okx.com' in r.url else None)
     leg = lambda q: f"(() => {{ const l = document.querySelector('.t-tela .legenda.de-{q}'); return l && !l.hidden ? l.textContent : ''; }})()"
     async def ver(i):
         if e.movel and await pg.evaluate("document.body.classList.contains('trade-aberto')"): await e.toque('.r-trade .t-cab .simples', 500)
@@ -27,7 +28,7 @@ async def prova(e, p, url):
     r, oi, liq, cvd = await ver('hoje')
     liq = junto(await e.ate(leg('liq'), lambda v: 'OKX' in v, 20)) # a OKX dá-as aos poucos
     ok(T + 'por baixo das velas: RSI, open interest e liquidações, sem CVD', numero(r.replace('RSI 14', '')) and 'OI' in oi and 'Liq' in liq and not cvd, (r, oi, liq, cvd))
-    ok(T + 'open interest das três bolsas', 'Binance + Bybit + Gate' in oi or '3 bolsas' in oi, oi); ok(T + 'liquidações da OKX e da Gate, as que as guardam', 'OKX' in liq and 'Gate' in liq, liq)
+    ok(T + 'open interest das três bolsas', 'Binance + Bybit + Gate' in oi or '3 bolsas' in oi, oi); ok(T + 'liquidações da OKX e da Gate, as que as guardam', 'Gate' in liq and ('OKX' in liq or semOkx and 'só Gate' in liq), (liq, semOkx)) # a OKX às vezes recusa quem corre as provas: aí a app tem de dizer que falta
     # A soma das barras é a que a Gate e a OKX dizem: não pode vir tudo a zero num dia de BTC
     r, oi, liq, _ = await ver('curto'); ok(T + 'velas de 1 minuto', 'BTC' in oi and 'só Gate' in liq, (oi, liq))
     n = len(b.pedidos); r, oi, liq, _ = await ver('antigo')

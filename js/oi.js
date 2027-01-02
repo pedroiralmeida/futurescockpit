@@ -123,7 +123,8 @@ export class OpenInterest {
     if (this.fontes?.length && alvo < this.de) await this.juntar(Math.max(alvo, this.de - troco), this.de - p, aberturas);
   }
   async juntar(de, ate, aberturas) {
-    const { p } = this, quais = this.fontes ?? this.pedir, r = await Promise.allSettled(quais.map((f) => FONTES[f].historico(this.moeda, p, de, ate, aberturas)));
+    const { p } = this, quais = this.fontes ?? this.pedir; this.aMeio = (this.aMeio || 0) + 1;
+    const r = await Promise.allSettled(quais.map((f) => FONTES[f].historico(this.moeda, p, de, ate, aberturas))); this.aMeio--;
     // Com as bolsas já decididas, um troço que falha fica por pedir (volta a tentar-se mais tarde) em vez de deixar um buraco para sempre
     if (this.fontes && r.some((x) => x.status === 'rejected')) throw r.find((x) => x.status === 'rejected').reason;
     if (!this.fontes) {
@@ -149,7 +150,7 @@ export class OpenInterest {
     this.tentou = Date.now();
     for (const f of [...this.falhas]) {
       const { de } = this, ate = Math.floor(Date.now() / 1000 / this.p) * this.p, r = await FONTES[f].historico(this.moeda, this.p, de, ate).catch(() => undefined);
-      if (r === undefined || de !== this.de) continue; // ainda não respondeu, ou entretanto recuou-se no gráfico: fica para a próxima
+      if (r === undefined || de !== this.de || this.aMeio) continue; // ainda não respondeu, ou está-se a recuar no gráfico (ficava sem o troço que já vinha a caminho): fica para a próxima
       this.falhas = this.falhas.filter((x) => x !== f);
       if (!r?.some(([t, q]) => q > 0 && t <= ate + 60)) continue; // afinal não tem a moeda
       this.fontes = this.pedir.filter((x) => x === f || this.fontes.includes(x)); this.por(f, r, ate);

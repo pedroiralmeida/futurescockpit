@@ -47,8 +47,8 @@ V=1.17.0; sed -i "s/^const VERSAO = '[^']*'/const VERSAO = '$V'/" js/main.js; se
 
 No `README.md`, em "O que mudou na versão…", uma linha por cada coisa que quem usa a app vai notar: o que muda para essa pessoa, e não como foi feito.
 
-**O servidor mudou** e a app conta com isso: sobe `VERSAO` em `servidor/servidor.py`, junta ao comentário por cima o que esta trouxe, e acerta o número
-no `servidor/LEIA-ME.md`.
+**O servidor mudou**: sobe `VERSAO` em `servidor/servidor.py`, junta ao comentário por cima o que esta trouxe, e acerta o número no `servidor/LEIA-ME.md` e em
+`ATUAL`, no `js/servidor.js`. É por ele que a app diz ao dono que há um servidor mais novo.
 
 ## 4. Conferir (trava)
 

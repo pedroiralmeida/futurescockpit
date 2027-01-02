@@ -3,7 +3,7 @@
 // servidor e afins.
 import { emissor, adiar, dormir } from './util.js';
 import { NIVEIS } from './calculos.js';
-import { objeto, maisNovo, juntarPosicao, juntarOrdem, umaVezSo } from './registos.js';
+import { objeto, maisNovo, juntarPosicao, juntarOrdem, umaVezSo, desdeQuando } from './registos.js';
 import { guardarCopia, lerCopia } from './copia.js';
 import { relogio, agora } from './hora.js';
 
@@ -65,12 +65,13 @@ const tirar = (k) => { try { return localStorage.getItem(k); } catch { return nu
 let escrito = null; // o que este separador leu ou escreveu pela última vez
 export function ler() {
   escrito = tirar(CHAVE);
-  try { estado = completar(JSON.parse(escrito)); } catch { estado = vazio(); }
   try {
     const l = JSON.parse(tirar(CHAVE_LOCAL)) || {};
     local = { ...local, ...l, vistos: objeto(l.vistos) ? l.vistos : {}, porRefazer: objeto(l.porRefazer) ? l.porRefazer : {}, servidor: { ...local.servidor, ...l.servidor }, sync: { ...local.sync, ...l.sync } };
+    refazerEra = JSON.stringify(local.porRefazer);
   } catch { /* fica como está */ }
   relogio.desvio = Number(local.desvio) || 0;
+  try { estado = completar(JSON.parse(escrito)); } catch { estado = vazio(); } // já com a hora certa: com o relógio atrasado, o que os outros viram há pouco parecia ser do futuro
 }
 // Ao abrir, junta-se a segunda cópia: não traz nada se estiver tudo bem, e traz as posições de volta se o que estava guardado se perdeu. Há browsers em
 // que a base de dados às vezes nunca responde: não se fica à espera dela com posições por vigiar. Se ainda vier, junta-se nessa altura.
@@ -104,7 +105,10 @@ export function gravar(origem = 'aqui') { guardar(); mudou.emitir(origem); }
 // A hora que se põe num registo quando ele muda. É sempre posterior à da versão que substitui: se o relógio de outro dispositivo
 // estiver adiantado, o que se muda aqui a seguir tem de ganhar na mesma.
 export const carimbo = (antes) => Math.max(agora(), (antes?.upd || 0) + 1);
-const gravarJa = () => { ligacoesDoOutro(tirar(CHAVE_LOCAL)); try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(local)); } catch (e) { console.warn(e); } };
+// O que há por refazer também é do browser, e não de cada janela: se esta não lhe mexeu desde a última vez que gravou, fica o que a outra lá pôs (ou tirou)
+let refazerEra = '{}';
+function refazerDoOutro(t) { if (JSON.stringify(local.porRefazer) === refazerEra) try { const x = JSON.parse(t).porRefazer; local.porRefazer = objeto(x) ? x : {}; } catch { /* não há nada guardado */ } refazerEra = JSON.stringify(local.porRefazer); }
+const gravarJa = () => { const la = tirar(CHAVE_LOCAL); ligacoesDoOutro(la); refazerDoOutro(la); try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(local)); } catch (e) { console.warn(e); } };
 export const gravarLocal = adiar(gravarJa, 150);
 globalThis.addEventListener?.('pagehide', gravarJa);
 
@@ -145,7 +149,7 @@ const oQueSeVigia = (x) => x && JSON.stringify([x.estado, x.stop, x.alvo, x.prec
 function vistosPor(vistos, sabia, fica) {
   const v = { ...vistos };
   for (const g of ['posicoes', 'ordens']) for (const x of Object.values(fica[g])) {
-    const k = `${x.corretora}|${x.moeda}`, desde = Math.min(x.posto ?? Infinity, x.upd || 0);
+    const k = `${x.corretora}|${x.moeda}`, desde = desdeQuando(x);
     if (porVigiar(x) && oQueSeVigia(sabia[g][x.id]) !== oQueSeVigia(x) && !(v[k] < desde)) v[k] = desde;
   }
   return v;

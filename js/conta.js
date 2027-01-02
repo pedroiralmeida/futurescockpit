@@ -4,7 +4,7 @@ import { estado, gravar, carimbo, porRegisto, mexidas, receber } from './loja.js
 import { taxasDe, mercadoEm, nomeCorretora } from './corretoras.js';
 import { executar, executarQtd, meio } from './rota.js';
 import { sitio, eWallet, contaEnvio, validarEnvio } from './envios.js';
-import { posicaoBoa, ordemBoa, fundingDe } from './registos.js';
+import { posicaoBoa, ordemBoa, fundingDe, quantasEm, quais, desdeQuando, refazer, porOrdem } from './registos.js';
 import { id as novoId, dolar, preco, pct } from './util.js';
 import { agora } from './hora.js';
 
@@ -71,8 +71,6 @@ export function resultado(p, px) {
 // Os três dias são desde que se soube que fechou: pelas velas, pode ter sido há semanas.
 const TRES_DIAS = 3 * 864e5;
 export const fundingPorVer = () => todas().filter((p) => aberta(p) || (p.funding && !p.fundingFeito && agora() - Math.max(p.fechada, p.upd || 0) < TRES_DIAS)).map((p) => ({ p, de: Math.max(p.aberta, ...(p.funding || []).map((x) => x[0])) }));
-// Quantas moedas tinha a posição num instante
-const quantasEm = (p, t) => p.eventos.reduce((s, e) => (e.t > t ? s : e.pnl === undefined ? s + e.qtd : s - e.qtd), 0);
 // taxas: o que a corretora cobrou, [{ t, taxa, estimado }]. Uma taxa positiva pagam-na os longs.
 export function porFunding(pid, taxas, px) {
   const p = estado.sim.posicoes[pid];
@@ -152,10 +150,10 @@ export function validarSaidas(lado, ref, { stop, alvo }, liq) {
 }
 
 // posto: desde quando valem o stop e o alvo que lá estão (numa ordem, o preço). O upd anda também quando a app fecha uma parte sozinha; este só anda quando eles mudam. É por ele
-// que se sabe que velas contam para eles e, ao juntar dois dispositivos, quais são os últimos (ver registos.js).
-const posto = (antes, t) => Math.max(t, (antes?.posto || 0) + 1);
-const mexer = (p, t = agora()) => { const antes = estado.sim.posicoes[p.id]; p.upd = carimbo(antes); if (!antes || antes.stop !== p.stop || antes.alvo !== p.alvo) p.posto = posto(antes, t); porRegisto('posicoes', p); };
-const mexerOrdem = (o, muda) => porRegisto('ordens', { ...o, ...muda, upd: carimbo(o), ...(muda.preco > 0 && muda.preco !== o.preco ? { posto: posto(o, agora()) } : {}) });
+// que se sabe que velas contam para eles e, ao juntar dois dispositivos, quais são os últimos (ver desdeQuando, em registos.js).
+const porHora = (x, antes, t) => { x.posto = antes && quais(antes) === quais(x) ? desdeQuando(antes) : Math.max(t, (antes ? desdeQuando(antes) : 0) + 1); x.com = quais(x); return x; };
+const mexer = (p, t = agora()) => { const antes = estado.sim.posicoes[p.id]; p.upd = carimbo(antes); porRegisto('posicoes', porHora(p, antes, t)); };
+const mexerOrdem = (o, muda) => porRegisto('ordens', porHora({ ...o, ...muda, upd: carimbo(o) }, o, agora()));
 
 function verificarContraria(moeda, corretora, lado) {
   const c = posicoes().find((p) => p.moeda === moeda && p.corretora === corretora && p.lado !== lado);
@@ -188,7 +186,7 @@ function entrar({ moeda, lado, corretora, valor, alav, stop, alvo, partes, preco
 // t: quando começou a valer. Numa ordem que entrou com a app fechada é a hora a que ela entrou, e não a de agora: o preço pode já ter lá passado.
 const novaSaida = (p, que, px, qtd, id = novoId(), t = agora()) => {
   const tipo = que === 'alvo' ? 'fecho' : 'stop';
-  return porRegisto('ordens', { id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, posto: t, upd: agora() });
+  return porRegisto('ordens', porHora({ id, tipo, pid: p.id, moeda: p.moeda, lado: p.lado, corretora: p.corretora, preco: px, qtd, estado: tipo, criada: t, upd: agora() }, null, t));
 };
 function porPartes(p, partes, qtd, oid, t) { (partes || []).forEach((x, i) => novaSaida(p, x.que, x.preco, qtd * x.parte, oid ? `${oid}-${i}` : undefined, t)); }
 
@@ -453,8 +451,15 @@ function liquidar(p, liq, extra) {
 // não pode disparar com o preço de ontem.
 // corretora: só as posições e as ordens dessa corretora (as velas são as dela); sem isso, as de todas.
 export function recuperar(moeda, velas, corretora = null) {
-  const daqui = (x) => x.moeda === moeda && (!corretora || x.corretora === corretora);
-  const feito = [], desde = new Map([...posicoes(), ...ordens()].map((x) => [x.id, Math.min(x.posto ?? Infinity, x.upd || 0)])), cedo = (x, t) => t < Math.max(x.aberta || x.criada || 0, desde.get(x.id) || 0);
+  const daqui = (x) => x.moeda === moeda && (!corretora || x.corretora === corretora), feito = [], reforco = (x) => Math.max(0, ...(x.eventos || []).filter((e) => e.tipo === 'reforço').map((e) => e.t));
+  // Até ao último reforço a posição era outra, com menos moedas e outra liquidação: vê-se primeiro o que as velas lhe faziam, e junta-se ao resto como num buraco por refazer
+  for (const p of posicoes()) {
+    const ate = daqui(p) ? reforco(p) : 0;
+    if (!(ate > desdeQuando(p) && ate > velas[0]?.t * 1000)) continue;
+    const antes = refazer(p, porOrdem(p.eventos.filter((e) => e.t < ate)));
+    if (aberta(antes)) feito.push(...refazerBuraco({ ate, posicoes: [{ ...antes, upd: p.upd - 1, ...(p.funding ? { funding: p.funding.filter((x) => x[0] < ate) } : {}) }], ordens: ordens().filter((o) => daqui(o) && o.criada < ate) }, moeda, velas, p.corretora));
+  }
+  const desde = new Map([...posicoes(), ...ordens()].map((x) => [x.id, Math.max(desdeQuando(x), reforco(x))])), cedo = (x, t) => t < Math.max(x.aberta || x.criada || 0, desde.get(x.id) || 0);
   for (const v of velas) {
     if (![v.o, v.h, v.l].every(precoBom)) continue;
     const t = v.t * 1000, entrou = new Set(), serve = (x) => daqui(x) && !cedo(x, t);

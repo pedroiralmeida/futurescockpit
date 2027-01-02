@@ -212,7 +212,14 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta, lerCodigo }) {
   }
 
   // ---------- O que faz além dos pumps ----------
-  const novidade = el('div.b-bloco', { hidden: true }, el('div.sa-titulo', {}, el('h2', {}, 'O bot já faz mais')), el('p.s', {}, `Com o servidor na versão ${JUNTOS_DESDE}, também vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance vai retirar, ao mesmo tempo que os pumps e com o mesmo dinheiro. No VPS, na pasta para onde copiaste o projeto, corre isto:`), comandos(ATUALIZAR));
+  const novidade = el('div.b-bloco', { hidden: true });
+  function verNovidade() {
+    const falta = parseFloat(b.versao) >= srv.ATUAL ? '' : String(b.versao), [titulo, texto] = juntos() ? ['Há um servidor mais novo', `O teu tem a versão ${falta}, e já há a ${srv.ATUAL.toFixed(1)}, com correções.`]
+      : ['O bot já faz mais', `Com o servidor na versão ${JUNTOS_DESDE}, também vende a descoberto as moedas que vão ter um grande desbloqueio e as que a Binance vai retirar, ao mesmo tempo que os pumps e com o mesmo dinheiro.`];
+    novidade.hidden = !falta;
+    if (!falta || falta === novidade.dataset.de) return;
+    novidade.dataset.de = falta; novidade.replaceChildren(el('div.sa-titulo', {}, el('h2', {}, titulo)), el('p.s', {}, `${texto} No VPS, na pasta para onde copiaste o projeto, corre isto:`), comandos(ATUALIZAR));
+  }
   const outros = [
     { k: 'desbloqueios', nome: 'Antes dos grandes desbloqueios', oQue: 'Na semana antes de saírem de uma vez muitas moedas novas, o preço costuma cair mais do que o das outras. O bot vende essa moeda a descoberto e compra o mesmo valor de Bitcoin, para se proteger das subidas do mercado. São 5 % da conta de cada lado, e fecha tudo no dia.',
       agora: (r) => (r.proximos.length ? `A seguir: ${eLista(r.proximos.map((p) => `${p.moeda} a ${data(p.dia * DIA)} (${p.fora || `saem ${pct(p.parte, 0)} das que há`})`))}.` : 'Não há nenhum nos próximos dois meses.') + (r.feito ? ` Calendário visto a ${data(r.feito * DIA)}.` : '') },
@@ -220,7 +227,7 @@ export function ecraBot(raiz, { caixa, verGrafico, irConta, lerCodigo }) {
       agora: (r) => { const u = r.anuncios[0], fora = u ? Object.entries(u.fora) : []; return r.espera.length ? `A Binance vai retirar ${eLista(r.espera[0].moedas, 'a ')}. Vende às ${hora(r.espera[0].as)} o que houver.` : `À espera do próximo anúncio. Costuma haver um ou dois por mês.${fora.length ? ` No de ${data(u.t)} ${fora.length > 1 ? 'ficaram' : 'ficou'} por vender ${eLista(fora.map(([m, x]) => `${m} (${x})`), 'a ')}.` : ''}`; } },
   ].map((o) => ({ ...o, bloco: el('div.b-bloco') }));
   function verOutros() {
-    novidade.hidden = juntos();
+    verNovidade();
     for (const o of outros) {
       const r = b[o.k], ha = juntos(); o.bloco.hidden = !ha;
       const marca = ha && JSON.stringify([b.ligado, b.travado, { ...r, abertas: r.abertas?.map((x) => x.ganho), fechadas: 0 }]);

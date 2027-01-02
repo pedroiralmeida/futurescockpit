@@ -9,6 +9,8 @@ const erros = [], dizer = (o, l) => { if (l.length) erros.push(`${o}: ${l.join('
 dizer('Faltam no sw.js', precisos.filter((f) => !lista.has(f))); dizer('Estão no sw.js mas não existem', [...lista].filter((f) => !existsSync(new URL(f, raiz))));
 const v = ler('js/main.js').match(/const VERSAO = '([^']+)'/)?.[1], w = sw.match(/const VERSAO = 'futurescockpit-v([^']+)'/)?.[1];
 if (!v || v !== w) erros.push(`A versão não é a mesma: ${v} em js/main.js e ${w} em sw.js`);
+const noServidor = ler('servidor/servidor.py').match(/^VERSAO = "([^"]+)"/m)?.[1], naApp = ler('js/servidor.js').match(/\bATUAL = ([\d.]+)/)?.[1]; // é por esta que a app diz que há um servidor mais novo
+if (!naApp || Number(naApp) !== Number(noServidor)) erros.push(`A versão do servidor não é a mesma: ${noServidor} em servidor/servidor.py e ${naApp} em js/servidor.js (ATUAL)`);
 const modulos = new Set(), seguir = (f) => { if (modulos.has(f)) return; modulos.add(f); if (f.includes('vendor')) return; for (const m of ler(f).matchAll(/^import (?:[^;]*? from )?'\.\/([^']+)'/gm)) seguir(`js/${m[1]}`); };
 seguir('js/main.js');
 const pedidos = new Set([...ler('index.html').matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]));

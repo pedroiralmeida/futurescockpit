@@ -147,6 +147,9 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 | Bitstamp | Definições da conta, API | Ver a conta, negociar e derivados. Levantamentos desligados | sandbox.bitstamp.net |
 | Hyperliquid | app.hyperliquid.xyz/API | Gera uma API wallet e aprova-a. Usa a chave dela, nunca a da tua carteira | app.hyperliquid-testnet.xyz/API |
 
+A conta de teste da Hyperliquid só dá dinheiro a fingir (1000 USDC, em app.hyperliquid-testnet.xyz/drip) a um endereço que já tenha depositado na verdadeira. Quem entra lá com o email tem outro
+endereço na de teste: é preciso exportar a carteira da verdadeira e ligá-la à de teste. A Kraken fechou a dela: agora é só para clientes que peçam para entrar.
+
 A Bitstamp recusa as ligações de alguns servidores alugados, por causa do endereço deles na internet, e a de teste aceita-as. Antes de criares a chave, corre isto na máquina do
 servidor: `curl -s -o /dev/null -w '%{http_code}\n' https://www.bitstamp.net/api/v2/server_time/`. Se der 403, dali não dá para usar a conta verdadeira: liga as outras duas, ou põe o
 servidor noutra máquina.

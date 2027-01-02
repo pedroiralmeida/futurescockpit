@@ -53,6 +53,15 @@ async def prova(e, p, url):
     await e.pg.evaluate('encher(false)'); v = await e.ate(ESTADO_DE('p1'), lambda x: x == 'fechada', 40); ok(T + '  e guarda assim que puder', v == 'fechada', v); await fim(q)
     for nome, s in (('o browser não deixa guardar nada', "Object.defineProperty(globalThis, 'localStorage', { get() { throw new DOMException('negado', 'SecurityError'); } });"), ('sem base de dados do browser', "Object.defineProperty(globalThis, 'indexedDB', { get() { throw new DOMException('negado', 'SecurityError'); } });")):
         q = Praca(); await abrir(q, antes=lambda c, s=s: c.add_init_script(s)); v = await e.ate("/\\d/.test(document.querySelector('#t-preco').textContent)", segundos=15); ok(f'{T}{nome}: a app abre na mesma', v and not erros(), erros()); await fim(q)
+    # O que estava guardado estraga-se e, nesse arranque, a base de dados do browser não responde à primeira (acontece). O que se guardar a seguir não pode escrever por cima da
+    # cópia que lá está: é a única que ainda tem as posições.
+    bd = """{ const abre = IDBFactory.prototype.open; IDBFactory.prototype.open = function (n, v) { const que = sessionStorage.avaria; if (!que || n !== 'futurescockpit-copia' || globalThis.jaAbriu) return abre.call(this, n, v); globalThis.jaAbriu = 1; if (que === 'muda') return {};
+      const r = {}; setTimeout(() => { const x = abre.call(this, n, v); x.onupgradeneeded = (e) => r.onupgradeneeded?.(e); x.onsuccess = (e) => { r.result = x.result; r.onsuccess?.(e); }; x.onerror = (e) => { r.error = x.error; r.onerror?.(e); }; }, 4000); return r; }; }"""
+    muda = lambda n: e.pg.evaluate(f"import('./js/loja.js').then((m) => m.mudarPrefs({{ alav: {n} }}))")
+    for como, nome, antes_de, depois_de in (('muda', 'não responde à primeira', 10500, 3500), ('lenta', 'demora quatro segundos', 1200, 5000)):
+        q = Praca(); await abrir(q, antes=lambda c: c.add_init_script(bd)); await e.ate(POS, lambda n: n == 2); await muda(3); await e.esperar(3000)
+        await e.pg.evaluate(f"(a) => {{ localStorage.setItem('{ESTADO}', '{{\"v\":1,\"sim\":{{\"posi'); sessionStorage.avaria = a; }}", como); await e.pg.reload(); await e.ate("document.documentElement.dataset.pronta === '1'"); await e.esperar(antes_de); await muda(4); await e.esperar(depois_de)
+        await e.pg.evaluate('delete sessionStorage.avaria'); await e.pg.reload(); n = await e.ate(POS, lambda n: n == 2, 12); ok(f'{T}o que estava guardado estragou-se, e a cópia {nome}: as posições voltam', n == 2, n); await fim(q)
 
     # ---------- Ficheiros da app que não chegam ----------
     async def falhar(c, que, vezes):

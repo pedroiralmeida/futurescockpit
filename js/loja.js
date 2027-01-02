@@ -29,6 +29,7 @@ const vazio = () => ({ v: 1, prefs: { ...structuredClone(PREFS), upd: 0 }, desen
 export let estado = vazio();
 export let local = {
   moeda: 'BTC', tf: '15m', ecra: 'grafico', lista: 'quentes', modo: 'simulado', visto: 0, vistos: {},
+  porRefazer: {}, // o que se fez sem se saber o que o preço tinha feito antes, até haver velas que o digam (ver vigia.js)
   fonte: null, // de que bolsa vem a última moeda que se viu no gráfico (ver lembrar, em mercado.js)
   comprar: {}, // em que listas de moedas está ligado o filtro das que se podem comprar (ver ecra-lista.js)
   desvio: 0, // quanto o relógio deste dispositivo está atrasado, em ms (ver relogio.js)
@@ -42,6 +43,8 @@ export function porRegisto(grupo, x) { estado.sim[grupo][x.id] = x; mexidas[grup
 
 // Um grupo de registos, sem o que nem registo é. O que vier estragado por dentro fica, mas não entra nas contas (ver registos.js).
 const grupo = (x) => (objeto(x) ? Object.fromEntries(Object.entries(x).filter(([, v]) => objeto(v))) : {});
+// Ninguém viu o que ainda não aconteceu: uma hora no futuro veio de um relógio errado, ou que se acertou com a app aberta (ver relogio.js)
+const jaPassou = (t) => Number(t) <= agora() + 60000;
 export function completar(e) {
   const b = vazio();
   if (!objeto(e)) return b;
@@ -53,7 +56,7 @@ export function completar(e) {
     desenhos: grupo(e.desenhos), wallets: grupo(e.wallets),
     sim: { saldos: { ...(objeto(sim.saldos) ? sim.saldos : b.sim.saldos) }, posicoes: grupo(sim.posicoes), ordens: grupo(sim.ordens), transf: grupo(sim.transf),
       // até quando algum dos dispositivos esteve a vigiar as posições: todas (visto) e cada uma ('kraken|BTC')
-      visto: Number(sim.visto) || 0, vistos: objeto(sim.vistos) ? { ...sim.vistos } : {} },
+      visto: jaPassou(sim.visto) ? Number(sim.visto) || 0 : 0, vistos: objeto(sim.vistos) ? Object.fromEntries(Object.entries(sim.vistos).filter(([, t]) => jaPassou(t))) : {} },
   };
 }
 
@@ -65,16 +68,15 @@ export function ler() {
   try { estado = completar(JSON.parse(escrito)); } catch { estado = vazio(); }
   try {
     const l = JSON.parse(tirar(CHAVE_LOCAL)) || {};
-    local = { ...local, ...l, vistos: objeto(l.vistos) ? l.vistos : {}, servidor: { ...local.servidor, ...l.servidor }, sync: { ...local.sync, ...l.sync } };
+    local = { ...local, ...l, vistos: objeto(l.vistos) ? l.vistos : {}, porRefazer: objeto(l.porRefazer) ? l.porRefazer : {}, servidor: { ...local.servidor, ...l.servidor }, sync: { ...local.sync, ...l.sync } };
   } catch { /* fica como está */ }
   relogio.desvio = Number(local.desvio) || 0;
 }
 // Ao abrir, junta-se a segunda cópia: não traz nada se estiver tudo bem, e traz as posições de volta se o que estava guardado se perdeu. Há browsers em
 // que a base de dados às vezes nunca responde: não se fica à espera dela com posições por vigiar. Se ainda vier, junta-se nessa altura.
-export function juntarCopia(espera = 3000) {
-  const lida = lerCopia(escrito).then((c) => { if (c) receber(c); }).catch(() => {});
-  return Promise.race([lida, dormir(espera)]);
-}
+let copiaLida = false;
+const lerDeLa = () => lerCopia(escrito).then((c) => { copiaLida = true; if (c) receber(c); });
+export function juntarCopia(espera = 3000) { return Promise.race([lerDeLa().catch(() => {}), dormir(espera)]); }
 
 // Guardar pode falhar, por o browser não ter espaço ou não deixar. Uma posição que não ficou guardada desaparecia ao fechar a app: diz-se
 // logo, e volta-se a tentar até dar. aviso: o que se diz, ou ''.
@@ -94,7 +96,8 @@ function guardar() {
   clearTimeout(outraVez); outraVez = erro ? setTimeout(guardar, 10000) : null; outraVez?.unref?.();
   if (aviso !== semGuardar.aviso) { semGuardar.aviso = aviso; semGuardar.mudou.emitir(); }
 }
-const copiarJa = (texto) => { guardarCopia(texto).catch(() => { /* sem base de dados: fica só a primeira cópia */ }); };
+// Enquanto não se conseguir ler a que lá está, não se escreve por cima: pode ser a única que tem as posições. Se ao abrir a base de dados não respondeu, lê-se agora.
+const copiarJa = (texto) => { (copiaLida ? guardarCopia(texto) : lerDeLa().then(() => guardarCopia(JSON.stringify(estado)))).catch(() => { /* sem base de dados: fica só a primeira cópia */ }); };
 const copiarLogo = adiar(copiarJa, 2000);
 const copiar = (ja, texto) => { if (!globalThis.document) return; if (ja) copiarJa(texto); else copiarLogo(texto); };
 export function gravar(origem = 'aqui') { guardar(); mudou.emitir(origem); }
@@ -136,6 +139,18 @@ export function recomecarSimulacao(saldos) {
   gravar();
 }
 
+// Até quando se viu uma moeda (vistos) só vale para o que quem a esteve a ver já sabia. Um stop novo, ou uma ordem, que esse lado ainda não conhecesse, ninguém o vigiou desde que
+// foi posto: daí para a frente volta a ser preciso ver as velas. sabia e fica: as posições e as ordens dele, e as que resultam de juntar os dois.
+const oQueSeVigia = (x) => x && JSON.stringify([x.estado, x.stop, x.alvo, x.preco]), porVigiar = (x) => ['aberta', 'pendente', 'fecho', 'stop'].includes(x.estado);
+function vistosPor(vistos, sabia, fica) {
+  const v = { ...vistos };
+  for (const g of ['posicoes', 'ordens']) for (const x of Object.values(fica[g])) {
+    const k = `${x.corretora}|${x.moeda}`, desde = Math.min(x.posto ?? Infinity, x.upd || 0);
+    if (porVigiar(x) && oQueSeVigia(sabia[g][x.id]) !== oQueSeVigia(x) && !(v[k] < desde)) v[k] = desde;
+  }
+  return v;
+}
+
 // ---------- Juntar o que vem de outro dispositivo ----------
 // Em cada registo ganha a versão mais recente; numa posição juntam-se os acontecimentos das duas (ver registos.js). Não há contas
 // acumuladas guardadas (o saldo calcula-se a partir das posições), por isso juntar registos nunca estraga o saldo.
@@ -151,14 +166,14 @@ export function juntar(a, b) {
   return {
     v: 1, prefs: maisNovo(a.prefs, b.prefs), desenhos: mapa(a.desenhos, b.desenhos), wallets: mapa(a.wallets, b.wallets),
     sim: { saldos: maisNovo(a.sim.saldos, b.sim.saldos), posicoes, ordens, transf: mapa(a.sim.transf, b.sim.transf),
-      visto: Math.max(a.sim.visto, b.sim.visto), vistos: mapa(a.sim.vistos, b.sim.vistos, Math.max) },
+      visto: Math.max(a.sim.visto, b.sim.visto), vistos: mapa(vistosPor(a.sim.vistos, a.sim, { posicoes, ordens }), vistosPor(b.sim.vistos, b.sim, { posicoes, ordens }), Math.max) },
   };
 }
 export const receberTudo = (e) => { estado = completar(e); escrito = tirar(CHAVE); }; // para os testes
 const semHora = (e) => JSON.stringify({ ...e, sim: { ...e.sim, visto: 0, vistos: 0 } });
 export function receber(outro) {
-  const antes = semHora(estado);
-  estado = juntar(estado, outro);
+  const antes = semHora(estado), sabia = estado.sim;
+  estado = juntar(estado, outro); local.vistos = vistosPor(local.vistos, sabia, estado.sim);
   if (semHora(estado) !== antes) gravar('sync'); else guardar(); // se só mudou a hora, não há nada para redesenhar
 }
 
@@ -167,10 +182,10 @@ export function receber(outro) {
 const repor = adiar(guardar, 50 + Math.random() * 150);
 function doOutro(t) {
   if (!t || t === escrito) return;
-  const antes = semHora(estado);
+  const antes = semHora(estado), sabia = estado.sim;
   let la;
   try { la = completar(JSON.parse(t)); } catch { return; }
-  estado = juntar(la, estado); escrito = t;
+  estado = juntar(la, estado); escrito = t; local.vistos = vistosPor(local.vistos, sabia, estado.sim);
   const ficou = semHora(estado);
   if (ficou !== antes) mudou.emitir('sync');
   if (ficou !== semHora(la)) repor();

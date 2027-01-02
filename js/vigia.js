@@ -50,20 +50,38 @@ export function aparar(v, daBolsa, vira = 0) {
   const antes = vezes(daBolsa.filter((x) => x.t < vira), k), resto = antes.length ? v.filter((x) => x.t >= vira) : v;
   return [...antes, ...resto.map((x) => { const y = x.t >= vira && w.get(x.t); return y ? { ...x, h: Math.max(x.o, x.c, Math.min(x.h, y.h * k * 1.002)), l: Math.min(x.o, x.c, Math.max(x.l, y.l * k * 0.998)) } : x; })];
 }
+// Um preço que em direto não se aceita (a mais de 30 % do da outra bolsa, ver duvidoso) também não pode entrar pelas velas da corretora: nesses minutos valem as de fora. ref é o
+// último preço em que se confiou: se a outra bolsa nem dele anda perto, não é a mesma moeda, e fica tudo como está.
+export function semDisparates(v, daBolsa, ref, quando) {
+  const y = daBolsa.findLast((x) => x.t <= quando), w = new Map(daBolsa.map((x) => [x.t, x])), longe = (a, b) => Math.abs(a / b - 1) > SALTO_GRANDE;
+  if (!y || Math.abs(ref / limitar(ref, y.l, y.h) - 1) > SALTO) return v;
+  return v.map((x) => { const z = w.get(x.t); return z && (longe(x.h, z.h) || longe(x.l, z.l)) ? z : x; });
+}
 // As velas de uma corretora: as dela, se as der. Senão (a Kraken), ou se não responder, as da bolsa do gráfico, encostadas ao preço dela: há
 // sempre uma pequena diferença entre as duas, que chegava para disparar um stop a mais ou a menos.
 // px: o último preço que se viu nela, e quando. Se já for antigo, compara-se com a vela desse instante e não com a de agora.
 const acertos = new Map();
-export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = ate) {
+export async function velasDaPosicao(corretora, moeda, desde, ate, px, quando = ate, ref = px) {
   const lote = Math.min(1000, loteDeVelas(corretora, moeda)), par = `${corretora}|${moeda}`;
   if (lote) {
     try {
       const tem = guardaDeVelas(corretora), s = tamanho(lote, desde, ate, tem);
-      const [v, w] = await Promise.all([velasDoBuraco((x, a, b) => velasDe(corretora, moeda, x, a, b), lote, desde, ate, tem), DE_MARK.includes(corretora) ? null : velasDaBolsa(moeda, desde, ate, lote, tem).catch(() => null)]);
-      const iguais = w && tamanho(lote, desde, ate, Math.min(tem, daBolsaSo(moeda))) === s; // só se comparam velas do mesmo tamanho
+      const [dela, w] = await Promise.all([velasDoBuraco((x, a, b) => velasDe(corretora, moeda, x, a, b), lote, desde, ate, tem), DE_MARK.includes(corretora) ? null : velasDaBolsa(moeda, desde, ate, lote, tem).catch(() => null)]);
+      const mesmas = tamanho(lote, desde, ate, Math.min(tem, daBolsaSo(moeda))) === s, iguais = w && mesmas; // só se comparam velas do mesmo tamanho
+      const estranha = (x) => ref > 0 && (Math.abs(x.h / ref - 1) > SALTO_GRANDE || Math.abs(x.l / ref - 1) > SALTO_GRANDE), fora = mesmas && dela.some(estranha) ? w || (await velasDaBolsa(moeda, desde, ate, lote, tem).catch(() => null)) : null, v = fora ? semDisparates(dela, fora, ref, quando) : dela;
+      // As do preço mark chegam atrasadas (a 2/1/2027, as da Aster andavam um a três minutos atrás, de todos os tamanhos). O bocado que falta no fim vê-se pelas da bolsa do gráfico,
+      // como na Kraken: sem isso dava-se por visto o que ninguém viu. Pelas de um minuto sabe-se até onde vão.
+      if (v.length && DE_MARK.includes(corretora)) {
+        const fim = (s === 60 ? v : await velasDe(corretora, moeda, 60, ate - 600, ate)).at(-1)?.t ?? ate - 600;
+        return fim + 60 > ate ? v : [...v, ...(await encostadas(par, moeda, Math.max(desde, fim), ate, px, quando).catch(() => []))].sort((x, y) => x.t - y.t);
+      }
       if (v.length) return iguais ? aparar(v, w, chega(60, desde, ate, tem) ? 0 : viragem(s, desde, ate)) : v;
     } catch (e) { console.warn('velas', corretora, moeda, e.message); }
   }
+  return encostadas(par, moeda, desde, ate, px, quando);
+}
+// As velas da bolsa do gráfico, encostadas ao preço da corretora
+async function encostadas(par, moeda, desde, ate, px, quando) {
   const v = await velasDaBolsa(moeda, desde, ate, 1000), u = v.at(-1);
   if (!u) return v;
   if (px > 0 && ate - quando < 5) { if (perto(px / u.c)) acertos.set(par, px / u.c); } else if (px > 0 && !acertos.has(par)) {
@@ -85,6 +103,8 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   const daqui = (k) => [...sim.posicoes(), ...sim.ordens()].filter((x) => chave(x) === k);
   const pares = () => [...new Set([...sim.posicoes(), ...sim.ordens()].map(chave))];
 
+  const porRefazer = (k) => (local.porRefazer[k] || []).filter(sim.daParaRefazer);
+
   // Até quando se esteve a olhar para uma moeda, aqui ou noutro dispositivo. O que ainda não existia nessa altura não conta como buraco.
   function vistoAte(k) {
     const v = Math.max(local.vistos[k] || 0, estado.sim.vistos[k] || 0) || Math.max(local.visto || 0, estado.sim.visto || 0), xs = daqui(k);
@@ -93,11 +113,11 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   function marcarVisto(k, t) {
     if (t > (local.vistos[k] || 0) || local.vistos[k] > t + 60000) local.vistos[k] = t; // o segundo caso: o relógio andou para trás
     const ps = pares(), todos = Math.min(...ps.map((x) => local.vistos[x] || 0));
-    if (ps.length) local.visto = Math.max(local.visto || 0, todos); // é o que as versões antigas da app leem: até quando se viram todas
+    if (ps.length) local.visto = local.visto > t + 60000 ? todos : Math.max(local.visto || 0, todos); // é o que as versões antigas da app leem: até quando se viram todas
     gravarLocal();
     // Os outros dispositivos ficam a saber, de cinco em cinco minutos, até quando se esteve a vigiar
-    if (sincroniza() && t - (estado.sim.vistos[k] || 0) > 300000) {
-      for (const x of ps) if ((local.vistos[x] || 0) > (estado.sim.vistos[x] || 0)) estado.sim.vistos[x] = local.vistos[x];
+    if (sincroniza() && Math.abs(t - (estado.sim.vistos[k] || 0)) > 300000) {
+      for (const x of ps) if ((local.vistos[x] || 0) > (estado.sim.vistos[x] || 0) || estado.sim.vistos[x] > t + 60000) estado.sim.vistos[x] = local.vistos[x];
       for (const x of Object.keys(estado.sim.vistos)) if (!ps.includes(x) && estado.sim.vistos[x] < t - 30 * 864e5) delete estado.sim.vistos[x];
       estado.sim.visto = Math.max(estado.sim.visto, local.visto || 0); gravar('visto');
     }
@@ -151,7 +171,10 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
       let l = null;
       try { [, l] = await Promise.all([confirmar(4000), Promise.race([Promise.resolve(livro(corretora, moeda)).catch(() => null), dormir(3000)])]); } catch { /* sem confirmação, segue-se com o que há */ } finally { aConfirmar.delete(k); }
       if (contas.real() || !pronto) return;
-      contar(sim.avaliar(corretora, moeda, px, hora(), l || null));
+      // Com um buraco por ver (conta é falso), o que agora se fizer é provisório: guarda-se como estava, e refaz-se quando as velas vierem, mesmo que a app se feche entretanto
+      const era = !conta && { desde: vistoAte(k), ate: hora(), ...sim.retrato(corretora, moeda) }, feito = sim.avaliar(corretora, moeda, px, hora(), l || null, !conta);
+      if (era && feito.length) { local.porRefazer[k] = [...porRefazer(k), era]; gravarLocal(); }
+      contar(feito);
     }
     if (conta) marcarVisto(k, hora());
   }
@@ -159,16 +182,16 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   // O que aconteceu enquanto não se esteve a olhar
   async function olharParaTras(k, px = contas.marcas.get(k)?.px) {
     if (aOlhar.has(k)) return;
-    const [corretora, moeda] = partes(k), desde = vistoAte(k), agora = hora(), ultimo = contas.marcas.get(k);
+    const [corretora, moeda] = partes(k), eras = porRefazer(k), desde = Math.min(vistoAte(k), ...eras.map((x) => x.desde)), agora = hora(), ultimo = contas.marcas.get(k);
     aOlhar.add(k);
     try {
-      const v = await pedirVelas(corretora, moeda, desde / 1000, agora / 1000, ultimo?.daVela ? NaN : px, (ultimo?.t ?? agora) / 1000);
+      // Também aqui se confirma primeiro com os outros dispositivos: um stop que se afastou no telemóvel, ou uma ordem que lá se cancelou, não pode contar pelas velas
+      const [v] = await Promise.all([pedirVelas(corretora, moeda, desde / 1000, agora / 1000, ultimo?.daVela ? NaN : px, (ultimo?.t ?? agora) / 1000, ultimo?.px ?? px), confirmar(4000).catch(() => {})]);
       if (contas.real()) return;
       // Uma parte da primeira vela já se tinha visto, e aí nada disparou: se ela lá chega, foi depois. Mas se foi em direto que se viu, o preço
       // das velas não é exatamente o mesmo, e um toque à justa pode ser só essa diferença: nessa vela tem de passar um pouco.
-      const p = v[0];
-      if (p && p.t * 1000 < desde - 2000 && daVela.get(k)?.t !== desde) v[0] = { ...p, h: Math.max(p.o, p.c, p.h * 0.9995), l: Math.min(p.o, p.c, p.l * 1.0005) };
-      const feito = sim.recuperar(moeda, v, corretora);
+      for (const [i, p] of v.entries()) if (p.t * 1000 < desde - 2000 && daVela.get(k)?.t !== desde) v[i] = { ...p, h: Math.max(p.o, p.c, p.h * 0.9995), l: Math.min(p.o, p.c, p.l * 1.0005) };
+      const feito = [...sim.recuperar(moeda, v, corretora), ...eras.flatMap((x) => sim.refazerBuraco(x, moeda, v, corretora))]; delete local.porRefazer[k]; // por esta ordem: refazer conta como mexer agora, e o resto do buraco ficava por ver
       if (feito.length) contar(feito, nasceu > desde + 60000 ? ' Foi enquanto a app esteve fechada.' : ' Foi enquanto não chegavam preços.');
       falhas.delete(k); marcarVisto(k, agora);
       // Sem preço em direto, mostra-se o da última vela
@@ -185,6 +208,7 @@ export function criarVigia({ contar = () => {}, mudou = () => {}, pedirVelas = v
   function rondar() {
     if (contas.real() || !pronto) return;
     const agora = hora();
+    for (const k of Object.keys(local.porRefazer)) { const f = falhas.get(k); if (!pares().includes(k) && (!f || agora >= f.quando)) { if (porRefazer(k).length) olharParaTras(k); else delete local.porRefazer[k]; } } // já fechou, mas ainda não se sabe se foi assim
     for (const k of pares()) { const m = contas.marcas.get(k), f = falhas.get(k); if ((!m || m.daVela || agora - m.t > CEGO) && agora - vistoAte(k) > CEGO && (!f || agora >= f.quando)) olharParaTras(k); }
   }
 

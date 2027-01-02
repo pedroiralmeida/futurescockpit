@@ -224,13 +224,14 @@ const kraken = {
   },
   // A app voltou a estar à vista, ou a rede voltou: não se espera pelo relógio
   acordar() { if (this.querem.size && (!this.ws || Date.now() - this.ouvida > LIGACOES[this.qual].calada)) { this.falhas = 0; this.ligar(); } },
+  // Um preço ou um livro que já vinham a caminho quando se largou a moeda não se guardam: da próxima vez que ela se seguisse, pareciam os de agora
   preco(s, px, taxa, quando) {
-    if (!(px > 0)) return;
+    if (!(px > 0) || !this.querem.has(`ticker|${s}`)) return;
     this.falhas = 0;
     this.marcas.set(s, { px, t: Date.now() }); this.funding.set(s, [taxa, quando]);
     this.mudou.emitir(s);
   },
-  livroNovo(s, compras, vendas) { this.falhas = 0; this.livros.set(s, { compras: compras.sort((a, b) => b[0] - a[0]), vendas: vendas.sort((a, b) => a[0] - b[0]) }); },
+  livroNovo(s, compras, vendas) { if (!this.querem.has(`book|${s}`)) return; this.falhas = 0; this.livros.set(s, { compras: compras.sort((a, b) => b[0] - a[0]), vendas: vendas.sort((a, b) => a[0] - b[0]) }); },
   mudarLivro(s, compras, vendas, fundo = Infinity) {
     const l = this.livros.get(s);
     if (!l) return;

@@ -100,10 +100,10 @@ retira**. Estas duas usam o dinheiro que os pumps deixam livre, e cada uma pode 
   "Voltar a comprar" tira-o. O dos pumps só se volta a armar depois de ter havido outra vez algum.
 - **Como foi provado.** O código do bot, tal como está aqui, repetiu dia a dia os preços de outubro de 2025 a dezembro de 2026. Foi com esses meses que a
   regra se escolheu, por isso o que rendeu neles não diz o que vai render: é para isso que serve a conta a fingir.
-- **E conferido.** Em janeiro de 2027, outro programa, feito de novo só a partir das regras, repetiu os mesmos meses com os preços da Aster e deu o mesmo: 3,4 a 3,5 vezes, com uma maior
-  queda de 15 a 17 %. Seis em cada dez apostas perdem, em geral perto de metade do que lá se pôs, e o ganho vem de uma em cada quatro, a que chega ao primeiro alvo. De fevereiro a setembro
-  de 2025, meses que não tinham servido para escolher nada, houve só 27 apostas: +31 % em média, mas sem as três melhores perdia-se. É pouco para dar por certo. E desde 10 de novembro de
-  2026 a conta não faz um máximo novo.
+- **E conferido.** Em janeiro de 2027, um programa à parte foi buscar os dados outra vez, fez as listas de cada dia com as funções do bot, e refez por si as compras, as saídas e as contas,
+  com os preços da Aster. Deu o mesmo: 3,4 a 3,5 vezes, com uma maior queda de 15 a 17 %. Seis em cada dez apostas perdem, em geral perto de metade do que lá se pôs, e o ganho vem de uma em
+  cada quatro, a que chega ao primeiro alvo. De fevereiro a setembro de 2025, meses que não tinham servido para escolher nada, houve só 27 apostas: +31 % em média, mas sem as três melhores
+  perdia-se. É pouco para dar por certo. E desde 10 de novembro de 2026 a conta não faz um máximo novo.
 
 **Antes dos grandes desbloqueios** (`servidor/desbloqueios.py`). Muitas moedas têm datas marcadas em que saem de uma vez as da equipa,
 dos investidores ou dos prémios, e na semana antes o preço costuma cair mais do que o das outras.
@@ -172,10 +172,12 @@ Uma posição aberta não pode depender de tudo estar a funcionar. O que a app f
 
 | O que falha | O que acontece | Prova |
 | --- | --- | --- |
-| Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir e outra bolsa disser o mesmo. Se ela disser que não, até 30 % conta se durar mais de dez segundos, e acima disso não conta | `vigia` |
+| Uma corretora manda um preço sem sentido | Um zero ou um texto não contam. Um salto de mais de 8 % só conta quando o preço seguinte o repetir e outra bolsa disser o mesmo. Se ela disser que não, até 30 % conta se durar mais de dez segundos, e acima disso não conta. Nas velas dela é o mesmo | `vigia`, `dispositivos` |
 | Os preços deixam de chegar | A posição diz de há quanto tempo é o preço. Ao fim de 45 segundos veem-se as velas de um minuto dessa corretora (ou as da Binance, se ela não as der), e os stops e os alvos contam na mesma. Na Kraken há duas ligações: se uma falhar, usa-se a outra | `vigia`, `kraken` |
 | A app esteve fechada, ou o telemóvel no bolso | Ao voltar, veem-se as velas desse tempo, a começar no segundo em que se deixou de olhar. Se a mesma vela tocou no stop e no alvo, conta o stop. Numa ausência de dias as velas são mais largas, menos as do princípio, que são as de um minuto da Binance se a corretora já não as tiver | `vigia` |
+| As velas do que não se viu não vêm | À segunda vez usa-se o preço de agora, e diz-se que é por estimativa. Quando elas vierem, refaz-se esse bocado, mesmo que a posição já tenha fechado: vale o que aconteceu primeiro | `dispositivos` |
 | Dois dispositivos ou dois separadores mexem ao mesmo tempo | Juntam-se os acontecimentos dos dois, e cada um conta uma vez | `avarias` |
+| Muda-se um stop num dispositivo, e é o outro que está a ver o preço | Vale o último que se pôs, mesmo que tenha sido sem rede. O tempo em que só olhou quem ainda não o sabia vê-se outra vez pelas velas | `dispositivos` |
 | O browser não consegue guardar | Diz logo, numa linha no topo, e volta a tentar até conseguir. Há sempre uma segunda cópia, e uma por dia durante uma semana | `avarias`, `abertura` |
 | A app não abre, ou uma versão nova tem um erro | Volta sozinha à última versão que abriu. Se nem assim, mostra as posições que há e o que fazer | `abertura`, `atualizar` |
 | O relógio do dispositivo está errado | A hora certa pergunta-se às bolsas | `vigia` |
@@ -215,6 +217,14 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Quem saiu no stop com a app fechada há mais de três dias não pagava o funding desse tempo, e às vezes pagava-se o de depois de sair.
   - Um stop em direto, com o livro de ordens quase vazio, podia perder mais do que a margem.
   - O aviso de um fecho conta com as duas comissões, a percentagem da margem não salta quando se fecha uma parte, e as comissões de uma posição liquidada são só as que se pagaram.
+- **Posições vigiadas em dois dispositivos** (1.16.3), também da revisão:
+  - Se as velas do que não se viu falhassem ao abrir a app, usava-se o preço de agora e ficava assim: um alvo a que o preço tinha chegado podia passar a stop. Agora refaz-se quando elas vierem.
+  - Um stop mudado no telemóvel sem rede perdia-se se o PC executasse a seguir outra coisa nessa posição. E um que o PC ainda não conhecesse não contava no tempo em que só ele esteve a olhar.
+  - Com a app do PC minimizada, um stop que se tinha afastado no telemóvel podia fechar a posição, se o PC falhasse uns preços e fosse vê-los às velas.
+  - Na Aster, as velas chegam um a três minutos atrasadas: um stop tocado mesmo antes de se abrir a app nunca se via.
+  - Na Kraken, fechar e reabrir a mesma moeda podia usar por um instante o preço antigo, e fazer saltar o stop.
+  - Acertar o relógio do PC com a app aberta deixava uma hora por vigiar em todos os dispositivos.
+  - Se o que está guardado no browser se perdesse, e a segunda cópia demorasse a responder, a app podia escrever por cima dela.
 - **Servidor 2.4.** Para o ter, atualiza o servidor:
   - O bot: nas vendas, comprar de volta se a moeda subir 50 % passa a olhar para o que já há quem ofereça por ela. Olhava para o que custava comprá-la, e com o livro de ordens vazio por uns
     minutos isso dispara sem ela ter subido: teria acontecido à DENT e à TRU, na Kraken, a 17 de abril de 2026.

@@ -66,6 +66,8 @@ export function refazer(p0, eventos) {
   return p;
 }
 
+// O stop e o alvo são os de quem lhes mexeu por último (posto, ver conta.js), e não os da versão mais recente: essa pode ser de quem, sem saber da mudança, só fechou uma parte
+const comOsUltimos = (x, a, b) => { const s = (a.posto || 0) > (b.posto || 0) ? a : b; return x.estado === 'aberta' && (s.posto || 0) > (x.posto || 0) ? { ...x, stop: s.stop, alvo: s.alvo, posto: s.posto, upd: depois(a, b) } : x; };
 export function juntarPosicao(a, b) {
   const x = juntarAcontecimentos(a, b);
   if (x.anulada || !(a.funding || b.funding)) return x;
@@ -82,7 +84,7 @@ function juntarAcontecimentos(a, b) {
   const novo = maisNovo(a, b);
   if (!posicaoBoa(a) || !posicaoBoa(b)) return posicaoBoa(a) === posicaoBoa(b) ? novo : posicaoBoa(a) ? a : b;
   const de = (p) => [...p.eventos, ...(p.sobras || [])], ea = de(a), eb = de(b), ka = new Set(ea.map(chave)), kb = new Set(eb.map(chave)), aTem = [...kb].every((k) => ka.has(k)), bTem = [...ka].every((k) => kb.has(k));
-  if (aTem && bTem) return novo; // aconteceu o mesmo nas duas: só mudou o stop ou o alvo, e vale o último
+  if (aTem && bTem) return comOsUltimos(novo, a, b); // aconteceu o mesmo nas duas: só mudou o stop ou o alvo, e vale o último
   let x = aTem ? a : b;
   if (!aTem && !bTem) {
     // Do mesmo acontecimento nas duas, fica o que foi visto em direto, o primeiro e o que queria fechar mais
@@ -90,7 +92,7 @@ function juntarAcontecimentos(a, b) {
     for (const e of [...ea, ...eb]) { const k = chave(e), t = todos.get(k); if (!t || melhor(e, t)) todos.set(k, e); }
     x = refazer(novo, porOrdem([...todos.values()]));
   }
-  return x === novo ? novo : { ...x, ...(x.estado === 'aberta' ? { stop: novo.stop, alvo: novo.alvo } : {}), upd: depois(a, b) };
+  return comOsUltimos(x === novo ? novo : { ...x, ...(x.estado === 'aberta' ? { stop: novo.stop, alvo: novo.alvo, ...(novo.posto ? { posto: novo.posto } : {}) } : {}), upd: depois(a, b) }, a, b);
 }
 
 // Uma ordem de entrada só entra numa posição. Dois dispositivos que a executem sem saberem um do outro podem pô-la em duas: num reforçou a que lá
@@ -123,7 +125,7 @@ export function umaVezSo(posicoes, ordens) {
 export function juntarOrdem(a, b) {
   if (a.anulada || b.anulada) return juntarPosicao(a, b);
   const espera = (o) => ['pendente', 'fecho', 'stop'].includes(o.estado), novo = maisNovo(a, b);
-  if (espera(a) === espera(b)) return novo;
+  if (espera(a) === espera(b)) { const p = (a.posto || 0) > (b.posto || 0) ? a : b; return espera(a) && (p.posto || 0) > (novo.posto || 0) ? { ...novo, preco: p.preco, posto: p.posto, upd: depois(a, b) } : novo; }
   const x = espera(a) ? b : a;
   return x === novo ? novo : { ...x, upd: depois(a, b) };
 }

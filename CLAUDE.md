@@ -53,6 +53,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   `SEMENTE=5 VOLTAS=500 node testes/vigia.test.mjs` corre outras.
 - `testes/ausencia.test.mjs` faz o mesmo com ausências de dias e meses, com os limites de velas de cada corretora (`SEMENTE=5 CASOS=500`).
 - `testes/saltos.test.mjs` tem um simulador à parte que anda pelo caminho do preço: a app tem de acabar no mesmo sítio, em direto e pelas velas.
+- `testes/palco.mjs` é o palco das provas com mais do que um dispositivo: os módulos verdadeiros da app em cada um, um relógio virtual (um mês passa num instante), uma praça e um GitHub a
+  fingir. `testes/dispositivos.test.mjs` usa-o para o que se muda num enquanto é o outro que está a ver o preço, sem rede, com o relógio errado ou com as velas a falhar.
 - `testes/casos.test.mjs` e `testes/ecra/casos.py` têm os casos em que as coisas não acontecem pela ordem do costume: uma ordem que só chega depois de a posição sair, um alvo que executa
   com a janela aberta, um stop que só se descobre dias depois. Nasceram da revisão de janeiro de 2027.
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
@@ -98,6 +100,10 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   (`js/loja.js`). Escritas à mão, a app instalada e um separador do Chrome apagam-nas uma à outra.
 - Um preço só entra pela vigia (`chegou`, em `js/vigia.js`): é lá que se decide se se pode confiar nele. Um buraco sem preços vê-se pelas velas
   antes de se ligar ao preço de agora, e nada disto pode depender de as outras moedas ou corretoras estarem bem.
+- `posto` é a hora a que se pôs o stop e o alvo de uma posição (ou o preço de uma ordem); o `upd` anda também quando a app executa alguma coisa sozinha. É pelo `posto` que se sabe, ao juntar,
+  quais são os últimos, e a partir de quando é que as velas contam para eles.
+- "Até quando se viu" (`vistos`) só vale para o que quem esteve a ver já sabia: um stop que esse dispositivo ainda não conhecia fica por ver desde que foi posto (`vistosPor`, em `js/loja.js`).
+- O que se executa com um buraco por ver é provisório. Fica em `local.porRefazer` como estava antes, e refaz-se quando as velas vierem (`refazerBuraco`, em `js/conta.js`).
 - Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o
   outro, e só se refazem quando se passa por ali.
 - Num salto do preço, faz-se uma coisa de cada vez, da mais perto para a mais longe (`contra` e `aFavor`, em `js/conta.js`). O direto e as velas passam
@@ -156,6 +162,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Kraken: o browser só consegue falar com ela por ligação em direto (WebSocket). Há duas, a nova (`uws.kraken.com/v2`) e a
   antiga, que fecha a 1 de março de 2027: a app usa a nova, e a antiga só se a nova falhar (`LIGACOES`, em `js/corretoras.js`). Depois dessa
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
+- As velas do preço mark da Aster chegam um a três minutos atrasadas: o fim do buraco vê-se pelas da Binance (`velasDaPosicao`, em `js/vigia.js`).
+- Kraken: um preço que já vinha a caminho ainda chega depois de se largar a moeda. Não se guarda, senão era dado como o de agora da próxima vez que ela se seguisse.
 - Velas: a Hyperliquid só guarda as últimas 5000 de cada tamanho (as de um minuto chegam a três dias e meio) e a OKX dá cem de cada vez. Quem
   procurar o que aconteceu há muito tempo tem de escolher um tamanho que ainda lá chegue (`tamanho`, em `js/vigia.js`).
 - Open interest: a API da Binance só dá 30 dias; o que está para trás vem de um ficheiro por dia (`js/oi-antigo.js`), e em alguns a hora vem

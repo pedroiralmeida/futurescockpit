@@ -68,14 +68,14 @@ for (let r = 0; r < ciclos; r++) {
   let vv = novo(); C.abrirMercado(ordem, livro(100)); let limpo = 0; for (let i = 1; i < passos; i++) { agora = T0 + i * 2000; if (C.posicoes().length) { const antes = L.estado.sim.posicoes[C.posicoes()[0].id].eventos.length; C.avaliar('kraken', 'SOL', px[i]); if (Object.values(L.estado.sim.posicoes)[0].eventos.length > antes) limpo = i; } } const certoFim = resumo();
   // O que a app viu. As velas de um minuto são as do caminho verdadeiro.
   agora = T0; vv = novo(); let falham = false; const minutos = new Map(); px.forEach((p, i) => { const t = Math.floor((T0 + i * 2000) / 60000) * 60, k = minutos.get(t); if (!k) minutos.set(t, { t, o: p, h: p, l: p, c: p, i }); else { k.h = Math.max(k.h, p); k.l = Math.min(k.l, p); k.c = p; } });
-  velas = async (c, m, de, ate) => { if (falham) throw new Error('sem velas'); const l = []; for (let t = Math.floor(de / 60) * 60; t <= ate; t += 60) { const k = minutos.get(t); if (!k) continue; if (t + 60 > ate) { const x = px.slice(k.i, Math.floor((agora - T0) / 2000) + 1); l.push({ t, o: x[0], h: Math.max(...x), l: Math.min(...x), c: x.at(-1) }); } else l.push(k); } return l; };
+  const comecam = new Set(), olhou = [0]; velas = async (c, m, de, ate) => { comecam.add(Math.floor(de / 60)); if (falham) throw new Error('sem velas'); olhou.push((agora - T0) / 2000); const l = []; for (let t = Math.floor(de / 60) * 60; t <= ate; t += 60) { const k = minutos.get(t); if (!k) continue; if (t + 60 > ate) { const x = px.slice(k.i, Math.floor((agora - T0) / 2000) + 1); l.push({ t, o: x[0], h: Math.max(...x), l: Math.min(...x), c: x.at(-1) }); } else l.push(k); } return l; };
   const nasce = () => criarVigia({ contar: () => {}, pedirVelas: velas, livro: async () => null, deFora: async () => px[Math.min(passos - 1, Math.floor((agora - T0) / 2000))], confirmar: async () => {}, sincroniza: () => false });
   let w = nasce(), modo = 'normal', acaba = 0; await w.voltar(); C.abrirMercado(ordem, livro(100));
   for (let i = 1; i < passos; i++) {
     agora = T0 + i * 2000;
     if (i >= acaba) { const x = ao(), sossego = i > passos - 200; if (modo !== 'normal' || sossego || x < 0.985) { if (modo === 'fechada') { contas.marcas.clear(); w = nasce(); w.voltar(); } if (modo !== 'normal') { modo = 'normal'; falham = false; } } else { modo = x < 0.991 ? 'fechada' : x < 0.997 ? 'calada' : 'semVelas'; fora_[modo === 'fechada' ? 'fechou' : modo]++; falham = modo === 'semVelas'; acaba = Math.min(passos - 150, i + Math.floor(entre(5, 700))); } }
     if (modo === 'fechada') continue;
-    if (modo === 'normal' || (modo === 'semVelas' && i % 40 > 20)) { w.chegou('kraken', 'SOL', px[i]); if (ao() < 0.004) { fora_.erradas++; w.chegou('kraken', 'SOL', px[i] * [0, 0.1, 10, 0.88, 1.13, NaN][Math.floor(ao() * 6)]); } }
+    if (modo === 'normal' || (modo === 'semVelas' && i % 40 > 20)) { w.chegou('kraken', 'SOL', px[i]); olhou.push(i); if (ao() < 0.004) { fora_.erradas++; w.chegou('kraken', 'SOL', px[i] * [0, 0.1, 10, 0.88, 1.13, NaN][Math.floor(ao() * 6)]); } }
     if (i % 5 === 0) w.rondar();
     await folga();
   }
@@ -83,7 +83,11 @@ for (let r = 0; r < ciclos; r++) {
   // à parte, quando em direto o salto levou logo tudo.
   const f = resumo(), so = (m) => m.filter((x) => x !== 'stop parcial').join(), mesmos = so(f.motivos) === so(certoFim.motivos), dif = Math.abs(f.sim - certoFim.sim);
   // Numa vela em que o preço tocou dos dois lados, não se sabe qual foi primeiro: conta-se o pior. É a única diferença que pode haver.
-  if (mesmos && dif < 11) iguais++; else if (f.sim < certoFim.sim + 6 && f.motivos.length && f.p.eventos.some((e) => e.estimado)) duvidas++; else maus.push({ r, lado, stop, alvo, app: [f.motivos, f.sim], certo: [certoFim.motivos, certoFim.sim] });
+  // Há toques que a vigia deixa passar de propósito: os que calham em menos de 20 segundos sem preço (BURACO); os que passam o nível por menos de 0,05 % na vela em que um
+  // buraco começa, porque essa já a tinha visto em parte (ver olharParaTras); e os do minuto em que a posição abriu, que podem ter sido antes (cedo, em recuperar)
+  const NIVEL = { stop, alvo, 'alvo parcial': partes[0]?.preco, 'stop parcial': partes[1]?.preco }, curto = (i) => olhou.find((x) => x >= i) > i && (olhou.find((x) => x >= i) - olhou.findLast((x) => x < i)) * 2 <= 20;
+  const deProposito = certoFim.p.eventos.some((e) => { const n = NIVEL[e.motivo], k = minutos.get(Math.floor(e.t / 60000) * 60), ponta = (e.motivo?.startsWith('stop') ? s > 0 : s < 0) ? k.l : k.h; return n && (curto((e.t - T0) / 2000) || (k.i === 0 && !olhou.includes((e.t - T0) / 2000)) || (comecam.has(k.t / 60) && Math.abs(ponta / n - 1) < 0.0005)); });
+  if (mesmos && dif < 11) iguais++; else if (deProposito || f.sim < certoFim.sim + 6 && f.motivos.length && f.p.eventos.some((e) => e.estimado)) duvidas++; else maus.push({ r, lado, stop, alvo, app: [f.motivos, f.sim], certo: [certoFim.motivos, certoFim.sim] });
 }
 certo(`${ciclos} posições com a app a falhar de todas as maneiras: acabaram como se nunca se tivesse deixado de olhar (${iguais} iguais, ${duvidas} em que se contou o pior)`, !maus.length && duvidas < ciclos * 0.12, [iguais, duvidas, maus.slice(0, 3), fora_]);
 

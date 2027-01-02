@@ -45,6 +45,7 @@ class Mundo:
     def __init__(self):
         self.t, self.artigos, self.textos, self.tem_, self.preco, self.largo, self.fora, self.falta = 1797333000.0, [], {}, {c: set() for c in P.ONDE}, {}, {}, set(), 0.0
         self.cobrado, self.sorte, self.livre, self.ditos = {}, random.Random(0), 1e9, []
+        self.atraso = 6  # segundos até o funding de uma hora aparecer
 
     def agora(self):
         return self.t
@@ -75,7 +76,7 @@ class Mundo:
 
     async def funding(self, c, m, de, ate):
         self.cala("funding")
-        return [(t, x) for t, x in self.cobrado.get((c, m), []) if de < t <= ate]
+        return [(t, x) for t, x in self.cobrado.get((c, m), []) if de < t <= min(ate, (self.t - self.atraso) * 1000)]
 
 
 def dono(w, pasta, liga=True):
@@ -309,7 +310,7 @@ async def ao_acaso(semente):
         w.preco[m] = 10 ** s.uniform(-3, 2)
         for c in P.ONDE:
             if s.random() < 0.5:
-                w.tem_[c].add(m); w.cobrado[c, m] = [(int((w.t + 3600 * h) * 1000), s.gauss(0, 0.001)) for h in range(24 * 16)]
+                w.tem_[c].add(m); w.cobrado[c, m] = [((int(w.t) // 3600 + h) * HORA_MS, s.gauss(0, 0.001)) for h in range(24 * 16)]
     b, quando = novo(w), {}
     for _ in range(24 * 14 * 6):
         w.t += 507
@@ -335,7 +336,8 @@ async def ao_acaso(semente):
     ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas())
     for x in b.d["vendas"]:
         ver(f"{nome}: cada venda tem o seu anúncio, dez a trinta minutos antes", any(P.ESPERA <= x["t"] - q <= P.TARDE for q in quando[x["moeda"]]), x)
-        certo = sum(t for q, t in w.cobrado[x["onde"], x["moeda"]] if x["t"] < q <= x["contado"]) * x["qtd"] * x["fecho"]
+        ate = x["contado"] - (w.atraso * 1000 if x["porque"] == "subiu" else 0)  # quando sobe de mais não se espera por nada, nem pelo funding da hora que acabou de dar
+        certo = sum(t for q, t in w.cobrado[x["onde"], x["moeda"]] if x["t"] < q <= ate) * x["qtd"] * x["fecho"]
         ver(f"{nome}: o ganho bate certo", (perto(x["funding"], certo, 1e-7) or x["funding"] == 0) and perto(x["ganho"], x["qtd"] * (x["preco"] - x["fecho"]) + x["funding"] - x["comissao"]) and perto(x["comissao"], x["qtd"] * (x["preco"] + x["fecho"]) * P.TAXAS[x["onde"]]), x, certo)
         ver(f"{nome}: fica seis horas, ou sai porque subiu", x["porque"] == "subiu" and x["fecho"] >= 1.5 * x["preco"] or x["porque"] == "horas" and x["fim"] - x["t"] >= P.FICA, x)
         ver(f"{nome}: a mesma moeda não se repete em dez dias", not any(y is not x and y["moeda"] == x["moeda"] and abs(y["t"] - x["t"]) < P.REPETE for y in b.d["vendas"]))

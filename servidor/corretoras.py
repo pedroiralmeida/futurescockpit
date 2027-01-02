@@ -104,6 +104,16 @@ class Corretora:
         self._regras, self._regras_t = {}, 0.0
         self.por_ver = {}  # ordens de fecho postas por aqui que a corretora ainda não mostrou como "só reduz" (id -> quando)
 
+    async def ler(self, r):
+        """O que veio na resposta. Um erro 5xx, ou uma página no lugar dos dados, costuma vir de quem está à frente da corretora: não diz se o pedido entrou."""
+        try:
+            j = await r.json(content_type=None)
+        except ValueError:
+            j = None
+        if r.status >= 500 or j is None:
+            raise SemResposta(f"A {self.nome} respondeu com o erro {r.status}." if r.status >= 400 else f"A {self.nome} deu uma resposta que não se percebe.")
+        return j
+
     def mercado(self, moeda):
         m = self.mercados.get(moeda)
         if not m:
@@ -172,7 +182,7 @@ class Corretora:
             raise Erro(f"Com esse preço a ordem executava já, a mercado: o preço está em {agora}. Muda o preço da ordem, ou abre a mercado.")
 
     async def abrir(self, o, registar=lambda antes, tinha, quer=None: None):
-        """registar chama-se mesmo antes de a ordem seguir, com o tamanho da posição que já havia e se ela já tinha stop ou alvo: é com isso que o
+        """registar chama-se mesmo antes de a ordem seguir, com o tamanho da posição que já havia e o stop e o alvo que ela tinha: é com isso que o
         servidor sabe, se alguma coisa falhar a meio, que há um stop por pôr. quer: quantas moedas leva uma ordem limite."""
         conta = await self.conta()
         ja = next((p for p in conta["posicoes"] if p["moeda"] == o["moeda"]), None)
@@ -186,7 +196,7 @@ class Corretora:
         elif o["alav"] != round(ja["alav"]):
             o = {**o, "alav": ja["alav"]}  # reforço: fica com a alavancagem que a posição já tem
         # Num reforço, o stop e o alvo que lá estavam têm o tamanho da posição antiga: também se trocam
-        antes, tinha, perdida = ja["qtd"] if ja else 0, bool(ja and (ja.get("stop") or ja.get("alvo"))), False
+        antes, tinha, perdida = ja["qtd"] if ja else 0, {k: ja.get(k) for k in ("stop", "alvo")} if ja else {}, False
         if o["tipo"] == "limite":
             e = self.mercado(o["moeda"]).get("e", 1)
             registar(antes, tinha, float(await self.quantidade(o, o["preco"] * e)) * e)
@@ -206,7 +216,7 @@ class Corretora:
         if not mudou or not p:
             raise SemResposta(f"A {self.nome} {'não respondeu' if perdida else 'aceitou a ordem'}, mas a posição não aparece. Vê em Posições antes de repetires." + (" Se ela ainda entrar, ponho-lhe o stop e o alvo." if o.get("stop") or o.get("alvo") else ""))
         saida = {"entrada": p["entrada"], "posicao": p, "antes": antes}
-        if o.get("stop") or o.get("alvo") or tinha or p["saidas"]:
+        if o.get("stop") or o.get("alvo") or any(tinha.values()) or p["saidas"]:
             for tentativa in range(2):
                 try:
                     # Num reforço fica o que a posição já tinha. Numa posição nova, o que lá estiver é de outra que já fechou, e sai
@@ -420,6 +430,7 @@ class Kraken(Corretora):
     ERROS = {"authenticationError": "A chave ou o segredo não estão certos.", "nonceBelowThreshold": "A Kraken recusou a chave. Cria uma nova só para esta app.",
              "apiLimitExceeded": "Demasiados pedidos seguidos. Espera um bocadinho.", "accountInactive": "A conta de futuros não está ativa.",
              "requiredArgumentMissing": "Falta um dado na ordem.", "permissionDenied": "Esta chave não tem permissão para negociar."}
+    NAO_SABE = ("Server Error", "unknownError")  # falhou lá dentro: a ordem pode ter entrado
 
     def assinar(self, rota, dados):
         """Dados + rota, SHA-256, e depois HMAC-SHA512 com o segredo (que vem em base64)."""
@@ -436,10 +447,11 @@ class Kraken(Corretora):
             except ValueError as e:
                 raise Erro("O segredo não tem o formato de uma chave da Kraken.") from e
         async with self.http.request(metodo, url, headers=cab) as r:
-            j = await r.json(content_type=None)
+            j = await self.ler(r)
         if not isinstance(j, dict) or j.get("result") != "success":
-            e = (j or {}).get("error") or next(iter((j or {}).get("errors") or [{}]), {}).get("message") or f"erro {r.status}"
-            raise Erro(self.ERROS.get(e, f"A Kraken respondeu: {e}."))
+            j = j if isinstance(j, dict) else {}
+            e = j.get("error") or next(iter(j.get("errors") or [{}]), {}).get("message") or f"erro {r.status}"
+            raise (SemResposta if e in self.NAO_SABE else Erro)(self.ERROS.get(e, f"A Kraken respondeu: {e}."))
         return j
 
     async def _ler_regras(self):
@@ -577,7 +589,7 @@ class Bitstamp(Corretora):
             cab["Content-Type"] = tipo
         # sem corpo não pode ir o cabeçalho Content-Type, senão a assinatura não bate certo
         async with self.http.request(metodo, url, headers=cab, data=dados or None, skip_auto_headers=() if tipo else ("Content-Type",)) as r:
-            j = await r.json(content_type=None)
+            j = await self.ler(r)
         if r.status >= 400 or (isinstance(j, dict) and j.get("status") == "error"):
             raise Erro(self._motivo(j, r.status))
         return j
@@ -745,7 +757,10 @@ class Hyperliquid(Corretora):
                 raise Erro("A Hyperliquid pediu para esperar um bocadinho: demasiados pedidos.")
             if r.status >= 400:
                 raise Erro(f"A Hyperliquid respondeu com o erro {r.status}.")
-            return await r.json(content_type=None)
+            try:
+                return await r.json(content_type=None)
+            except ValueError as e:  # uma página no lugar dos dados
+                raise Erro("A Hyperliquid deu uma resposta que não se percebe.") from e
 
     @staticmethod
     def ver(j):

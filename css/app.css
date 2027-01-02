@@ -627,12 +627,15 @@ dialog::backdrop { background: #000b; }
 .aviso { background: var(--aceso); border-radius: 12px; padding: 12px 16px; box-shadow: 0 10px 34px #000c; font-weight: 500; transition: opacity .25s; } .aviso.sai { opacity: 0; }
 .aviso:is(.bom, .mau, .erro)::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 10px; background: var(--short); } .aviso.bom::before { background: var(--long); }
 .aviso button { pointer-events: auto; color: #8ab4ff; font-weight: 600; margin-left: 12px; padding: 4px 6px; }
-/* Com o dedo, tudo o que se toca tem pelo menos 40 px de altura */
+/* Com o dedo, tudo o que se toca tem pelo menos 40 px de altura. Um botão que noutro sítio tenha uma altura só dele (.seg.lado, .r-cab…) tem de estar aqui com o mesmo
+   nome, senão é a outra que ganha */
 @media (pointer: coarse) {
-  .tempos button, .ver, .ferr, .seg button, .abas button, .simples, .perigo, .mini, .i-sim, .r-moeda select, .com-lista select, .p-cab button { min-height: 40px; }
-  .icone { height: 40px; } .fichas button:not(.simples) { min-height: 36px; } .aviso button { min-height: 40px; margin-block: -8px; }
+  .tempos button, .ver, .ferr, .seg button, .seg.lado button, .r-cab .seg button, .q-topo .q-modo button, .abas button, .o-corpo .abas button, .procura .abas button, .simples, .perigo, .mini,
+  .t-botoes .mini, .p-fechar, .corretora, .escolha, .a-juntar, .i-sim, .r-moeda select, .com-lista select, .p-cab button { min-height: 40px; }
+  .icone { height: 40px; } .fichas button:not(.simples), .entrada input, input[type=range] { min-height: 40px; } .aviso button { min-height: 40px; margin-block: -8px; }
   .estrela { width: 36px; } .m-linha { grid-template-columns: 36px minmax(0, 1fr); } .mira { width: 40px; margin-right: -12px; }
   #g-faixa .icone { width: 38px; height: 38px; } .l-roda { width: 40px; height: 40px; margin: -14px -12px -14px -14px; } .l-roda svg { width: 16px; height: 16px; }
-  .maximizar::after { content: ''; position: absolute; inset: -7px; }
+  /* Por cima destes dois passa a linha que se arrasta entre os painéis, e tira-lhes uns píxeis: crescem para baixo */
+  .l-roda { position: relative; } .l-roda::after { content: ''; position: absolute; inset: 0 0 -10px; } .maximizar::after { content: ''; position: absolute; inset: -7px -7px -14px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

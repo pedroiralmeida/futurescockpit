@@ -77,7 +77,7 @@ async def prova(e, p, url):
     if e.movel: await e.toque('#g-abrir .short', 500)
     else: await e.toque(B + ' [role=radio]:has-text("Short")')
     await e.toque(B + ' button:has-text("Limite")'); await pg.fill(B + ' input[aria-label="Preço da ordem limite"]', r(1.02)); await pg.fill(B + ' input[aria-label="Valor da posição"]', '150'); await pg.fill(B + ' input[aria-label="Preço do stop"]', r(1.05))
-    await e.ate("!document.querySelector('#ordem .cta').disabled"); await e.toque(B + ' .cta', 600); await cta(1500); f = k if k.ordens else h; v = postas(); ok(T + 'ordem limite posta na corretora', len(v) == 1 and v[0][0] == 'limite' and perto(v[0][1], 1.02), v)
+    await e.ate("!document.querySelector('#ordem .cta').disabled"); await e.toque(B + ' .cta', 600); await cta(1500); f = k if k.ordens else h; v = postas(); ok(T + 'ordem limite posta na corretora', [x[0] for x in v] == ['limite'] + ['stop'] * (f is h) and perto(v[0][1], 1.02) and perto(v[-1][1], 1.05 if f is h else 1.02), v)  # na Hyperliquid, o stop vai agarrado a ela
     await e.ir('posicoes', 900); await e.foto('real-ordem'); x = '#posicoes button:has-text("Cancelar"):visible'
     if not await pg.locator(x).count(): await e.toque('#posicoes [role=tab]:has-text("Ordens"), #posicoes button:has-text("Ordens")', 500)
     await e.toque(x, 1500); ok(T + 'e cancela-se', not k.ordens and not h.ordens, (k.ordens, h.ordens))

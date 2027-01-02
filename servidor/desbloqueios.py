@@ -47,6 +47,7 @@ class Desbloqueios(Retiradas):
 
     async def volta(self):
         if not (self.anda() or self.abertas()):
+            self.erro = ""
             return
         async with self.trinco:
             await self.acompanhar()
@@ -125,6 +126,8 @@ class Desbloqueios(Retiradas):
                 continue
             x["agora"], x["btc"]["agora"] = meio(l), meio(b)
             subiu, a_mao = px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
+            if (acabou or a_mao) and not subiu and self.cedo():
+                continue
             contou = agora - x["contado"] < CONTAR and not (acabou or subiu or a_mao) or await self.contar(x, agora, px, pb)
             self.acertar(x, px, pb)
             # O funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
@@ -132,12 +135,13 @@ class Desbloqueios(Retiradas):
                 self.acabar(x, "subiu" if subiu else "à mão" if a_mao else "dia", px, pb)
 
     async def contar(self, x, agora, px, pb):
-        """O funding desde a última vez, dos dois lados. Quem vendeu recebe a taxa, e quem comprou paga-a."""
-        fm, fb = await asyncio.gather(*(self.tentar(self.s.funding(x["onde"], m, x["contado"], agora)) for m in (x["moeda"], "BTC")))
+        """O funding dos dois lados, a partir do último que se contou em cada um: o que aparecer atrasado conta-se na vez seguinte. Quem vendeu recebe a taxa, e quem comprou paga-a."""
+        de = x.get("pago") or [x["contado"]] * 2
+        fm, fb = await asyncio.gather(*(self.tentar(self.s.funding(x["onde"], m, t, agora)) for m, t in zip((x["moeda"], "BTC"), de)))
         if fm is False or fb is False:
             return False
         x["funding"] += sum(t for _, t in fm) * x["qtd"] * px - sum(t for _, t in fb) * x["btc"]["qtd"] * pb
-        x["contado"] = agora
+        x["pago"], x["contado"] = [max([d, *(q for q, _ in f)]) for d, f in zip(de, (fm, fb))], agora
         self.k.gravar()
         return True
 

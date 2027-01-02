@@ -77,7 +77,7 @@ async def correr(i, semente, sessoes):
             return ordem.get("reduceOnly") or ordem.get("reduce_only")
         for _ in range(R.randint(5, 14)):
             px, x = f.PX[chave], R.random()
-            if R.random() < 0.22: f.corta = [R.choice([None, "antes", "depois"]) for _ in range(R.randint(1, 3))]
+            if R.random() < 0.22: f.corta = [R.choice([None, "antes", "depois", "pagina"]) for _ in range(R.randint(1, 3))]
             if R.random() < 0.1: f.falhar_stop = R.choice([1, 2, 4, 12])
             if R.random() < 0.08: f.falhar_cancelar = R.randint(1, 2)
             lado = ("long" if qtd() > 0 else "short") if qtd() else R.choice(["long", "short"]); s_ = 1 if lado == "long" else -1; antes, tinha = len(entradas), qtd()

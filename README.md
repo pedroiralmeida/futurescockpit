@@ -97,8 +97,13 @@ retira**. Estas duas usam o dinheiro que os pumps deixam livre, e cada uma pode 
   níveis medem-se na subida que levou à compra, e vão muito para lá de 8. Também se pode escolher +200 % e +500 % certos. Às 08:00 UTC vende as que
   estiverem abaixo de −50 % e as que já tiverem 60 dias.
 - **O travão.** Se a conta cair 25 % desde o máximo, não abre mais nada, nem pumps nem o resto. Se passar um mês sem nenhuma destas moedas dobrar em três dias, deixa só de comprar pumps.
+  "Voltar a comprar" tira-o. O dos pumps só se volta a armar depois de ter havido outra vez algum.
 - **Como foi provado.** O código do bot, tal como está aqui, repetiu dia a dia os preços de outubro de 2025 a dezembro de 2026. Foi com esses meses que a
   regra se escolheu, por isso o que rendeu neles não diz o que vai render: é para isso que serve a conta a fingir.
+- **E conferido.** Em janeiro de 2027, outro programa, feito de novo só a partir das regras, repetiu os mesmos meses com os preços da Aster e deu o mesmo: 3,4 a 3,5 vezes, com uma maior
+  queda de 15 a 17 %. Seis em cada dez apostas perdem, em geral perto de metade do que lá se pôs, e o ganho vem de uma em cada quatro, a que chega ao primeiro alvo. De fevereiro a setembro
+  de 2025, meses que não tinham servido para escolher nada, houve só 27 apostas: +31 % em média, mas sem as três melhores perdia-se. É pouco para dar por certo. E desde 10 de novembro de
+  2026 a conta não faz um máximo novo.
 
 **Antes dos grandes desbloqueios** (`servidor/desbloqueios.py`). Muitas moedas têm datas marcadas em que saem de uma vez as da equipa,
 dos investidores ou dos prémios, e na semana antes o preço costuma cair mais do que o das outras.
@@ -184,6 +189,19 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
 - **O bot no telemóvel com um código só.** "Ligar outro dispositivo" passa a levar também a ligação ao servidor, e o telemóvel lê o código dentro da app. Antes, com a câmara dele, a ligação
   abria no browser que o telemóvel tivesse escolhido, e a conta podia ficar no sítio errado.
 - **Servidor 2.2**: as três coisas na mesma conta. O instalador trata do Tailscale com `--telemovel`. Na aba está o que correr para o atualizar.
+- **Botões maiores no telemóvel** (1.16.1): os do bilhete, das percentagens, dos Resultados, das Hot coins e dos indicadores tinham partes onde o dedo não acertava. Têm todos 40 px.
+- **Conta real** (1.16.1; ainda ninguém a usou): o total no topo somava duas vezes o que as posições abertas estavam a ganhar. E uma rede que não respondesse mostrava a wallet a zero; agora
+  fica o que lá havia, e diz que não respondeu.
+- **Servidor 2.3**, com o que uma revisão a fundo encontrou. Para o ter, atualiza o servidor:
+  - Com dinheiro verdadeiro (ainda ninguém o usou): se, no lugar da resposta da Kraken ou da Bitstamp a uma ordem, viesse uma página de erro, a app dizia que tinha falhado mesmo que a ordem
+    tivesse entrado. Carregar outra vez abria a posição a dobrar, e ao fechar ficavam lá o stop e o alvo. Agora vai ver à corretora o que ficou.
+  - Também com dinheiro verdadeiro: um reforço sem stop no bilhete fica com o da posição. Se o preço chegasse a esse stop enquanto o servidor punha o novo, só fechava a parte antiga, e o
+    reforço ficava aberto sem stop. E o que ainda se estava a tentar pôr numa posição que já fechou não passa para a que se abre a seguir.
+  - O bot: se o preço passasse um alvo sem a venda estar posta, e a venda a mercado falhasse, essa metade ficava à espera do alvo seguinte, ou sem venda nenhuma.
+  - O bot: cortar às 8 horas já não espera pela lista da Binance. Se ela não viesse, não se cortava nada.
+  - O bot: "Voltar a comprar" não servia de nada quando o travão era o de não haver pumps. Voltava a travar na lista seguinte, antes de comprar.
+  - O bot: as contas de cada posição ficam certas também quando o funding aparece uns segundos depois da hora, quando a máquina esteve semanas em baixo, e quando a Aster tira da lista uma moeda
+    das que se vendem aos mil.
 
 ## O que mudou na versão 1.15
 

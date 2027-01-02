@@ -14,7 +14,7 @@ export const quemPaga = (id) => (srv.servidor.info?.corretoras?.[id]?.ambiente =
 export const ativas = () => (real() ? estado.prefs.ativas.filter((id) => srv.ligadas().includes(id)) : estado.prefs.ativas);
 
 const S = () => srv.servidor.contas;
-// O que cada wallet tem mesmo, lido das redes: id -> { USDC, USDT, arbitrum: { USDC, USDT } } (ver ecra-saldos.js). Só conta na conta real.
+// O que cada wallet tem mesmo, lido das redes: id -> { USDC, USDT, arbitrum: { USDC, USDT }, falhas } (ver juntarLeitura, em cadeia.js). Só conta na conta real.
 export const naRede = new Map();
 const tem = (id) => { const x = naRede.get(id); return x ? x.USDC + x.USDT : 0; };
 export const saldo = (id) => (!real() ? sim.saldo(id) : eWallet(id) ? tem(id) : S().saldos[id]?.total ?? 0);
@@ -60,8 +60,8 @@ export function ocupada(id) {
 export const emAberto = (id) => posicoes().filter((p) => p.corretora === id).reduce((s, p) => s + (ganho(p)?.bruto ?? 0), 0);
 // Todas as contas: as corretoras em uso, as que já não se usam mas ainda têm dinheiro, e as wallets
 export const todas = () => { const a = ativas(); return [...a, ...IDS.filter((id) => !a.includes(id) && saldo(id) > 0.5), ...wallets().map((w) => w.id)]; };
-// Tudo o que há nelas, com o que as posições abertas estão a ganhar ou a perder
-export const total = () => todas().reduce((s, id) => s + saldo(id) + (eWallet(id) ? 0 : emAberto(id)), 0);
+// Tudo o que há nelas, com o que as posições abertas estão a ganhar ou a perder. O que uma corretora verdadeira diz já o traz; o saldo simulado não.
+export const total = () => todas().reduce((s, id) => s + saldo(id) + (real() || eWallet(id) ? 0 : emAberto(id)), 0);
 
 // Para a ordem sair mais depressa: preparar, ao abrir a janela dela (devolve quem larga o que se pediu); adiantar, quando o dedo toca no botão. Na conta
 // real não é preciso, é o servidor que fala com a corretora.

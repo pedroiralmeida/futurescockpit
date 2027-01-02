@@ -34,7 +34,7 @@ Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão nã
 "Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.2).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.3).
 
 ## Experimentar no próprio PC
 
@@ -88,7 +88,8 @@ Por dentro: `POST /api/posicoes/stop-parcial`, com os mesmos campos do fecho a l
 Desde a versão 1.3. Uma resposta que não chega não quer dizer que a ordem não entrou, e é aí que se perde dinheiro: uma posição sem stop, ou a
 mesma ordem duas vezes.
 
-- **A corretora não responde a uma ordem.** O servidor vai ver à conta se ela entrou, e só depois diz alguma coisa. Se entrou, põe o stop e o alvo.
+- **A corretora não responde a uma ordem.** O servidor vai ver à conta se ela entrou, e só depois diz alguma coisa. Se entrou, põe o stop e o alvo. Uma
+  página de erro no lugar da resposta conta como não ter respondido (desde a versão 2.3).
 - **O stop não entra.** Fica escrito no ficheiro que ele falta, e o servidor tenta outra vez de poucos em poucos segundos até ficar. A app mostra-o
   no topo. Se entretanto o preço já tiver passado o stop, fecha a posição a mercado.
 - **O servidor vai abaixo** entre a ordem e o stop: ao voltar, lê o ficheiro e põe-no.
@@ -114,6 +115,7 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
   com os da Binance.
 - A lista do dia faz-se às 08:00 UTC e leva uns dois minutos: pede os dados devagar, para não tirar a vez a outros programas teus na mesma máquina. Se a máquina estiver desligada a essa hora, faz-se quando ela voltar. De dias em baixo
   recupera o que aconteceu às vendas postas, pelas velas; as compras desses dias perdem-se.
+- Se a Binance não der a lista, insiste, e à terceira avisa. Cortar as que caíram de mais e as que fizeram 60 dias não depende dela: faz-se na mesma.
 - O que está a meio fica escrito antes de cada ordem seguir. Se uma resposta se perder, ou a máquina for abaixo, vai ver o que ficou antes de repetir.
 - Além dos pumps, vende a descoberto as moedas que a Binance retira e as que vão ter um grande desbloqueio. Desde a versão 2.2 fazem parte dele: andam quando ele está ligado, na mesma conta, e cada
   uma pode desligar-se à parte. Quem vem de uma versão anterior fica com as duas ligadas, e o que elas tinham ganho passa para a conta do bot.
@@ -160,7 +162,8 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
   acontece quando elas falham a meio de uma ordem está em `testes/teste_avarias.py`, e em `testes/teste_acaso.py`, com sessões ao acaso.
   A app também foi experimentada com este servidor e essas corretoras, do ligar ao fechar de uma posição (`testes/ecra/real.py`).
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
-  cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Falta vê-lo a ler os dados da Binance (só foi visto em direto com os da Aster) e a entregar um aviso num telemóvel.
+  cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Foi visto em direto
+  a fazer a lista com os dados da Binance, e a comprar e vender a fingir nos livros da Aster, da Hyperliquid e da Kraken. Falta vê-lo a entregar um aviso num telemóvel.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem
@@ -173,5 +176,7 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
   cancela ele as que ficarem sem posição.
 - Também não ficou confirmado, na Kraken e na Bitstamp, o que acontece a um stop maior do que a posição que restou depois de
   uma ordem de fecho executar. Por ser uma ordem que só reduz deve fechar só o que resta, mas confirma-o com um valor pequeno.
+- O total da conta que a Kraken e a Hyperliquid dizem já traz o que as posições abertas estão a ganhar ou a perder, e a app conta com isso. O da Bitstamp (`account_margin`) deve
+  ser igual, mas não ficou confirmado.
 - **Ainda não foi usado com uma conta verdadeira.** Começa pelo valor mínimo e confirma no site da corretora que a posição, o stop,
   o alvo e as ordens de fecho ficaram como a app diz.

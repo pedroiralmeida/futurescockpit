@@ -32,6 +32,10 @@ agora += 60000; await srv.lerContas(); certo('  a hora continua a ser a da últi
 let soltar; responder = (r, c, n) => (n === 1 ? new Promise((ok) => { soltar = () => ok(J(conta({ posicoes: [] }))); }) : J(conta({ posicoes: [P('kraken', 'SOL')] }))); pedidos = []; const lenta = srv.lerContas(); await srv.lerContas(); soltar(); await lenta; certo('uma leitura atrasada não apaga uma mais recente', contas.posicoes().length === 1);
 responder = () => cai(); await srv.lerContas(); certo('servidor em baixo: fica o que se sabia, com o erro à vista', contas.posicoes().length === 1 && /Não consegui chegar/.test(srv.servidor.erro));
 
+console.log('O total da conta');
+responder = () => J(conta({ posicoes: [P('kraken', 'SOL', { entrada: 100, marca: 120, qtd: 5 })] })); await srv.lerContas(); // ganha 100 $, que já estão dentro dos 1000 que a Kraken diz
+certo('o que a corretora diz já traz o ganho em aberto: não se soma outra vez', contas.emAberto('kraken') === 100 && contas.total() === 1500, [contas.emAberto('kraken'), contas.total()]);
+
 console.log('Mudar um stop parcial');
 srv.servidor.info = { versao: '1.3' }; const o = { id: 's1', tipo: 'stop', corretora: 'kraken', moeda: 'SOL', lado: 'long', preco: 96, qtd: 2.5 };
 limpar(); responder = (r, c, n) => (r === '/conta' ? J(conta()) : r === '/posicoes/stop-parcial' && n === 1 ? J({ detail: 'O preço não é válido' }, 400) : J({})); e = await erro(srv.mudarSaida(P('kraken', 'SOL'), o, 98)); let ps = pedidos.filter((x) => x.rota === '/posicoes/stop-parcial').map((x) => x.corpo.preco); certo('o novo não entra: volta a pôr o antigo', ps.join() === '98,96' && /continua posto/.test(e), [ps, e]);

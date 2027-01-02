@@ -73,6 +73,8 @@ class Aster:
                     erro = Erro("A Aster pediu para esperar: demasiados pedidos." if r.status < 500 else f"A Aster respondeu com o erro {r.status}.")
             except REDE as e:
                 erro = e
+            except ValueError:  # uma página no lugar dos dados
+                erro = Erro("A Aster deu uma resposta que não se percebe.")
             if tentativa < 2:
                 await asyncio.sleep(1 + 3 * tentativa)
         raise erro
@@ -123,12 +125,18 @@ def separar(base):
     return (base[m.end():], {"1M": 1_000_000}.get(m[1]) or int(m[1])) if m else (base, 1)
 
 
+def vale(simbolo):
+    """Quantas moedas vale uma unidade deste mercado. Lê-se no nome: a Aster pode tirar da lista um mercado onde ainda há uma posição, e aí já não há onde o perguntar."""
+    return separar(simbolo.removesuffix("USDT"))[1]
+
+
 class AsterAFingir(Corretora):
     id, nome = "aster", "Aster"
     a_fingir = True
     TAXAS = {"taker": 0.0004, "maker": 0.0}  # há mercados que pagam mais: ver tk, em dados/mercados.json
     PIOR = 0.03  # uma ordem a mercado não anda no livro mais do que isto
     VELHA = 45  # de quantos em quantos segundos se vai ver às velas se o preço chegou às ordens
+    GUARDA = 1500  # dos movimentos já lidos, quantos ficam no ficheiro
 
     def __init__(self, publica, pasta, capital=1000.0):
         super().__init__(publica.http, {})
@@ -171,16 +179,18 @@ class AsterAFingir(Corretora):
         await self.em_dia()
         d, marcas, pos = self.c.d, await self.marcas(), []
         for s, p in d["posicoes"].items():
-            m = self.mercados.get(self.moedas.get(s), {"e": 1})
-            q, px, moeda = float(p["qtd"]), marcas.get(s) or p["ultimo"], p["moeda"]
-            pos.append({"id": f"{self.id}:{moeda}", "corretora": self.id, "moeda": moeda, "lado": "long", "qtd": q * m["e"], "qtd_mercado": q, "entrada": p["entrada"] / m["e"], "alav": p["alav"],
-                        "margem": p["margem"], "stop": None, "alvo": None, "saidas": [], "marca": px / m["e"], "ganho": q * (px - p["entrada"])})
+            q, px, moeda, e = float(p["qtd"]), marcas.get(s) or p["ultimo"], p["moeda"], vale(s)
+            pos.append({"id": f"{self.id}:{moeda}", "corretora": self.id, "moeda": moeda, "lado": "long", "qtd": q * e, "qtd_mercado": q, "entrada": p["entrada"] / e, "alav": p["alav"],
+                        "margem": p["margem"], "stop": None, "alvo": None, "saidas": [], "marca": px / e, "ganho": q * (px - p["entrada"])})
         return {"saldo": self.saldo(), "posicoes": pos,
                 "ordens": [{**fecho(self.id, o["id"], o["moeda"], "long", o["preco"], float(o["qtd"]), o["e"], o["criada"]), "pedido": o["pedido"]} for o in d["ordens"]], "sobras": {}}
 
     async def movimentos(self, depois=0):
-        """O que mexeu na conta: compras, vendas e funding, por ordem. 'depois': o número do último que já se conhece."""
-        return [m for m in self.c.d["movimentos"] if m["n"] > depois]
+        """O que mexeu na conta: compras, vendas e funding, por ordem. 'depois': o número do último que já se conhece. Só se deitam fora os que já se leram: depois de
+        a máquina estar semanas em baixo são milhares de uma vez, e as vendas perdiam-se no meio do funding."""
+        l = self.c.d["movimentos"]
+        del l[:max(0, sum(m["n"] <= depois for m in l) - self.GUARDA)]
+        return [m for m in l if m["n"] > depois]
 
     async def negocio(self, pedido):
         """O que se comprou ou vendeu com esta identificação, ou None: é assim que se sabe se uma ordem sem resposta chegou a entrar."""
@@ -216,7 +226,7 @@ class AsterAFingir(Corretora):
                 tinha = Decimal(p["qtd"])
                 p.update(entrada=(float(tinha) * p["entrada"] + custo) / float(tinha + q), qtd=str(tinha + q), margem=p["margem"] + custo / alav)
             else:
-                self.c.d["posicoes"][s] = {"moeda": o["moeda"], "qtd": str(q), "entrada": custo / float(q), "alav": alav, "margem": custo / alav, "desde": t, "visto": t, "ultimo": livro[0][0]}
+                self.c.d["posicoes"][s] = {"moeda": o["moeda"], "qtd": str(q), "entrada": custo / float(q), "alav": alav, "margem": custo / alav, "desde": t, "visto": t, "pago": t, "ultimo": livro[0][0]}
             self.c.d["dinheiro"] -= taxa
             self.anotar("compra", s, o["moeda"], t, float(q), custo / float(q), taxa, 0.0, o["pedido"])
             self.c.gravar()
@@ -276,10 +286,9 @@ class AsterAFingir(Corretora):
         return feito, valor * float(feito) / bruto if bruto > 0 else 0.0
 
     def anotar(self, tipo, s, moeda, t, qtd, preco, comissao, ganho, pedido=None):
-        e = self.mercados.get(moeda, {}).get("e", 1)
+        e = vale(s)
         self.c.d["n"] += 1
         self.c.d["movimentos"].append({"n": self.c.d["n"], "t": t, "tipo": tipo, "moeda": moeda, "qtd": qtd * e, "preco": preco / e, "comissao": comissao, "ganho": ganho, "pedido": pedido})
-        del self.c.d["movimentos"][:-1500]
 
     def saiu(self, s, q, px, taxa, t, pedido):
         """Uma venda executada: mexe na posição e no dinheiro. A última leva com ela as ordens que ainda lá estivessem."""
@@ -329,7 +338,10 @@ class AsterAFingir(Corretora):
             try:
                 velas = [(k, HORA_MS) for k in await self.pub.velas(s, "1h", de - de % HORA_MS, corte)] if corte > de else []
                 velas += [(k, MIN) for k in await self.pub.velas(s, "1m", max(de, corte), agora)]
-                cobrado = await self.pub.funding(s, p["visto"] + 1, agora) if agora // HORA_MS > p["visto"] // HORA_MS else []
+                # O funding só aparece uns segundos depois da hora (1 a 6, medidos a 2/1/2027). Por isso pergunta-se mais do que uma vez, e sempre a partir do último que se
+                # cobrou: a partir da última vez que se olhou, um que ainda não lá estivesse nunca mais se cobrava
+                ha = agora % HORA_MS < 10 * MIN or agora // HORA_MS > p["visto"] // HORA_MS
+                cobrado = await self.pub.funding(s, p.get("pago", p["visto"]) + 1, agora) if ha else []
             except Erro:
                 if not acabou:
                     raise
@@ -338,6 +350,7 @@ class AsterAFingir(Corretora):
 
     def acertar_posicao(self, s, velas, cobrado, acabou, agora):
         p = self.c.d["posicoes"][s]
+        p.setdefault("pago", p["visto"])  # uma posição de um servidor anterior ao 2.3
         for (t, o, h, _, c, _), dura in velas:
             while cobrado and cobrado[0][0] < t + dura:
                 quando, taxa = cobrado.pop(0)
@@ -360,5 +373,5 @@ class AsterAFingir(Corretora):
     def pagar(self, s, p, quando, taxa, px):
         valor = -taxa * float(p["qtd"]) * px
         self.c.d["dinheiro"] += valor
-        p["visto"] = max(p["visto"], quando)
+        p["pago"] = max(p["pago"], quando)
         self.anotar("funding", s, p["moeda"], quando, float(p["qtd"]), px, 0.0, valor)

@@ -6,7 +6,6 @@ const REDES = {
   base: { nome: 'Base', nos: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com'], USDC: ['0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', 6], USDT: ['0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', 6] },
   bnb: { nome: 'BNB Chain', nos: ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'], USDC: ['0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d', 18], USDT: ['0x55d398326f99059fF775485246999027B3197955', 18] },
 };
-export const nomeRede = (r) => REDES[r].nome;
 
 async function perguntar(nos, contrato, endereco) {
   let erro;
@@ -32,6 +31,13 @@ export async function saldosDe(endereco) {
     } catch { falhas.push(rede); }
   }));
   return { saldos, falhas };
+}
+// O que se fica a saber de uma wallet depois de a ler. antes: o que já se sabia. De uma rede que não respondeu fica o que lá havia: um zero parecia dinheiro que
+// tinha desaparecido. falhas: os nomes das que não responderam.
+export function juntarLeitura(antes, { saldos, falhas }) {
+  const redes = { ...saldos, ...Object.fromEntries(falhas.filter((r) => antes?.redes[r]).map((r) => [r, antes.redes[r]])) };
+  const soma = (m) => Object.values(redes).reduce((s, x) => s + x[m], 0);
+  return { USDC: soma('USDC'), USDT: soma('USDT'), arbitrum: redes.arbitrum, redes, falhas: falhas.map((r) => REDES[r].nome) };
 }
 
 // ---------- Endereços ----------

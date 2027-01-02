@@ -46,8 +46,9 @@ export function ecraSaldos(raiz, { caixa }) {
       const n = linhas.get(id), s = contas.saldo(id), w = eWallet(id), ps = contas.posicoes().filter((p) => p.corretora === id), a = w ? 0 : contas.emAberto(id), presa = Math.max(0, s - contas.livre(id)), parte = soma > 0 ? Math.max(0, s) / soma : 0;
       if (!n) return;
       por(n.nome, nomeConta(id)); if (n.k !== k) { n.k = k; n.ponto.style.background = TONS[k % TONS.length]; }
-      const cada = w && ['USDC', 'USDT'].map((m) => [m, contas.real() ? contas.naRede.get(id)?.[m] ?? 0 : sim.saldoMoeda(id, m)]).filter(([, x]) => x > 0.005);
-      por(n.nota, w ? [cada.length ? cada.map(([m, x]) => `${num(x, 2)} ${m}`).join(' + ') : 'vazia', curtoEndereco(enderecoDe(id))].filter(Boolean).join(', ') : [ps.length ? plural(ps.length, 'posição', 'posições') : emUso.includes(id) ? '' : 'já não está em uso', CORRETORAS[id].ue ? 'regulada na UE' : 'sem regulação na UE'].filter(Boolean).join(', '));
+      const lida = w && contas.real() && contas.naRede.get(id), cada = w && ['USDC', 'USDT'].map((m) => [m, contas.real() ? lida?.[m] ?? 0 : sim.saldoMoeda(id, m)]).filter(([, x]) => x > 0.005);
+      const falta = !w || !contas.real() ? '' : !enderecoDe(id) ? 'sem endereço' : !lida ? 'a ler as redes' : lida.falhas.length ? `sem resposta da ${lida.falhas.join(' e da ')}` : '';
+      por(n.nota, w ? [cada.length ? cada.map(([m, x]) => `${num(x, 2)} ${m}`).join(' + ') : falta ? '' : 'vazia', falta, curtoEndereco(enderecoDe(id))].filter(Boolean).join(', ') : [ps.length ? plural(ps.length, 'posição', 'posições') : emUso.includes(id) ? '' : 'já não está em uso', CORRETORAS[id].ue ? 'regulada na UE' : 'sem regulação na UE'].filter(Boolean).join(', '));
       por(n.saldo, dolar(s)); por(n.parte, soma > 0 ? pct(parte, 0) : ''); por(n.livre2, w || presa < 0.005 ? '' : `${dolar(contas.livre(id))} livres`);
       por(n.livre, dolar(contas.livre(id))); por(n.margem, w ? '–' : dolar(presa)); por(n.aberto, w || !ps.length ? '–' : dolarSinal(a), a > 0.005 ? 'long' : a < -0.005 ? 'short' : '');
       por(n.taxas, w || contas.real() ? '–' : dolar(sim.comissoesDe(id)));
@@ -110,11 +111,8 @@ export function ecraSaldos(raiz, { caixa }) {
   async function lerRede(ja) {
     if (!contas.real() || (!ja && Date.now() < lerRedeDepois)) return;
     lerRedeDepois = Date.now() + 60000;
-    const { saldosDe } = await import('./cadeia.js');
-    await Promise.all(wallets().filter((w) => w.endereco).map(async (w) => {
-      const { saldos } = await saldosDe(w.endereco), soma = (m) => Object.values(saldos).reduce((s, x) => s + x[m], 0);
-      contas.naRede.set(w.id, { USDC: soma('USDC'), USDT: soma('USDT'), arbitrum: saldos.arbitrum });
-    }));
+    const { saldosDe, juntarLeitura } = await import('./cadeia.js');
+    await Promise.all(wallets().filter((w) => w.endereco).map(async (w) => { const x = await saldosDe(w.endereco); contas.naRede.set(w.id, juntarLeitura(contas.naRede.get(w.id), x)); }));
     numeros();
   }
 

@@ -70,7 +70,7 @@ async def cuidados():
         w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + faltam, "XPL", 0.6)]); await b.volta(); ver(f"ligado a {faltam} dias: {'ainda' if vende else 'já não'} vende", bool(b.abertas()) is vende)
     w = mundo({"aster": {"XPL"}}, XPL=1.0); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.preco["XPL"] = 1.49; await passa(w, b, 0.2); ver("sobe 49 %: aguenta", x["estado"] == "aberta"); w.preco["XPL"] = 1.51; await passa(w, b, 0.1); ver("sobe 50 %: fecha os dois lados", x["porque"] == "subiu" and -0.54 < x["ganho"] / x["valor"] < -0.5, x)
     # O funding, dos dois lados e com o sinal certo
-    w = mundo({"aster": {"XPL"}}, XPL=2.0); w.cobrado = {("aster", "XPL"): [(int(w.t * 1000) + k * 8 * HORA_MS, 0.001) for k in range(-3, 30)], ("aster", "BTC"): [(int(w.t * 1000) + k * 8 * HORA_MS, 0.0001) for k in range(-3, 30)]}; b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await passa(w, b, 24 * 7 + 1, 1800); x = b.d["vendas"][0]
+    w = mundo({"aster": {"XPL"}}, XPL=2.0); w.cobrado = {("aster", "XPL"): [(HOJE * DIA_MS + k * 8 * HORA_MS, 0.001) for k in range(-3, 30)], ("aster", "BTC"): [(HOJE * DIA_MS + k * 8 * HORA_MS, 0.0001) for k in range(-3, 30)]}; b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await passa(w, b, 24 * 7 + 1, 1800); x = b.d["vendas"][0]
     n = sum(x["t"] < q <= x["contado"] for q, _ in w.cobrado["aster", "XPL"]); ver("quem vendeu a moeda recebe, e quem comprou a Bitcoin paga", x["estado"] == "fechada" and n == 21 and perto(x["funding"], n * (0.001 * x["qtd"] * 2.002 - 0.0001 * x["btc"]["qtd"] * 79920)), (n, x))
     # O que falha
     w = mundo({"aster": {"XPL"}, "kraken": {"XPL"}}); w.fora = {"aster"}; b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); ver("com a Aster calada, vai à Kraken", b.abertas()[0]["onde"] == "kraken")
@@ -104,7 +104,7 @@ async def ao_acaso(semente, parado):
         w.preco[m] = w.preco.get(m) or 10 ** s.uniform(-3, 2)
         for c in ONDE:
             if m == "BTC" or s.random() < 0.6:
-                w.tem_[c].add(m); w.cobrado[c, m] = [(int(w.t * 1000) + h * HORA_MS, s.gauss(0, 0.0005)) for h in range(0, 24 * 110, 8 if c == "aster" else 1)]
+                w.tem_[c].add(m); w.cobrado[c, m] = [(HOJE * DIA_MS + h * HORA_MS, s.gauss(0, 0.0005)) for h in range(0, 24 * 110, 8 if c == "aster" else 1)]
     datas = sorted({(HOJE + s.randint(3, 85), m, round(s.uniform(0.1, 1), 2)) for m in nomes for _ in range(2)}); b = novo(w, datas)
     for _ in range(24 * 95):
         w.t += 3600

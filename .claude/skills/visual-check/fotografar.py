@@ -25,23 +25,6 @@ from base import FOTOS, correr, ok, posicao
 from bolsas import Bolsas
 base.REDE += ('Failed to fetch',)  # uma bolsa que não responde a esta máquina não é um erro do visual
 
-# O que se vê mesmo, e está fora das regras: a sair do ecrã pela direita, ou pequeno demais para um dedo
-MEDIDAS = """movel => {
-  const visto = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width && r.height && s.visibility === 'visible' && +s.opacity > .05 && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth; };
-  const desliza = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) return true; return false; };
-  const nome = (e) => (e.getAttribute('aria-label') || e.innerText || e.title || e.className || e.tagName).toString().trim().split('\\n')[0].slice(0, 30);
-  const m = { largo: document.documentElement.scrollWidth - innerWidth, fora: [], pequenos: [] };
-  for (const e of document.querySelectorAll('body *')) { if (!visto(e)) continue; const r = e.getBoundingClientRect(); if (r.right > innerWidth + 1 && !desliza(e)) m.fora.push(`${nome(e)} (+${Math.round(r.right - innerWidth)})`); }
-  // Conta onde o dedo acerta, e não o que se vê: um botão pequeno pode ter uma margem à volta, e uma caixa de escolher tem o nome dela. As ligações no meio de um texto ficam de fora
-  const acerta = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t) || t.closest('label')?.control === e); };
-  if (movel) for (const e of document.querySelectorAll('button, a[href], select, input:not([type=hidden])')) {
-    if (!visto(e) || getComputedStyle(e).display === 'inline') continue;
-    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (!acerta(e, x, y)) continue; // está por baixo de outra coisa
-    let alto = 1; for (const s of [-1, 1]) for (let d = 1; d <= 24; d++) { const v = y + s * d; if (v < 0 || v >= innerHeight) { alto += 24 - d; break; } if (!acerta(e, x, v)) break; alto++; }
-    if (alto < 39) m.pequenos.push(`${nome(e)} (${alto})`);
-  }
-  return m; }"""
-
 def semear(s, px):
     from time import time
     t = int(time() * 1000); ps = [posicao('a1', A.moeda, 'long', 'hyperliquid', 3, 500, px * .99, t, stop=px * .96, alvo=px * 1.04), posicao('a2', A.moeda, 'short', 'kraken', 5, 300, px * .995, t, stop=px * 1.03)]
@@ -56,7 +39,7 @@ async def prova(e, p, url):
         else: await e.ir(q, 2500)
         for s in A.tocar: await e.toque(s, 700)
         for x in A.js: print(f'  {x[:60]} =', json.dumps(await e.pg.evaluate(x), ensure_ascii=False)[:1500])
-        await e.foto(q); m = await e.pg.evaluate(MEDIDAS, e.movel); print(f'  {q}: {os.path.join(FOTOS, f"{q}-{e.nome}.png")}')
+        await e.foto(q); m = await e.medidas(); print(f'  {q}: {os.path.join(FOTOS, f"{q}-{e.nome}.png")}')
         ok(f'{e.nome}: {q} cabe na largura do ecrã', m['largo'] <= 0 and not m['fora'], (m['largo'], m['fora'][:8]))
         if e.movel: ok(f'{e.nome}: {q}, botões com 40 px de altura', not m['pequenos'], ', '.join(m['pequenos'][:14]))
     await e.fechar()

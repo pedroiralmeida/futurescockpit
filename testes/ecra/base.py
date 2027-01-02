@@ -17,7 +17,7 @@ URL = next((a for a in _args if a.startswith('http')), None)
 QUAIS = [a for a in _args if a in ('pc', 'tel')] or ['pc', 'tel']
 ESTADO, LOCAL = 'futurescockpit.estado.v1', 'futurescockpit.local.v1'
 # O que as bolsas respondem quando um pedido não passa (sítio onde se corre a prova, limite de pedidos): não é culpa da app
-REDE = ('fapi', 'bybit', 'bitstamp', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker', 'blocked by CORS', 'WebSocket connection to', 'willReadFrequently')
+REDE = ('fapi', 'bybit', 'bitstamp', 'Okx', 'ERR_FAILED', 'ERR_TUNNEL', '429', '451', '403', 'closed before', 'Ping received', 'Failed to load resource', 'Service Worker', 'blocked by CORS', 'WebSocket connection to', 'willReadFrequently')
 
 falhas = []
 def ok(nome, bem, extra=''):
@@ -44,6 +44,26 @@ async def com_grafico(c):
         x = await r.fetch(); t = await x.text(); m = 'const pegas = new Pegas(grafico);'; assert m in t
         await r.fulfill(response=x, body=t.replace(m, m + 'globalThis.__g = grafico;'))
     await c.route('**/js/main.js*', troca)
+
+# O que se vê mesmo, e está fora das regras do visual (CLAUDE.md): a sair do ecrã pela direita, ou pequeno demais para um dedo
+MEDIDAS = """movel => {
+  const visto = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width && r.height && s.visibility === 'visible' && +s.opacity > .05 && r.bottom > 0 && r.top < innerHeight && r.left < innerWidth; };
+  const desliza = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowX)) return true; return false; };
+  const nome = (e) => (e.getAttribute('aria-label') || e.innerText || e.title || e.className || e.tagName).toString().trim().split('\\n')[0].slice(0, 30);
+  const m = { largo: document.documentElement.scrollWidth - innerWidth, fora: [], pequenos: [] };
+  for (const e of document.querySelectorAll('body *')) { if (!visto(e)) continue; const r = e.getBoundingClientRect(); if (r.right > innerWidth + 1 && !desliza(e)) m.fora.push(`${nome(e)} (+${Math.round(r.right - innerWidth)})`); }
+  // Conta onde o dedo acerta, e não o que se vê: um botão pequeno pode ter uma margem à volta, e uma caixa de escolher tem o nome dela. As ligações no meio de um texto ficam de fora
+  const acerta = (e, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t) || t.closest('label')?.control === e); };
+  // Por trás de uma barra que fica sempre à vista, ou fora da parte do ecrã que desliza, está só por deslizar
+  const preso = (t, e, v) => { for (let p = t; p && !p.contains(e); p = p.parentElement) if (/sticky|fixed/.test(getComputedStyle(p).position)) return true;
+    for (let p = e.parentElement; p; p = p.parentElement) { const r = p.getBoundingClientRect(); if (/auto|scroll/.test(getComputedStyle(p).overflowY) && (v < r.top + 1 || v > r.bottom - 1)) return true; } return false; };
+  if (movel) for (const e of document.querySelectorAll('button, a[href], select, input:not([type=hidden])')) {
+    if (!visto(e) || getComputedStyle(e).display === 'inline' || e.closest('.pega-caixa')) continue; // as etiquetas do gráfico encostam-se umas às outras quando os preços são quase iguais
+    const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; if (!acerta(e, x, y)) continue; // está por baixo de outra coisa
+    let alto = 1; for (const s of [-1, 1]) for (let d = 1; d <= 40; d++) { const v = y + s * d; if (v < 0 || v >= innerHeight || preso(document.elementFromPoint(x, v), e, v)) { alto += Math.max(0, 24 - d); break; } if (!acerta(e, x, v)) break; alto++; }
+    if (alto < 39) m.pequenos.push(`${nome(e)} (${alto})`);
+  }
+  return m; }"""
 
 class Ecra:
     """Uma janela com a app aberta."""
@@ -108,6 +128,7 @@ class Ecra:
     async def txt(self, sel):
         l = self.pg.locator(sel).first
         return junto(await l.inner_text()) if await l.count() else ''
+    async def medidas(self): return await self.pg.evaluate(MEDIDAS, self.movel)  # { largo, fora, pequenos }
     async def foto(self, nome): await self.pg.screenshot(path=os.path.join(FOTOS, f'{nome}-{self.nome}.png'))
     async def caixa(self, sel):
         b = await self.pg.locator(sel).first.bounding_box(); return b['x'], b['y'], b['width'], b['height']

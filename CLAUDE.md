@@ -76,7 +76,7 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   lá estão, com a escolha na linha de cima (Moedas tem as Hot coins e Em alta; Posições tem os Resultados). `testes/ecra/abas.py` confere a folga.
 - Alturas do ecrã em `%` ou `svh`, nunca em `vh`, `lvh` ou `dvh`: ao abrir a app instalada, o Chrome do Android conta às vezes com a barra de endereço
   que ela não tem, e a barra das abas ficava por baixo do ecrã.
-- Telemóvel abaixo dos 1080 px de largura. Botões com pelo menos 40 px. O botão de voltar desfaz sempre o último passo: o que se abre por
+- Telemóvel abaixo dos 1080 px de largura. Botões com pelo menos 40 px, medidos onde o dedo acerta (`testes/ecra/dedo.py`). O botão de voltar desfaz sempre o último passo: o que se abre por
   cima tem de entrar em `aberto()` e em `repor()`, no `js/main.js`.
 - O que se escreve a cada preço que chega passa por `por`, `porClasse`, `porAtributo` e `porFilhos` (`js/util.js`), que só mexem na página quando
   muda alguma coisa. Nada de ler medidas da página (`clientWidth`, `getBoundingClientRect`) nesse caminho.
@@ -104,7 +104,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   acontecimentos (`js/registos.js`), nunca escolher uma das versões inteiras. Uma ordem de entrada conta numa posição só, mesmo que dois dispositivos a
   tenham posto em posições diferentes (`umaVezSo`).
 - As horas que se guardam são `agora()`, de `js/hora.js`, e não `Date.now()`: o relógio do dispositivo pode estar errado.
-- No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. O que está a meio fica escrito no ficheiro antes de a ordem seguir.
+- No servidor, uma resposta que não veio não é um não: vai-se ver o que ficou. Um erro 5xx, ou uma página no lugar dos dados, é o mesmo (`ler`, em `servidor/corretoras.py`).
+  O que está a meio fica escrito no ficheiro antes de a ordem seguir.
   O que falta pôr está em `espera`, e é de cada ordem: antes de tocar numa posição, põe-se em dia o que lá estiver (`em_dia`, em `servidor/servidor.py`).
 - Nem a app nem o servidor têm maneira de levantar ou transferir dinheiro, e as chaves pedem-se sem essa permissão. A app nunca pede a chave
   de uma wallet. Mudar isto é uma decisão do dono, não um pormenor.
@@ -133,6 +134,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 ## O que já se aprendeu sobre as bolsas
 
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
+- O funding de uma hora só aparece nas corretoras 1 a 6 segundos depois dela (medido na Aster, na Hyperliquid e na Kraken a 2/1/2027). Conta-se sempre a partir do último que se cobrou, e nunca
+  a partir da última vez que se perguntou: um que ainda lá não estivesse perdia-se.
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
 - Anúncios da Binance (`servidor/retiradas.py`): a página dela dá-os sem chave, com o milissegundo em que saíram. Nos futuros, o título diz muitas vezes só "Multiple", e os nomes estão no
   texto. Os títulos têm escritas diferentes (margem, empréstimos, COIN-M, TradFi), e só dois tipos mexem o preço: o fim de uma moeda à vista, e o fim de um contrato em dólares.

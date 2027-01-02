@@ -168,7 +168,7 @@ async def principal():
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
     # ---------- Ordens limite que só fecham ----------
-    ver("a versão do servidor", (await p("GET", "/estado"))[1]["versao"] == "2.2")
+    ver("a versão do servidor", (await p("GET", "/estado"))[1]["versao"] == "2.3")
     certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
     datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
              "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}
@@ -340,7 +340,7 @@ async def principal():
         e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "preco": 98}); ver(f"{i}: num short, o stop fica acima", e == 400 and "acima do preço atual (" in j["detail"], j)
         e, j, _ = await p("POST", "/posicoes/stop-parcial", {**sp, "preco": 102}); await assentar(); x, os_ = await ver_conta(); ver(f"{i}: stop parcial de um short", e == 200 and [(o[0], o[1]) for o in os_] == [("stop", 102)] and abs(x["stop"] - 103) < 0.005, (j, x, os_))
         # Sem posição (saiu no stop da corretora), o parcial deixa de se mostrar e cancela-se sozinho: mais tarde fechava uma posição nova
-        f.pos.clear(); _, os_ = await ver_conta(); await asyncio.sleep(2.6); ver(f"{i}: stop parcial sem posição é cancelado sem a app pedir", not os_ and not any("102" in str(o) for o in f.ordens.values()), (os_, f.ordens)); f.ordens.clear(); await assentar()
+        f.pos.clear(); _, os_ = await ver_conta(); await asyncio.sleep(2.6); ver(f"{i}: stop parcial sem posição é cancelado sem a app pedir", not os_ and not any(float(o.get("stopPrice") or o.get("stop_price") or o.get("triggerPx") or 0) == 102 for o in f.ordens.values()), (os_, f.ordens)); f.ordens.clear(); await assentar()
         # Se a corretora não o puser a só reduzir, não fica
         await p("POST", "/ordens", {**ordem, "corretora": i, "stop": None, "alvo": None}); await assentar(); f.esquece_reduz = True
         e, j, _ = await p("POST", "/posicoes/stop-parcial", sp); await assentar(); await ver_conta(); await asyncio.sleep(0.4 if i != "bitstamp" else 1.2); await ver_conta(); await asyncio.sleep(0.4)
@@ -363,6 +363,17 @@ async def principal():
     ver("margem que não chega", "margem livre" in (await p("POST", "/ordens", {**ordem, "valor": 1000, "alav": 1, "moeda": "BTC", "stop": None, "alvo": None}))[1].get("detail", "") or k.saldo >= 1000)
     k.saldo = 10
     ver("Kraken explica a recusa", "não tens margem livre" in (await p("POST", "/ordens", {**ordem, "stop": None, "alvo": None}))[1]["detail"])
+
+    # ---------- Pedidos estranhos ----------
+    maus = []
+    for m, rota, c in (("POST", "/ordens", {**ordem, "corretora": "hyperliquid"}), ("POST", "/ordens/cancelar", {"corretora": "kraken", "moeda": "SOL", "id": "x"}), ("POST", "/posicoes/fechar", {"corretora": "kraken", "moeda": "SOL", "fracao": 0.5}),
+                       ("POST", "/posicoes/ajustar", {"corretora": "kraken", "moeda": "SOL", "stop": 90}), ("POST", "/posicoes/stop-parcial", {"corretora": "kraken", "moeda": "SOL", "fracao": 0.5, "preco": 90}),
+                       ("PUT", "/limites", {"ordem": 50}), ("POST", "/bot/confirmar", {"hora": 1, "sem": ["A"]}), ("POST", "/bot/vender", {"id": "x"}), ("PUT", "/bot/avisos", {"endpoint": "https://fcm.googleapis.com/x", "keys": {"p256dh": "AA", "auth": "AA"}})):
+        for k_ in c:
+            for mau in ([], {}, [[1]], {"a": 1}, True, -1, 1e308, "x" * 300, "\u0000"):
+                n += 1; r = await cli.request(m, "/api" + rota, json={**c, "pedido": f"estranho-{n}", k_: mau}, headers={"Authorization": "Bearer senha-certa"})
+                maus += [(rota, k_, str(mau)[:20], r.status)] if r.status >= 500 else []
+    ver("um pedido mal feito é recusado, e não dá um erro inesperado", not maus, maus[:6])
 
     # ---------- Corretora em baixo ----------
     await sk.close()

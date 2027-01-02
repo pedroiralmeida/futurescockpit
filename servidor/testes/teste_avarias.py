@@ -94,6 +94,12 @@ async def principal():
         # ---------- Abrir ----------
         f.corta = ["depois"]; e, j = await p("POST", "/ordens", ordem); x = await pos()
         ver(f"{i}: a ordem entrou mas a resposta perdeu-se: vê que entrou e põe o stop e o alvo", e == 200 and "aviso" not in j and x and x["stop"] == 95 and x["alvo"] == 120 and abs(qtd() - 5) < 0.11 and not atual["srv"].d["espera"], (e, j, x))
+        await limpo(); f.corta = ["pagina"]; e, j = await p("POST", "/ordens", ordem); x = await pos()
+        ver(f"{i}: a ordem entrou, mas no lugar da resposta veio uma página de erro: é o mesmo que se ter perdido", e == 200 and "aviso" not in j and x and x["stop"] == 95 and x["alvo"] == 120 and abs(qtd() - 5) < 0.11 and not atual["srv"].d["espera"], (e, j, x))
+        f.corta = ["pagina"]; e, j = await p("POST", "/posicoes/fechar", {"corretora": i, "moeda": "SOL", "fracao": 1})
+        ver(f"{i}:   e ao fechar também: vê que fechou, e tira os stops", e == 200 and j["resta"] == 0 and not f.pos and not f.ordens, (e, j, f.pos, f.ordens))
+        await limpo(); f.corta = [None, "pagina"]; e, j = await p("POST", "/ordens", ordem); await dormir(2.6)
+        ver(f"{i}:   e ao pôr o stop: não ficam dois", e == 200 and saidas("stop") == [95] and saidas("alvo") == [120], (j, saidas("stop"), saidas("alvo")))
         await limpo(); f.corta = ["antes"]; e, j = await p("POST", "/ordens", ordem)
         ver(f"{i}: a ordem não chegou a entrar: diz que não a vê, e não inventa uma posição", e == 400 and "não aparece" in j["detail"] and not f.pos, (e, j))
         e, j = await p("POST", "/ordens", {**ordem, "stop": 97, "valor": 200}); await dormir(2.6); x = await pos()
@@ -168,6 +174,12 @@ async def principal():
         ver(f"{i}: fecha-se metade, e a ordem limite executa logo a seguir com o mesmo tamanho: o stop chega para tudo", await fica(91) and qtd() > 4.5, (await pos(), f.ordens))
         await limpo(); await p("POST", "/ordens", ordem); f.PX[chave] = 94.9; f.disparar(chave, 94.9); ficou = saidas("alvo"); await p("POST", "/ordens", {**ordem, "stop": 90, "alvo": None, "visto": 94.9}); x = await pos()
         ver(f"{i}: a posição saiu no stop e deixou lá o alvo: a que se abre a seguir não fica com ele", ficou == [120] and x["stop"] == 90 and x["alvo"] is None and not saidas("alvo"), (ficou, x, f.ordens))
+        await limpo(); f.corta = ["antes"]; e, j = await p("POST", "/ordens", ordem); e2, j2 = await p("POST", "/ordens", {**sem, "valor": 300}); await dormir(2.5); x = await pos()
+        ver(f"{i}: uma ordem não chega a entrar, sem resposta, e abre-se outra sem stop: não fica com o da primeira", e == 400 and e2 == 200 and x["stop"] is None and x["alvo"] is None and not f.ordens, (j, j2, x, f.ordens))
+        f.executar(chave, True, 5, 100, False); ver(f"{i}:   e se a primeira ainda entrar, passa a ser o dela", await fica(95, 120) and qtd() > 7, (await pos(), f.ordens))
+        await limpo(); await p("POST", "/ordens", ordem); await p("POST", "/ordens", limite); await dormir(2.3); f.corta = ["antes"]; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 94})
+        f.PX[chave] = 94.9; f.disparar(chave, 94.9); saiu = not f.pos; await dormir(2.3); f.executar_limite()
+        ver(f"{i}: o stop novo não chega, e a posição sai no antigo: a que a ordem limite abre a seguir fica com o dela", e == 400 and saiu and await fica(91) and saidas("stop") == [91] and not saidas("alvo"), (j, saiu, await pos(), f.ordens, atual["srv"].d["espera"]))
         # Um stop que ainda se está a tentar pôr não se perde com o que se faz entretanto
         await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); await p("POST", "/ordens", {**sem, "valor": 200}); f.falhar_stop = 0; ver(f"{i}: stop por pôr, e reforça-se sem stop: continua a tentar-se, para tudo", await fica(95) and qtd() > 6, (await pos(), f.ordens))
         await limpo(); f.falhar_stop = 99; await p("POST", "/ordens", {**ordem, "alvo": None}); f.falhar_stop = 0; await p("POST", "/ordens", limite); ver(f"{i}:   e põe-se uma ordem limite: também", await fica(95), (await pos(), f.ordens))
@@ -185,6 +197,13 @@ async def principal():
             ver(f"{i}:   nem que se feche metade entretanto", await fica(91) and qtd() < 3, (await pos(), atual["srv"].d["espera"]))
             await limpo(); await p("POST", "/ordens", limite); await dormir(2.2); f.falhar_stop = 999; f.executar_limite(); await dormir(3); f.falhar_stop = 0; await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 93}); await dormir(5); x = await pos()
             ver(f"{i}:   e se entretanto se pediu outro, é esse que fica", x["stop"] == 93 and saidas("stop") == [93], (x, saidas("stop"), atual["srv"].d["espera"]))
+            # Um reforço sem stop no bilhete fica com o da posição. Se o preço chegar ao antigo antes de ele crescer, só fecha a parte antiga: o resto não pode ficar aberto sem ninguém saber
+            await limpo(); await p("POST", "/ordens", {**ordem, "alvo": None}); f.falhar_stop = 999; await p("POST", "/ordens", {**sem, "valor": 300}); f.PX[chave] = 94.9; f.disparar(chave, 94.9); resta = qtd()
+            ver(f"{i}: o preço chega ao stop antigo com o do reforço por pôr: o reforço também sai", 2.5 < resta < 3.5 and await ate(lambda: not f.pos, 40), (resta, f.pos, f.ordens, atual["srv"].d["espera"]))
+            await limpo(); await p("POST", "/ordens", {**ordem, "alvo": None}); await p("POST", "/ordens", {**limite, "stop": None, "valor": 300}); await dormir(2.3); f.falhar_stop = 999; f.executar_limite(); f.PX[chave] = 94.9; f.disparar(chave, 94.9); resta = qtd()
+            ver(f"{i}:   e com um reforço por ordem limite também", 2.5 < resta < 3.5 and await ate(lambda: not f.pos, 40), (resta, f.pos, f.ordens, atual["srv"].d["espera"]))
+            await limpo(); await p("POST", "/ordens", {**ordem, "alvo": None}); await p("POST", "/ordens", {**limite, "preco": 94, "stop": None, "valor": 300}); await dormir(2.3); f.PX[chave] = 93.9; f.disparar(chave, 94.9); f.executar_limite(); await dormir(5); x = await pos()
+            ver(f"{i}:   mas uma que só executa para lá do stop antigo é uma posição nova: não fica com ele, nem se fecha", x and 2.5 < qtd() < 3.5 and x["stop"] is None and not saidas("stop"), (x, f.ordens, atual["srv"].d["espera"]))
         await limpo(); await p("POST", "/ordens", ordem); f.falhar_cancelar = 1; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 92})
         ver(f"{i}: o stop novo entrou, mas o antigo não saiu: diz, e tira-o a seguir", e == 400 and "não tirou" in j["detail"] and await ate(lambda: saidas("stop") == [92] and saidas("alvo") == [120]), (e, j, saidas("stop")))
 
@@ -195,7 +214,9 @@ async def principal():
         ver(f"{i}: o mesmo pedido depois de o servidor recomeçar: responde o mesmo e não abre outra", (e, j) == (e2, j2) and abs(qtd() - 5) < 0.11, (e, j, e2, j2, qtd()))
         atual["srv"].d["feitos"][f"a-meio-{i}"] = {"t": 1}; e, j = await p("POST", "/ordens", {**ordem, "pedido": f"a-meio-{i}"}); ver(f"{i}: um pedido que ficou a meio não se repete às cegas", e == 400 and "a meio" in j["detail"] and abs(qtd() - 5) < 0.11, j)
         # Uma corretora em baixo não leva as outras
-        f.em_baixo = True; e, j = await conta(); ver(f"{i}: em baixo: diz que é ela, e as outras continuam", e == 200 and list(j["erros"]) == [i] and len(j["saldos"]) == 2, j["erros"]); await limpo()
+        for como in (True, "pagina"):
+            f.em_baixo = como; e, j = await conta(); ver(f"{i}: em baixo{' (responde com uma página de erro)' if como == 'pagina' else ''}: diz que é ela, e as outras continuam", e == 200 and list(j["erros"]) == [i] and len(j["saldos"]) == 2, j)
+        await limpo()
 
     # ---------- O ficheiro ----------
     await atual["cli"].close(); f = Path(pasta) / "dados.json"; S.Dados(pasta).gravar(); f.write_text('{"senha": "abc", "corr'); d = S.Dados(pasta)

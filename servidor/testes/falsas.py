@@ -20,7 +20,8 @@ class Base:
         self.esquece_reduz = False  # para experimentar uma corretora que aceitasse a ordem limite sem a pôr a só reduzir
         self.PX = dict(self.PX)  # cada uma com os seus preços, para se poderem mexer
         # Avarias: corta tira a ligação às próximas ordens, antes de as executar ("antes") ou sem dizer que as executou ("depois"); None deixa
-        # passar uma. parcial executa só essa parte de uma ordem a mercado. falhar_cancelar recusa os próximos pedidos de cancelar.
+        # passar uma. Com "pagina" também executa, mas responde com uma página de erro. parcial executa só essa parte de uma ordem a mercado.
+        # falhar_cancelar recusa os próximos pedidos de cancelar. em_baixo tira a ligação a tudo, ou responde a tudo com essa página ("pagina").
         self.corta, self.parcial, self.falhar_cancelar, self.em_baixo = [], 1.0, 0, False
 
     def cortar(self, req):
@@ -29,6 +30,15 @@ class Base:
         if c == "antes":
             req.transport.close()
         return c
+
+    @staticmethod
+    def estragada(req, como, r=None):
+        """Em vez da resposta: uma página de erro de quem está à frente da corretora, ou nada"""
+        if como == "pagina":
+            return web.Response(text="<html><h1>502 Bad Gateway</h1></html>", status=502, content_type="text/html")
+        if como:
+            req.transport.close()
+        return r
 
     def executar(self, s, compra, q, px, reduz):
         """Mexe na posição (positiva = long). Devolve a quantidade executada."""
@@ -66,8 +76,8 @@ class KrakenFalsa(Base):
         rota, q = req.match_info["rota"], dict(req.query)
         ok = lambda **x: web.json_response({"result": "success", "serverTime": "2026-12-26T00:00:00Z", **x})
         self.registo.append((req.method, rota, q))
-        if self.em_baixo:
-            req.transport.close()
+        if (fora := self.estragada(req, self.em_baixo)) is not None:
+            return fora
         if rota == "instruments":
             return ok(instruments=[{"symbol": s, "tickSize": t, "contractValueTradePrecision": c, "tradeable": True} for s, (t, c) in self.PASSOS.items()])
         if rota.startswith("tickers/"):
@@ -97,9 +107,7 @@ class KrakenFalsa(Base):
                 return ok()
 
             def estado(x, ev=()):
-                if corte:
-                    req.transport.close()
-                return ok(sendStatus={"status": x, "order_id": oid, "orderEvents": list(ev)})
+                return self.estragada(req, corte, ok(sendStatus={"status": x, "order_id": oid, "orderEvents": list(ev)}))
             if abs(round(n, casas) - n) > 1e-9 or n <= 0:
                 return estado("invalidSize")
             for k in ("stopPrice", "limitPrice"):
@@ -183,8 +191,8 @@ class BitstampFalsa(Base):
     async def tratar(self, req):
         rota = req.match_info["rota"].strip("/")
         J = web.json_response
-        if self.em_baixo:
-            req.transport.close()
+        if (fora := self.estragada(req, self.em_baixo)) is not None:
+            return fora
         if rota == "markets":
             return J([{"name": n, "market_symbol": s, "market_type": "PERPETUAL", "trading": "Enabled", "counter_decimals": 0 if "btc" in s else 2, "base_decimals": 5 if "btc" in s else 1, "minimum_order_value": "10", "minimum_order_amount": "0.00001" if "btc" in s else "0.1"} for s, n in self.NOMES.items()])
         if rota.startswith("ticker/"):
@@ -237,9 +245,7 @@ class BitstampFalsa(Base):
                 if base["reduce_only"] and (s not in self.pos or (self.pos[s]["q"] > 0) == compra):
                     return J({"status": "error", "reason": "Reduce only order would increase position"}, status=400)
                 self.ordens[oid] = {**base, "subtype": "LIMIT", "price": q["price"], "datetime": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())}
-            if corte:
-                req.transport.close()
-            return J({"id": oid, "market": self.NOMES[s], "amount": q["amount"], **({"reduce_only": base["reduce_only"]} if self.diz_reduz else {})})
+            return self.estragada(req, corte, J({"id": oid, "market": self.NOMES[s], "amount": q["amount"], **({"reduce_only": base["reduce_only"]} if self.diz_reduz else {})}))
         return J({"status": "error", "reason": "Not found"}, status=404)
 
     def disparar(self, s, px):
@@ -276,8 +282,8 @@ class HyperliquidFalsa(Base):
         q = await req.json()
         t, J = q["type"], web.json_response
         self.leituras += 1
-        if self.em_baixo:
-            req.transport.close()
+        if (fora := self.estragada(req, self.em_baixo)) is not None:
+            return fora
         if t == "meta":
             return J({"universe": [{"name": n, "szDecimals": d, "maxLeverage": 40} for n, d in self.MOEDAS]})
         if t == "allMids":
@@ -348,9 +354,7 @@ class HyperliquidFalsa(Base):
             else:
                 self.ordens[oid] = {"coin": s, "oid": oid, "isTrigger": False, "reduceOnly": o["r"] and not self.esquece_reduz, "side": "B" if o["b"] else "A", "sz": o["s"], "limitPx": o["p"], "orderType": "Limit", "cloid": o.get("c"), "timestamp": int(time.time() * 1000)}
                 est.append({"resting": {"oid": oid}})
-        if corte:
-            req.transport.close()
-        return ok("order", est)
+        return self.estragada(req, corte, ok("order", est))
 
     def disparar(self, s, px):
         for oid, o in list(self.ordens.items()):

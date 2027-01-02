@@ -29,6 +29,7 @@ log = logging.getLogger("cockpit")
 PARTE, MAXIMO = 0.05, 10  # a parte da conta em cada moeda, e quantas ao mesmo tempo
 ESPERA, TARDE = 10 * 60_000, 30 * 60_000  # quanto se espera depois de um anúncio, e até quando ele vale (em ms)
 FICA, REPETE = 6 * HORA_MS, 240 * HORA_MS  # quanto tempo se fica vendido, e quanto passa até se poder vender outra vez a mesma moeda
+ATRASO = 30_000  # o funding de uma hora só aparece nas corretoras uns segundos depois dela (1 a 6, medidos a 2/1/2027): as contas do fim esperam isto (em ms)
 SUBIU, LARGO = 0.50, 0.05  # a subida que faz fechar antes; e a partir de que distância entre a compra e a venda não se entra
 ONDE = ("aster", "hyperliquid", "kraken")  # por esta ordem: na Aster estão quase todas
 TAXAS = {"aster": 0.0004, "hyperliquid": 0.00045, "kraken": 0.0005}  # ordens a mercado, no escalão de entrada (as mesmas de js/corretoras.js)
@@ -57,7 +58,10 @@ class Anuncios:
 
     async def pedir(self, rota, **p):
         async with self.http.get(f"{self.BASE}/{rota}/query", params=p, headers={"User-Agent": "Mozilla/5.0"}) as r:
-            j = await r.json(content_type=None) if r.status == 200 else None
+            try:
+                j = await r.json(content_type=None) if r.status == 200 else None
+            except ValueError:  # uma página no lugar dos dados
+                j = None
         if not isinstance(j, dict) or not j.get("data"):
             raise Erro(f"A Binance não deu os anúncios (erro {r.status}).")
         return j["data"]
@@ -117,6 +121,10 @@ class Retiradas:
     def ganho(self, estado):
         return sum(x["ganho"] for x in self.d["vendas"] if x["estado"] == estado)
 
+    def cedo(self):
+        """Acabou de dar uma hora: o funding dela ainda pode não estar à vista"""
+        return self.ms() % HORA_MS < ATRASO
+
     def tamanho(self, total, pernas=1):
         """Quanto vender: 5 % da conta, ou o que houver livre se for pelo menos metade disso. Zero se não chegar."""
         quer, ha = total * PARTE, self.bot.saldo()["livre"] * 0.995 / pernas
@@ -144,6 +152,7 @@ class Retiradas:
             self.d["espera"] = []
             self.k.gravar()
         if not (self.anda() or self.abertas()):
+            self.erro = ""  # parada, não há nada que esteja a falhar
             return
         async with self.trinco:
             await self.acompanhar()  # primeiro o que já se viu: não depende de a Binance responder
@@ -238,14 +247,14 @@ class Retiradas:
                 self.contas(x, px)
             acabou = agora - x["t"] >= FICA
             subiu, a_mao = px and px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
-            if px and (acabou or subiu or a_mao):
+            if px and (subiu or (acabou or a_mao) and not self.cedo()):
                 f = await self.tentar(self.s.funding(x["onde"], x["moeda"], x["contado"], agora))
                 if f is False and not subiu and agora < (a_mao + ESPERA if a_mao else x["t"] + FICA + HORA_MS):
                     continue  # o funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
                 x["funding"] += sum(t for _, t in f or []) * x["qtd"] * px
                 x["contado"] = agora
                 self.fechar(x, "à mão" if a_mao else "horas" if acabou else "subiu", px)
-            elif acabou and agora - x["t"] >= FICA + self.CALADA * HORA_MS:
+            elif not px and agora - x["t"] >= FICA + self.CALADA * HORA_MS:
                 self.fechar(x, "calada", x["fecho"])
 
     @staticmethod

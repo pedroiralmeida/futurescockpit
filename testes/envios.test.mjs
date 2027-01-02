@@ -6,7 +6,7 @@ import * as R from '../js/corretoras.js';
 import * as E from '../js/envios.js';
 import * as W from '../js/wallets.js';
 import { escolher } from '../js/rota.js';
-import { keccak256, enderecoCerto } from '../js/cadeia.js';
+import { keccak256, enderecoCerto, saldosDe, juntarLeitura } from '../js/cadeia.js';
 
 R.usarMercados({ corretoras: { kraken: { SOL: { s: 'x', lev: 10, mm: 0.05 } }, hyperliquid: { SOL: { s: 'x', lev: 10, mm: 0.05 } }, aster: { SOL: { s: 'x', lev: 10, mm: 0.05 }, OKB: { s: 'x', lev: 5, mm: 0.1, tk: 0.001 } } } });
 const erroDe = (f) => { try { f(); return ''; } catch (e) { return e.message.replace(/\u202f/g, ' '); } };
@@ -56,6 +56,17 @@ let e = escolher({ livros: { aster: { compras: [[99.9, 1e5]], vendas: [[100.1, 1
 certo('um preço muito diferente do gráfico é outra moeda com o mesmo nome', !e.id && /outra moeda/.test(e.lista[0].nao));
 e = escolher({ livros: { aster: { compras: [[99.9, 1e5]], vendas: [[100.1, 1e5]] } }, ordem: { moeda: 'SOL', lado: 'long', valor: 1000, alav: 5 }, ativas: ['aster'], livre: () => 50, grafico: 100 });
 certo('diz quanto falta para a ordem caber', !e.id && perto(e.lista[0].falta, 200 + 0.4 - 50, 1e-9), e.lista[0].falta);
+
+console.log('O que uma wallet tem, lido das redes');
+{ // 250 USDC na Arbitrum e 40 na Base. Cada rede responde, ou não
+  const a = `0x${'12'.repeat(20)}`, tem = { arb1: 250, 'arbitrum-one': 250, 'base-rpc': 40, 'mainnet.base': 40 }; let calada = [];
+  globalThis.fetch = async (no, { body }) => { const q = Object.keys(tem).find((x) => no.includes(x)), contrato = JSON.parse(body).params[0].to; if (calada.some((x) => no.includes(x))) throw new TypeError('Failed to fetch');
+    return { json: async () => ({ result: `0x${BigInt(q && /^0x(af88|8335)/i.test(contrato) ? tem[q] * 1e6 : 0).toString(16)}` }) }; };
+  let l = juntarLeitura(null, await saldosDe(a)); certo('soma as redes, e diz à parte o que há na Arbitrum, que é por onde se manda', l.USDC === 290 && l.USDT === 0 && l.arbitrum.USDC === 250 && !l.falhas.length, l);
+  calada = ['arb1', 'arbitrum-one']; l = juntarLeitura(l, await saldosDe(a)); certo('a Arbitrum deixa de responder: fica o que lá havia, e sabe-se que não respondeu', l.USDC === 290 && l.arbitrum.USDC === 250 && l.falhas.join() === 'Arbitrum', l);
+  const nova = juntarLeitura(null, await saldosDe(a)); certo('sem nunca se ter lido, não se inventa: só conta o que respondeu', nova.USDC === 40 && nova.arbitrum === undefined && nova.falhas.join() === 'Arbitrum', nova);
+  calada = []; tem.arb1 = tem['arbitrum-one'] = 0; l = juntarLeitura(l, await saldosDe(a)); certo('quando volta a responder e já lá não há nada, é zero', l.USDC === 40 && !l.arbitrum && !l.falhas.length, l);
+}
 
 console.log('Endereços');
 certo('Keccak-256', keccak256('') === 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470' && keccak256('abc') === '4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45');

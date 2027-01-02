@@ -167,6 +167,8 @@ class Fonte:
                     espera = 20 if r.status in (418, 429) else 2
             except REDE as e:
                 erro, espera = e, 2
+            except ValueError:  # uma página no lugar dos dados
+                erro, espera = Erro(f"A {self.nome} deu uma resposta que não se percebe."), 2
             await asyncio.sleep(espera * (tentativa + 1))
         raise erro
 
@@ -201,6 +203,8 @@ class Estrategia:
                     erro = Erro(f"A Binance respondeu com o erro {r.status}.")
             except REDE as e:
                 erro = e
+            except ValueError:
+                erro = Erro("A Binance deu uma resposta que não se percebe.")
             await asyncio.sleep(3 * (tentativa + 1))
         raise erro
 

@@ -85,7 +85,7 @@ class Avisos:
             u, chaves = urlsplit(x["endpoint"]), {k: str(x["keys"][k]) for k in ("p256dh", "auth")}
             ponto(de_b64(chaves["p256dh"]))
             certo = u.scheme == "https" and SERVICOS.search(u.hostname or "") and len(x["endpoint"]) < 1000 and len(de_b64(chaves["auth"])) == 16
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             certo = False
         if not certo:
             raise Erro("Este browser não deu um endereço de avisos que eu conheça.")

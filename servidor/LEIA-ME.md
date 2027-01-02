@@ -34,7 +34,7 @@ Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão nã
 "Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.3).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.4).
 
 ## Experimentar no próprio PC
 
@@ -62,8 +62,8 @@ houver da posição e nunca abre uma ao contrário.
   de fecho que ficaram, uns segundos depois, mesmo com a app fechada. No stop e no alvo não mexe.
 - Se a corretora mostrar a ordem sem a marca de "só reduz", o servidor cancela-a logo e escreve isso no registo dele.
 - Quando uma ordem de fecho executa, na Kraken e na Bitstamp o stop e o alvo continuam com o tamanho que tinham. Como também
-  só reduzem, devem fechar apenas o que restar (está na lista do que falta confirmar, mais abaixo). Na Hyperliquid acompanham
-  o tamanho da posição.
+  só reduzem, devem fechar apenas o que restar (está na lista do que falta confirmar, mais abaixo). Na Hyperliquid vão com o
+  tamanho a zero, que lá quer dizer "a posição toda": fecham o que houver quando dispararem (desde a versão 2.4).
 
 Para quem quiser ver por dentro: o pedido é `POST /api/posicoes/fechar-limite` com `corretora`, `moeda`, `fracao` (de 0 a 1, a
 parte da posição de agora), `preco` e `pedido`. Em `GET /api/conta` estas ordens vêm em `ordens` com `tipo: "fecho"`, o `lado`
@@ -95,7 +95,10 @@ mesma ordem duas vezes.
 - **O servidor vai abaixo** entre a ordem e o stop: ao voltar, lê o ficheiro e põe-no.
 - **A app não recebe a resposta do servidor.** Volta a perguntar com o mesmo nome de pedido, e o servidor responde o que já fez, em vez de o fazer
   outra vez. Isto vale mesmo que ele tenha recomeçado.
-- **Só há quem compre uma parte** quando se manda fechar tudo: insiste até quatro vezes, e diz quanto ficou por fechar.
+- **Só há quem compre uma parte** quando se manda fechar tudo: insiste até quatro vezes, e diz quanto ficou por fechar. Quando é o servidor a fechar, por
+  o preço já ter passado o stop, não larga o que sobrar.
+- **Uma corretora não responde.** As outras não esperam por ela: cada uma tem a sua volta (desde a versão 2.4).
+- **Trocas a chave de uma corretora** (desligar e ligar outra vez). O stop das ordens limite que lá estão à espera não se perde, desde que a conta seja a mesma.
 - **Há mais do que uma coisa a acontecer na mesma moeda** (desde a versão 1.4). O stop de uma ordem limite só vale depois de ela executar. Uma posição
   nova não fica com o stop nem com o alvo que outra, já fechada, lá tenha deixado. Um stop que ainda se está a tentar pôr não se perde com um reforço,
   um fecho parcial ou outra ordem. Se a corretora não deixar tirar o stop antigo quando se põe um novo, o servidor insiste até ele sair.
@@ -164,6 +167,8 @@ Cria uma chave só para esta app, com permissão para negociar e **sem permissã
 - O bot tem as provas dele em `testes/teste_bot.py`: as regras, meses inventados com respostas que se perdem e a máquina a ir abaixo a meio, e os avisos
   cifrados. As das moedas retiradas estão em `testes/teste_retiradas.py`, e as dos desbloqueios em `testes/teste_desbloqueios.py`. Foi visto em direto
   a fazer a lista com os dados da Binance, e a comprar e vender a fingir nos livros da Aster, da Hyperliquid e da Kraken. Falta vê-lo a entregar um aviso num telemóvel.
+- Mudar o stop na Hyperliquid põe o novo antes de tirar o antigo. A documentação dela não diz se aceita dois stops da posição toda ao mesmo tempo: se não aceitar, a app
+  mostra o erro e o antigo fica. Experimenta primeiro na conta de teste.
 - As assinaturas da Kraken e da Bitstamp dão o mesmo resultado que a biblioteca ccxt, e a da Hyperliquid foi reconhecida pela rede
   de testes dela.
 - O fecho a limite segue a documentação da Kraken (ordem `lmt` com `reduceOnly`) e a biblioteca oficial da Hyperliquid (ordem

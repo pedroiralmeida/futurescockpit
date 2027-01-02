@@ -23,7 +23,7 @@ from pathlib import Path
 
 from aster import HORA_MS, Caderno, separar
 from corretoras import REDE, Erro
-from precos import executar, meio
+from precos import executar, meio, subiu
 
 log = logging.getLogger("cockpit")
 PARTE, MAXIMO = 0.05, 10  # a parte da conta em cada moeda, e quantas ao mesmo tempo
@@ -246,10 +246,10 @@ class Retiradas:
                 x["agora"] = meio(l)
                 self.contas(x, px)
             acabou = agora - x["t"] >= FICA
-            subiu, a_mao = px and px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
-            if px and (subiu or (acabou or a_mao) and not self.cedo()):
+            alto, a_mao = subiu(l, x["preco"], SUBIU), x.get("a_sair")
+            if px and (alto or (acabou or a_mao) and not self.cedo()):
                 f = await self.tentar(self.s.funding(x["onde"], x["moeda"], x["contado"], agora))
-                if f is False and not subiu and agora < (a_mao + ESPERA if a_mao else x["t"] + FICA + HORA_MS):
+                if f is False and not alto and agora < (a_mao + ESPERA if a_mao else x["t"] + FICA + HORA_MS):
                     continue  # o funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
                 x["funding"] += sum(t for _, t in f or []) * x["qtd"] * px
                 x["contado"] = agora

@@ -3,8 +3,8 @@
 
   python3 ferramentas/desbloqueios.py
 
-Os calendários são os da DefiLlama, que os dá sem chave: um ficheiro por moeda, uns 500 MB ao todo, e por isso não é o servidor que os vai buscar. A lista fica velha devagar: uma moeda
-nova só costuma ter o primeiro grande desbloqueio meses depois de nascer."""
+Os calendários são os da DefiLlama, que os dá sem chave: um ficheiro por moeda, uns 500 MB ao todo, e por isso não é o servidor que os vai buscar. Uma moeda nova só costuma
+ter o primeiro grande desbloqueio meses depois de nascer, mas as datas mudam muito: de 87 calendários com grandes desbloqueios, 59 mudaram em oito meses de 2026."""
 import collections
 import json
 import re

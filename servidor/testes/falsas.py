@@ -1,5 +1,6 @@
 """Corretoras a fingir, para testar o servidor sem contas nem dinheiro. Respondem com o formato da documentação de cada
 uma, verificam as assinaturas e guardam posições e ordens em memória."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -20,9 +21,11 @@ class Base:
         self.esquece_reduz = False  # para experimentar uma corretora que aceitasse a ordem limite sem a pôr a só reduzir
         self.PX = dict(self.PX)  # cada uma com os seus preços, para se poderem mexer
         # Avarias: corta tira a ligação às próximas ordens, antes de as executar ("antes") ou sem dizer que as executou ("depois"); None deixa
-        # passar uma. Com "pagina" também executa, mas responde com uma página de erro. parcial executa só essa parte de uma ordem a mercado.
+        # passar uma. Com "pagina" também executa, mas responde com uma página de erro, com "pagina 200" com uma página que diz que está tudo bem, e com
+        # "não sei" com o erro da Bitstamp para quando não teve confirmação a tempo. parcial executa só essa parte de uma ordem a mercado.
         # falhar_cancelar recusa os próximos pedidos de cancelar. em_baixo tira a ligação a tudo, ou responde a tudo com essa página ("pagina").
-        self.corta, self.parcial, self.falhar_cancelar, self.em_baixo = [], 1.0, 0, False
+        # pendurada aceita os pedidos e não responde.
+        self.corta, self.parcial, self.falhar_cancelar, self.em_baixo, self.pendurada = [], 1.0, 0, False, False
 
     def cortar(self, req):
         """A avaria marcada para esta ordem. 'antes' fecha logo a ligação."""
@@ -36,6 +39,10 @@ class Base:
         """Em vez da resposta: uma página de erro de quem está à frente da corretora, ou nada"""
         if como == "pagina":
             return web.Response(text="<html><h1>502 Bad Gateway</h1></html>", status=502, content_type="text/html")
+        if como == "pagina 200":
+            return web.Response(text="<html><h1>Just a moment...</h1></html>", content_type="text/html")
+        if como == "não sei":
+            return web.json_response({"status": "error", "reason": "Your request timed out before order confirmation.", "response_code": "500.016"}, status=400)
         if como:
             req.transport.close()
         return r
@@ -191,6 +198,8 @@ class BitstampFalsa(Base):
     async def tratar(self, req):
         rota = req.match_info["rota"].strip("/")
         J = web.json_response
+        if self.pendurada:
+            await asyncio.sleep(30)
         if (fora := self.estragada(req, self.em_baixo)) is not None:
             return fora
         if rota == "markets":
@@ -220,7 +229,7 @@ class BitstampFalsa(Base):
         if rota == "cancel_order":
             if self.falhar_cancelar:
                 self.falhar_cancelar -= 1
-                return J({"status": "error", "reason": "Internal error"}, status=500)
+                return J({"error": "Order cancellation failed due to internal error. Please try again."})  # com o estado 200, como diz a documentação dela
             if not self.ordens.pop(q["id"], None):
                 return J({"status": "error", "reason": "Order not found"}, status=400)
             return J({"id": int(q["id"]), "status": "Canceled"})
@@ -277,11 +286,16 @@ class HyperliquidFalsa(Base):
     def __init__(self, dono, agente, modo="default"):
         super().__init__()
         self.dono, self.agente, self.modo, self.alav, self.ids, self.leituras = dono, agente, modo, {}, itertools.count(1000), 0
+        self.peso = self.falhar_lista = 0  # o que se gastou a ler, e quantas vezes não deixa ler a lista das ordens depois de um stop entrar
 
     async def info(self, req):
         q = await req.json()
         t, J = q["type"], web.json_response
         self.leituras += 1
+        self.peso += 2 if t in ("clearinghouseState", "spotClearinghouseState", "allMids", "l2Book", "orderStatus") else 60 if t == "userRole" else 20  # só deixa gastar 1200 por minuto
+        if t == "frontendOpenOrders" and self.falhar_lista and any(o["isTrigger"] and o.get("cloid") for o in self.ordens.values()):
+            self.falhar_lista -= 1
+            return J(None, status=429)
         if (fora := self.estragada(req, self.em_baixo)) is not None:
             return fora
         if t == "meta":
@@ -359,7 +373,7 @@ class HyperliquidFalsa(Base):
     def disparar(self, s, px):
         for oid, o in list(self.ordens.items()):
             if o["coin"] == s and o["orderType"] == "Stop Market" and (px <= float(o["triggerPx"]) if o["side"] == "A" else px >= float(o["triggerPx"])):
-                self.executar(s, o["side"] == "B", float(o["sz"]), px, o["reduceOnly"])
+                self.executar(s, o["side"] == "B", float(o["sz"]) or abs(self.pos.get(s, {"q": 0})["q"]), px, o["reduceOnly"])  # tamanho 0: a posição toda
                 del self.ordens[oid]
 
     def executar_limite(self, parte=1.0):

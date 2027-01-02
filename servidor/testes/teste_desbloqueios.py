@@ -68,7 +68,7 @@ async def regras():
 async def cuidados():
     for faltam, vende in ((7, True), (5, True), (4, False)):
         w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + faltam, "XPL", 0.6)]); await b.volta(); ver(f"ligado a {faltam} dias: {'ainda' if vende else 'já não'} vende", bool(b.abertas()) is vende)
-    w = mundo({"aster": {"XPL"}}, XPL=1.0); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.preco["XPL"] = 1.49; await passa(w, b, 0.2); ver("sobe 49 %: aguenta", x["estado"] == "aberta"); w.preco["XPL"] = 1.51; await passa(w, b, 0.1); ver("sobe 50 %: fecha os dois lados", x["porque"] == "subiu" and -0.54 < x["ganho"] / x["valor"] < -0.5, x)
+    w = mundo({"aster": {"XPL"}}, XPL=1.0); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); x = b.abertas()[0]; w.preco["XPL"] = 1.49; await passa(w, b, 0.2); ver("sobe 49 %: aguenta", x["estado"] == "aberta"); w.vazio["aster", "XPL"] = 0.8; await passa(w, b, 0.2); ver("e sem ninguém a vender por perto também: não foi a moeda que subiu", x["estado"] == "aberta"); w.vazio = {}; w.preco["XPL"] = 1.51; await passa(w, b, 0.1); ver("sobe 50 %: fecha os dois lados", x["porque"] == "subiu" and -0.54 < x["ganho"] / x["valor"] < -0.5, x)
     # O funding, dos dois lados e com o sinal certo
     w = mundo({"aster": {"XPL"}}, XPL=2.0); w.cobrado = {("aster", "XPL"): [(HOJE * DIA_MS + k * 8 * HORA_MS, 0.001) for k in range(-3, 30)], ("aster", "BTC"): [(HOJE * DIA_MS + k * 8 * HORA_MS, 0.0001) for k in range(-3, 30)]}; b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await passa(w, b, 24 * 7 + 1, 1800); x = b.d["vendas"][0]
     n = sum(x["t"] < q <= x["contado"] for q, _ in w.cobrado["aster", "XPL"]); ver("quem vendeu a moeda recebe, e quem comprou a Bitcoin paga", x["estado"] == "fechada" and n == 21 and perto(x["funding"], n * (0.001 * x["qtd"] * 2.002 - 0.0001 * x["btc"]["qtd"] * 79920)), (n, x))
@@ -105,12 +105,13 @@ async def ao_acaso(semente, parado):
         for c in ONDE:
             if m == "BTC" or s.random() < 0.6:
                 w.tem_[c].add(m); w.cobrado[c, m] = [(HOJE * DIA_MS + h * HORA_MS, s.gauss(0, 0.0005)) for h in range(0, 24 * 110, 8 if c == "aster" else 1)]
-    datas = sorted({(HOJE + s.randint(3, 85), m, round(s.uniform(0.1, 1), 2)) for m in nomes for _ in range(2)}); b = novo(w, datas)
+    datas = sorted({(HOJE + s.randint(3, 85), m, round(s.uniform(0.1, 1), 2)) for m in nomes for _ in range(2)}); b, outra = novo(w, datas), random.Random(semente + 2)
     for _ in range(24 * 95):
         w.t += 3600
         if not parado:
             for m in s.sample(nomes, 3) + ["BTC"]:
                 w.preco[m] *= 1 + s.gauss(0, 0.03 if m != "BTC" else 0.004)
+            w.esvazia(outra, nomes)
         if s.random() < 0.02:
             def morre():
                 raise Morreu
@@ -122,11 +123,11 @@ async def ao_acaso(semente, parado):
             except Morreu:
                 mortes += 1; b = novo(w, datas, pasta=b.k.f.parent)
             ver("nunca usa mais dinheiro do que há", b.bot.saldo()["preso"] <= 1000 + b.ganho("fechada") + 1e-6, b.bot.saldo())
-    w.falta = 0.0; b = novo(w, datas, pasta=b.k.f.parent); await passa(w, b, 30, 1800); nome = f"ao acaso {semente}"
+    w.falta, w.vazio = 0.0, {}; b = novo(w, datas, pasta=b.k.f.parent); await passa(w, b, 30, 1800); nome = f"ao acaso {semente}"
     ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas()); ids = [x["id"] for x in b.d["vendas"]]; ver(f"{nome}: cada desbloqueio conta uma vez", len(ids) == len(set(ids)) and all(i in {f"{m}-{d}" for d, m, _ in datas} for i in ids))
     for x in b.d["vendas"]:
         ver(f"{nome}: abre cinco a sete dias antes", D.MINIMO <= x["dia"] - x["t"] // DIA_MS <= D.ANTES, x)
-        ver(f"{nome}: fecha no dia, ou porque subiu", x["porque"] == "subiu" and x["fecho"] >= 1.5 * x["preco"] or x["porque"] == "dia" and 0 <= x["fim"] - x["dia"] * DIA_MS <= 6 * HORA_MS, x)
+        ver(f"{nome}: fecha no dia, ou porque subiu", x["porque"] == "subiu" and w.subiu(x) or x["porque"] == "dia" and 0 <= x["fim"] - x["dia"] * DIA_MS <= 6 * HORA_MS, x)
         ver(f"{nome}: o ganho bate certo", perto(x["ganho"], x["qtd"] * (x["preco"] - x["fecho"]) + x["btc"]["qtd"] * (x["btc"]["fecho"] - x["btc"]["preco"]) + x["funding"] - x["comissao"]) and perto(x["comissao"], (x["qtd"] * (x["preco"] + x["fecho"]) + x["btc"]["qtd"] * (x["btc"]["preco"] + x["btc"]["fecho"])) * TAXAS[x["onde"]]), x)
         if parado:
             soma = lambda m: sum(t for q, t in w.cobrado[x["onde"], m] if x["t"] < q <= x["contado"]); certo = soma(x["moeda"]) * x["qtd"] * x["fecho"] - soma("BTC") * x["btc"]["qtd"] * x["btc"]["fecho"]

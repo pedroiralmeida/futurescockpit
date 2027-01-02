@@ -18,7 +18,7 @@ import logging
 from pathlib import Path
 
 from aster import HORA_MS
-from precos import executar, meio
+from precos import executar, meio, subiu
 from retiradas import ESPERA, LARGO, MAXIMO, ONDE, SUBIU, TAXAS, Retiradas
 
 log = logging.getLogger("cockpit")
@@ -125,14 +125,14 @@ class Desbloqueios(Retiradas):
                     self.acabar(x, "calada", x["fecho"], x["btc"]["fecho"])
                 continue
             x["agora"], x["btc"]["agora"] = meio(l), meio(b)
-            subiu, a_mao = px >= x["preco"] * (1 + SUBIU), x.get("a_sair")
-            if (acabou or a_mao) and not subiu and self.cedo():
+            alto, a_mao = subiu(l, x["preco"], SUBIU), x.get("a_sair")
+            if (acabou or a_mao) and not alto and self.cedo():
                 continue
-            contou = agora - x["contado"] < CONTAR and not (acabou or subiu or a_mao) or await self.contar(x, agora, px, pb)
+            contou = agora - x["contado"] < CONTAR and not (acabou or alto or a_mao) or await self.contar(x, agora, px, pb)
             self.acertar(x, px, pb)
             # O funding que falta ainda pode vir: tenta-se durante uma hora, ou dez minutos se foi pedido na app
-            if subiu or (acabou or a_mao) and (contou or agora >= (a_mao + ESPERA if a_mao else x["dia"] * DIA_MS + HORA_MS)):
-                self.acabar(x, "subiu" if subiu else "à mão" if a_mao else "dia", px, pb)
+            if alto or (acabou or a_mao) and (contou or agora >= (a_mao + ESPERA if a_mao else x["dia"] * DIA_MS + HORA_MS)):
+                self.acabar(x, "subiu" if alto else "à mão" if a_mao else "dia", px, pb)
 
     async def contar(self, x, agora, px, pb):
         """O funding dos dois lados, a partir do último que se contou em cada um: o que aparecer atrasado conta-se na vez seguinte. Quem vendeu recebe a taxa, e quem comprou paga-a."""

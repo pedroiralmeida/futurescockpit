@@ -39,7 +39,7 @@ async def correr(i, semente, sessoes):
     C.Kraken.BASE = C.Bitstamp.BASE = C.Bitstamp.BASE_TESTE = C.Hyperliquid.BASE = C.Hyperliquid.BASE_TESTE = base
     if i == "bitstamp":
         f.cache, C.Bitstamp.ATRASO = 0, 0.3
-    S.Servidor.ESPERA, S.Servidor.ORFA, S.Servidor.RONDA, S.Servidor.DESISTE, S.Servidor.SUMIU = 1.5, 1.2, 2.5, 5, 1
+    S.Servidor.ESPERA, S.Servidor.ORFA, S.Servidor.RONDA, S.Servidor.DESISTE, S.Servidor.SUMIU = 1.5, 1.2, 2.5, 5, 1; C.Hyperliquid.RITMO = 2
     C.asyncio = S.asyncio = Rapido()
     pasta = tempfile.mkdtemp(); d = S.Dados(pasta); d.d["senha"] = S.resumo("senha-certa"); d.d["limites"]["ordem"] = 1000; d.gravar()
     atual, n, chave = {}, 0, CHAVES[i]

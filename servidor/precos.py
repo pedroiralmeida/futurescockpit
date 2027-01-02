@@ -84,5 +84,11 @@ def executar(ordens, qtd):
     return None
 
 
+def subiu(livro, entrada, quanto):
+    """A moeda subiu mesmo? Vê-se pelo que já há quem ofereça por ela, e não pelo que custa comprá-la: num livro com pouca gente, quem vende às vezes sai todo por uns minutos, e comprar
+    custa mais 80 % sem ela ter subido. Aconteceu na Kraken, à DENT e à TRU, a 17 de abril de 2026."""
+    return bool(livro) and livro["compras"][0][0] >= entrada * (1 + quanto)
+
+
 def meio(livro):
     return (livro["compras"][0][0] + livro["vendas"][0][0]) / 2

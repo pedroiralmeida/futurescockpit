@@ -66,7 +66,8 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta, verRe
       // Um ganho feito com um preço que já não é o de agora vê-se apagado, com o tempo que ele tem
       ganho.classList.toggle('parado', !!g && parado > 0);
       quanto.hidden = !g; if (g) { por(quanto, dolarSinal(g.liquido)); porClasse(quanto, g.liquido >= 0 ? 'long' : 'short'); }
-      por(dePartida, !g ? 'à espera do preço' : parado ? `preço de há ${parado < 120 ? `${parado}\u202fs` : duracao(parado * 1000)}` : `${pctSinal(g.liquido / p.margem, 1)} da margem`);
+      const entrou = (p.eventos || []).reduce((t, x) => (x.pnl === undefined ? t + x.preco * x.qtd : t), 0), margem = entrou > 0 ? entrou / p.alav : p.margem; // a da posição toda: o ganho também conta com as partes que já fecharam
+      por(dePartida, !g ? 'à espera do preço' : parado ? `preço de há ${parado < 120 ? `${parado}\u202fs` : duracao(parado * 1000)}` : `${pctSinal(g.liquido / margem, 1)} da margem`);
       const os = [...contas.stops(p), ...contas.fechos(p)], partes = (t) => os.filter((o) => o.tipo === t), longe = (t) => partes(t).at(-1)?.preco;
       r.atualizar({ lado: p.lado, entrada: p.entrada, atual: m, stop: p.stop || longe('stop'), alvo: p.alvo || longe('fecho'), liq, casas });
       porContas(nums, [['Valor', dolar(p.qtd * (m || p.entrada))], ['Margem', dolar(p.margem)], ['Moedas', quantidade(p.qtd)], p.aberta && ['Aberta há', duracao(agora() - p.aberta)], Math.abs(fundingDe(p)) >= 0.005 && ['Funding', `${p.funding.some((x) => x[2]) ? '≈\u202f' : ''}${dolarSinal(fundingDe(p))}`]].filter(Boolean));
@@ -118,7 +119,7 @@ export function ecraPosicoes(raiz, { verMoeda, grafico, caixa, ligarConta, verRe
           aviso(`Ordem posta: fechar ${fr === 1 ? 'tudo' : dizerFr} de ${p.moeda} a ${preco(px, casas)}.`, 'bom');
         } else {
           const x = await contas.fechar(p, fr);
-          if (!contas.real()) { const u = x.eventos.at(-1); if (u.motivo === 'liquidada') aviso(`${p.moeda}: o preço já tinha passado a liquidação. A posição foi liquidada e a margem perdeu-se.`, 'mau'); else aviso(`${p.moeda}: fechaste ${dizerFr} a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau'); } else aviso(`Ordem para fechar ${dizerFr} enviada.`);
+          if (!contas.real()) { const u = x.eventos.at(-1); if (u.motivo === 'liquidada') aviso(`${p.moeda}: o preço já tinha passado a liquidação. A posição foi liquidada e a margem perdeu-se.`, 'mau'); else { const deu = contas.resultadoDe(x, u.preco, u.qtd); aviso(`${p.moeda}: fechaste ${dizerFr} a ${preco(u.preco)}, ${dolarSinal(deu)}.`, deu >= 0 ? 'bom' : 'mau'); } } else aviso(`Ordem para fechar ${dizerFr} enviada.`);
         }
       } catch (e) { erro.textContent = e.message; return false; }
       return true;

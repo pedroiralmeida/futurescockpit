@@ -42,8 +42,8 @@ async def principal():
     for i, f in falsas.items():
         s = TestServer(f.app()); await s.start_server(); bases[i] = str(s.make_url("")).rstrip("/")
     C.Kraken.BASE, C.Bitstamp.BASE, C.Bitstamp.BASE_TESTE, C.Hyperliquid.BASE, C.Hyperliquid.BASE_TESTE = bases["kraken"], bases["bitstamp"], bases["bitstamp"], bases["hyperliquid"], bases["hyperliquid"]
-    falsas["bitstamp"].cache, C.Bitstamp.ATRASO = 0, 0.3
-    S.Servidor.ESPERA, S.Servidor.ORFA, S.Servidor.RONDA, S.Servidor.DESISTE, S.Servidor.SUMIU = 1.5, 1.5, 0.3, 6, 1
+    falsas["bitstamp"].cache, C.Bitstamp.ATRASO, ritmo = 0, 0.3, getattr(C.Hyperliquid, "RITMO", 2)
+    S_RONDA = S.Servidor.RONDA; S.Servidor.ESPERA, S.Servidor.ORFA, S.Servidor.RONDA, S.Servidor.DESISTE, S.Servidor.SUMIU = 1.5, 1.5, 0.3, 6, 1; C.Hyperliquid.RITMO = 2
     pasta = tempfile.mkdtemp(); dados = S.Dados(pasta); dados.d["senha"] = S.resumo("senha-certa"); dados.gravar()
     n, atual = 0, {}
 
@@ -207,6 +207,30 @@ async def principal():
         await limpo(); await p("POST", "/ordens", ordem); f.falhar_cancelar = 1; e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 92})
         ver(f"{i}: o stop novo entrou, mas o antigo não saiu: diz, e tira-o a seguir", e == 400 and "não tirou" in j["detail"] and await ate(lambda: saidas("stop") == [92] and saidas("alvo") == [120]), (e, j, saidas("stop")))
 
+        # ---------- O stop chega para a posição toda, venha ela de onde vier ----------
+        async def sai_toda(titulo, px=95):
+            x, antes = await pos(), qtd(); f.PX[chave] = px - 0.1; f.disparar(chave, px - 0.1); ver(f"{i}: {titulo}", antes > 5 and not f.pos, (antes, x, f.pos, f.ordens))
+        await limpo(); await p("POST", "/ordens", {**ordem, "valor": 300, "alvo": None}); await p("POST", "/ordens", {**limite, "preco": 98, "stop": None, "valor": 300}); await dormir(2.3); f.executar_limite(); await dormir(4.5); await sai_toda("um reforço por ordem limite, sem stop no bilhete: o que havia passa a fechar tudo")
+        await limpo(); await p("POST", "/ordens", {**limite, "preco": 97, "stop": None, "valor": 300}); await p("POST", "/ordens", {**ordem, "alvo": None}); await dormir(2.3); f.executar_limite(); await dormir(4.5); await sai_toda("  e se essa ordem limite já lá estava antes da posição também")
+        await limpo(); await p("POST", "/ordens", {**limite, "preco": 98, "stop": 93, "valor": 700}); await dormir(2.3); f.executar_limite(0.2); await dormir(2.5); f.executar_limite(0.9); await dormir(4.5); await sai_toda("uma ordem limite que executa aos bocados: o stop cresce com ela", 93)
+        await limpo(); f.falhar_stop = 999; await p("POST", "/ordens", {**ordem, "valor": 1000, "alvo": None}); f.parcial, boa, ja = 0.6, f.executar, []
+        f.executar = lambda s_, compra, q, px, reduz: 0 if reduz and ja else (ja.append(1) if reduz else None, boa(s_, compra, q, px, reduz))[1]; f.PX[chave] = 94.0; await ate(lambda: ja); await dormir(4); f.parcial, f.falhar_stop = 1.0, 0; del f.executar
+        ver(f"{i}: o servidor fecha por o preço já ter passado o stop, e só há quem compre uma parte: o resto não fica esquecido", ja and await ate(lambda: not f.pos or saidas("stop"), 20), (f.pos, f.ordens, atual["srv"].d["espera"]))
+        await limpo(); await p("POST", "/ordens", {**limite, "lado": "short", "preco": 105, "stop": None, "valor": 300}); await p("POST", "/ordens", ordem); await dormir(2.3); f.PX[chave] = 94.9; f.disparar(chave, 94.9); await dormir(2.3); f.PX[chave] = 105.0; f.executar_limite(); await dormir(4.5); x = await pos()
+        e, j = await p("POST", "/posicoes/ajustar", {"corretora": i, "moeda": "SOL", "stop": 108}); ver(f"{i}: o alvo que um long deixou não passa para o short que vem a seguir", x and x["lado"] == "short" and x["alvo"] is None and e == 200 and saidas("stop") == [108] and not saidas("alvo"), (x, e, j, f.ordens))
+
+        # ---------- Respostas que não dizem o que aconteceu ----------
+        for como in ("pagina 200", *(["não sei"] if i == "bitstamp" else [])):
+            await limpo(); f.corta = [como]; e, j = await p("POST", "/ordens", {**ordem, "alvo": None}); x = await pos()
+            ver(f"{i}: a ordem entra, e a resposta é {'uma página' if como != 'não sei' else 'que não teve confirmação a tempo'}: vai ver, e põe o stop", e == 200 and x and x["stop"] == 95 and abs(qtd() - 5) < 0.11, (e, j, x))
+        await limpo(); e, j = await p("POST", "/ordens", limite); await dormir(0.4); f.falhar_cancelar = 1; e, j = await p("POST", "/ordens/cancelar", {"corretora": i, "moeda": "SOL", "id": j["ordem"]}); ver(f"{i}: uma ordem que a corretora não cancelou não se dá por cancelada", e == 400 and f.ordens, (e, j, f.ordens))
+        if i == "hyperliquid":
+            await limpo(); await p("POST", "/ordens", ordem); f.falhar_lista = 1; e, j = await p("POST", "/posicoes/stop-parcial", {"corretora": i, "moeda": "SOL", "fracao": 0.5, "preco": 97}); ver(f"{i}: o stop parcial entra, e não se consegue ler a lista: fica-se a saber na mesma", e == 200 and saidas("stop").count(97) == 1, (e, j, f.ordens))
+            f.peso = 0; [await conta() for _ in range(4)]; gasta = f.peso / 4 * (60 / ritmo + 60 / 5 + 60 / S_RONDA); ver(f"{i}: ver a conta, com a app aberta e uma ordem à espera, cabe com folga nos 1200 por minuto que ela deixa gastar", gasta < 800, gasta)
+        else:  # na app, trocar a chave é desligar e ligar
+            await limpo(); await p("POST", "/ordens", limite); await dormir(2.3); await p("DELETE", f"/corretoras/{i}"); e, j = await p("PUT", f"/corretoras/{i}", cred[i]); f.executar_limite(); ver(f"{i}: trocar a chave não faz esquecer o stop de uma ordem limite", e == 200 and await fica(91), (e, j, await pos(), f.ordens))
+            await limpo(); await p("POST", "/ordens", limite); await dormir(2.3); await p("DELETE", f"/corretoras/{i}"); f.ordens.clear(); f.executar(chave, True, 3, 100, False); await p("PUT", f"/corretoras/{i}", cred[i]); await dormir(4.5); x = await pos(); ver(f"{i}:   mas se for a chave de outra conta, não o põe a uma posição dela", x and x["stop"] is None and not f.ordens, (x, f.ordens))
+
         # ---------- O servidor vai abaixo ----------
         await limpo(); f.executar(chave, True, 5, 100, False); srv = atual["srv"]; srv.guardar(i, "SOL", "long", 95, 120, 0, "mercado"); srv.dados.gravar(); await ligar_servidor()
         ver(f"{i}: o servidor foi abaixo entre a ordem e o stop: ao voltar, põe-no", await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120]), f.ordens)
@@ -217,6 +241,11 @@ async def principal():
         for como in (True, "pagina"):
             f.em_baixo = como; e, j = await conta(); ver(f"{i}: em baixo{' (responde com uma página de erro)' if como == 'pagina' else ''}: diz que é ela, e as outras continuam", e == 200 and list(j["erros"]) == [i] and len(j["saldos"]) == 2, j)
         await limpo()
+
+    # ---------- Uma corretora que aceita os pedidos e não responde ----------
+    k, b = falsas["kraken"], falsas["bitstamp"]; limite = {"moeda": "SOL", "lado": "long", "tipo": "limite", "preco": 96, "valor": 300, "alav": 5, "stop": 91, "alvo": None}; atual["srv"].d.update(espera=[], limpar=[]); k.PX["PF_SOLUSD"] = 100.0
+    await p("POST", "/ordens", {**limite, "corretora": "bitstamp"}); await p("POST", "/ordens", {**limite, "corretora": "kraken"}); await dormir(2.3); b.pendurada = True; await dormir(2.5); k.executar_limite()
+    ver("uma corretora pendurada não atrasa o stop das outras", await ate(lambda: [o for o in k.ordens.values() if o["orderType"] == "stop"], 6), (k.pos, k.ordens)); b.pendurada = False
 
     # ---------- O ficheiro ----------
     await atual["cli"].close(); f = Path(pasta) / "dados.json"; S.Dados(pasta).gravar(); f.write_text('{"senha": "abc", "corr'); d = S.Dados(pasta)

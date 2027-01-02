@@ -116,6 +116,8 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
 - **Como foi provado.** O código, tal como está aqui, repetiu 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 6 % por caso já com
   custos, ganho em sete de cada dez, e positivo em todos os anos. As mesmas moedas noutros dias quase não davam nada. Nas três corretoras havia 67 casos em 2025 e 2026, que deram os mesmos
   6 %. Com 5 % em cada um, a conta subia uns 9 % por ano, com quedas até 5 %. Medir o tamanho dos desbloqueios de outras maneiras dava 4 a 6 % por caso.
+- **E conferido.** Em janeiro de 2027, outro programa deu o mesmo: 5,9 % em 117 casos. Mas moedas parecidas, nos mesmos dias, também caíram 1,7 %: o que é do desbloqueio anda pelos
+  4 %. E os calendários mudam muito: só com as datas que se conheciam sete dias antes, ficavam 39 casos, com 5,2 %. Por isso convém refazer a lista todas as semanas.
 - **O que pode correr mal.** Uma em cada vinte e cinco sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
   hoje: uma equipa pode mudá-las. Em muitas destas moedas a Aster tem pouca gente: serve para valores pequenos.
 
@@ -131,6 +133,8 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
 - **Como foi provado.** O código, tal como está aqui, repetiu os anúncios de outubro de 2024 a dezembro de 2026, com os preços de cada minuto da Aster e da Kraken: 63 moedas em 35
   dias, 8 % por moeda já com custos, ganho em duas de cada três, e a pior perdeu 11 %. As mesmas moedas noutros dias não davam nada. A conta subiu 30 % nesses dois anos, porque são
   poucos dias por ano. A ideia saiu destes mesmos meses.
+- **E conferido.** Em janeiro de 2027, outro programa deu 8,0 % em 122 moedas, com os preços da Binance. Com os livros de ordens que havia na Kraken a essas horas, é menos: 14 das 63 não
+  davam para vender, e nas outras 49 ficam 6,7 %, ou 4,3 % sem o último anúncio, o de 15 de dezembro de 2026.
 - **O que pode correr mal.** Nos anúncios mais antigos, de 2022 a setembro de 2024 (39 moedas), a mesma regra não ganhou nem perdeu. É uma coisa dos últimos dois anos, e pode acabar
   como começou: é para ver se continua que serve a conta a fingir.
 - **O que convém saber.** Nessas horas há pouca gente a comprar: serve para valores pequenos.
@@ -202,6 +206,22 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - O bot: "Voltar a comprar" não servia de nada quando o travão era o de não haver pumps. Voltava a travar na lista seguinte, antes de comprar.
   - O bot: as contas de cada posição ficam certas também quando o funding aparece uns segundos depois da hora, quando a máquina esteve semanas em baixo, e quando a Aster tira da lista uma moeda
     das que se vendem aos mil.
+- **Conta simulada** (1.16.2), também da revisão:
+  - O funding da Aster contava-se de oito em oito horas, e a maior parte das moedas dela paga de quatro em quatro: contava-se metade, ou menos. Agora segue o que cada uma paga. Na OKX, numa
+    ausência de muitos dias, faltavam pagamentos.
+  - Uma ordem limite para lá do stop da posição que já tens não fica protegida por ele: quando o preço lá chegar, essa já saiu. O bilhete dizia que sim; agora diz que vai sem stop.
+  - Um reforço que ponha a liquidação antes dos teus stops parciais já não segue, como já acontecia com o stop da posição toda.
+  - Um alvo ou um stop parcial que execute com a janela "Stop e alvo" aberta já não volta a pôr-se quando guardas.
+  - Quem saiu no stop com a app fechada há mais de três dias não pagava o funding desse tempo, e às vezes pagava-se o de depois de sair.
+  - Um stop em direto, com o livro de ordens quase vazio, podia perder mais do que a margem.
+  - O aviso de um fecho conta com as duas comissões, a percentagem da margem não salta quando se fecha uma parte, e as comissões de uma posição liquidada são só as que se pagaram.
+- **Servidor 2.4.** Para o ter, atualiza o servidor:
+  - O bot: nas vendas, comprar de volta se a moeda subir 50 % passa a olhar para o que já há quem ofereça por ela. Olhava para o que custava comprá-la, e com o livro de ordens vazio por uns
+    minutos isso dispara sem ela ter subido: teria acontecido à DENT e à TRU, na Kraken, a 17 de abril de 2026.
+  - Com dinheiro verdadeiro (ainda ninguém o usou): na Hyperliquid, o stop ficava com o tamanho que a posição tinha quando se pôs, e o que ela crescesse depois não tinha stop. Na Kraken e na
+    Bitstamp acontecia o mesmo com uma ordem limite sem stop, posta antes de haver posição.
+  - Também: trocar o stop por stops parciais tirava primeiro o que lá estava, e se um dos novos não entrasse ficava sem nenhum. Trocar a chave de uma corretora fazia esquecer o stop das ordens
+    limite. Uma corretora que não respondesse atrasava os stops das outras. E o servidor pedia tanta coisa à Hyperliquid que ela acabava por recusar também os fechos.
 
 ## O que mudou na versão 1.15
 

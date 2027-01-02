@@ -53,6 +53,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   `SEMENTE=5 VOLTAS=500 node testes/vigia.test.mjs` corre outras.
 - `testes/ausencia.test.mjs` faz o mesmo com ausências de dias e meses, com os limites de velas de cada corretora (`SEMENTE=5 CASOS=500`).
 - `testes/saltos.test.mjs` tem um simulador à parte que anda pelo caminho do preço: a app tem de acabar no mesmo sítio, em direto e pelas velas.
+- `testes/casos.test.mjs` e `testes/ecra/casos.py` têm os casos em que as coisas não acontecem pela ordem do costume: uma ordem que só chega depois de a posição sair, um alvo que executa
+  com a janela aberta, um stop que só se descobre dias depois. Nasceram da revisão de janeiro de 2027.
 - `testes/ecra/real.py` prova a conta real de ponta a ponta: a app, o servidor de `servidor/` e corretoras a fingir. Precisa do que está em
   `servidor/requirements.txt`; sem isso, passa à frente.
 - `servidor/testes/teste_acaso.py` faz sessões ao acaso contra corretoras a fingir que falham: no fim, cada posição tem de ter o stop que se pediu, para o
@@ -126,7 +128,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que uma liquidação
   escapou à primeira. E em mercados com pouca gente, as velas de negócios enganam: um negócio feito a um mau preço parece uma diferença entre corretoras que dava
   para apanhar. Aí provam-se as contas com o preço de referência (`charts/v1/mark` e `spot`, na Kraken) ou com os livros em direto.
-- `dados/desbloqueios.json` refaz-se com `python3 ferramentas/desbloqueios.py` (dez segundos, mas são 500 MB): convém fazê-lo a cada versão nova, porque as moedas novas não estão lá.
+- `dados/desbloqueios.json` refaz-se com `python3 ferramentas/desbloqueios.py` (dez segundos, mas são 500 MB): convém fazê-lo a cada versão nova e, sem elas, todas as semanas. As moedas
+  novas não estão lá, e os calendários mudam: de 87 com grandes desbloqueios, 59 mudaram de data ou de tamanho em oito meses.
 - Uma regra que saiu de uns meses prova-se com outros, anteriores, que nunca se viram: a das moedas retiradas não aguentou, a dos desbloqueios sim.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.
@@ -136,7 +139,14 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Funding já cobrado: a Bitstamp, a Hyperliquid, a OKX e a Lighter dão-no a páginas web; a Kraken e a Aster não (só a taxa de agora, em direto).
 - O funding de uma hora só aparece nas corretoras 1 a 6 segundos depois dela (medido na Aster, na Hyperliquid e na Kraken a 2/1/2027). Conta-se sempre a partir do último que se cobrou, e nunca
   a partir da última vez que se perguntou: um que ainda lá não estivesse perdia-se.
+- Cada moeda da Aster paga o funding com o seu intervalo (oito, quatro ou uma hora, e às vezes muda). `fundingInfo` di-lo e responde a páginas web; o que já cobrou (`fundingRate`), não. Na
+  OKX também há moedas de quatro em quatro horas.
 - A Hyperliquid responde às vezes `null` a uma pergunta certa sobre o funding já cobrado: é para repetir, não quer dizer que não houve nada.
+- Hyperliquid: um stop da posição posto com um tamanho fica sempre com esse; com tamanho 0 é a posição toda. E só deixa gastar 1200 por minuto, a contar tudo, também as ordens: ler a lista
+  das ordens, ou o modo da conta, gasta 20 de cada vez, e ler a posição 2.
+- Bitstamp: 500.016 e outros códigos 500.x, mesmo com o estado 400, querem dizer que não se sabe se a ordem entrou. Ao cancelar, pode responder `{"error": "…"}` com o estado 200.
+- Num livro com pouca gente, o que custa comprar não é o preço da moeda: quem vende sai às vezes todo por uns minutos. Para saber se ela subiu, vê-se o que já oferecem (`subiu`, em
+  `servidor/precos.py`).
 - Anúncios da Binance (`servidor/retiradas.py`): a página dela dá-os sem chave, com o milissegundo em que saíram. Nos futuros, o título diz muitas vezes só "Multiple", e os nomes estão no
   texto. Os títulos têm escritas diferentes (margem, empréstimos, COIN-M, TradFi), e só dois tipos mexem o preço: o fim de uma moeda à vista, e o fim de um contrato em dólares.
   Não mexem: tirar um par, mudar a alavancagem ou a garantia, e abrir uma moeda à vista ou nos futuros (aí o preço salta logo, e depois não há nada). Os avisos da Coinbase (`status.exchange.coinbase.com`)

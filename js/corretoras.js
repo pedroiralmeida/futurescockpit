@@ -117,15 +117,17 @@ export async function velasDe(id, moeda, s, desde, ate) {
 }
 
 // O funding: de tempos a tempos, quem está do lado com mais gente paga uma taxa a quem está do outro. Estas são as que cada corretora já cobrou,
-// [instante em ms, taxa], positivas quando são os longs a pagar. max: quantas vêm em cada pedido; cada: de quantas em quantas horas são.
+// [instante em ms, taxa], positivas quando são os longs a pagar. max: quantas vêm em cada pedido; cada: de quantas em quantas horas são (a OKX
+// dá cem de cada vez, mas há moedas lá que pagam de quatro em quatro horas ou de duas em duas).
 const HORA = 3600000;
 const COBRADO = {
   bitstamp: { cada: 8, max: 100, ler: async (m, a, b) => (await bitstamp(`funding_rate_history/${m.s}`, `&limit=100&since_timestamp=${Math.floor(a / 1000)}&until_timestamp=${Math.ceil(b / 1000)}`)).funding_rate_history.map((x) => [n(x.timestamp) * 1000, n(x.funding_rate)]) },
   hyperliquid: { cada: 1, max: 500, ler: async (m, a, b) => ((await pedir('https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'fundingHistory', coin: m.s, startTime: a, endTime: b }) })) || []).map((x) => [x.time, n(x.fundingRate)]) },
-  okx: { cada: 8, max: 100, ler: async (m, a, b) => (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${b + 1}`)).data.map((x) => [n(x.fundingTime), n(x.realizedRate || x.fundingRate)]) },
+  okx: { cada: 8, max: 25, ler: async (m, a, b) => (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${b + 1}`)).data.map((x) => [n(x.fundingTime), n(x.realizedRate || x.fundingRate)]) },
   lighter: { cada: 1, max: 500, ler: async (m, a, b) => (await pedir(`https://mainnet.zklighter.elliot.ai/api/v1/fundings?market_id=${m.id}&resolution=1h&start_timestamp=${a}&end_timestamp=${b}&count_back=500`)).fundings.map((x) => [x.timestamp * 1000, (x.direction === 'short' ? -1 : 1) * n(x.rate) / 100]) },
 };
-export const horasDoFunding = (id) => COBRADO[id]?.cada || (id === 'aster' ? 8 : 1);
+// Na Aster depende da moeda (oito, quatro, duas ou uma) e às vezes muda: vê-se pelas horas dos pagamentos que se viram passar depois de 'de'
+export const horasDoFunding = (id, vistas = new Map(), de = 0) => COBRADO[id]?.cada || (id !== 'aster' ? 1 : Math.min(8, ...[...vistas.keys()].filter((t) => t > de).map((t) => [8, 4, 2].find((h) => (t / HORA) % h === 0) || 1)));
 // As desta corretora entre dois instantes, ou null se ela não as der a páginas web (a Kraken e a Aster): dessas, só se sabem as que se viram passar
 export async function fundingCobrado(id, moeda, de, ate) {
   const m = mercadoEm(id, moeda), c = COBRADO[id];

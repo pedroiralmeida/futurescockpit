@@ -28,7 +28,7 @@ import { barraInstalar, lembrarInstalar } from './instalar.js';
 import { iniciarAtualizacoes, abriu } from './atualizar.js';
 import { usarCorretora } from './usar.js';
 
-const VERSAO = '1.16.1';
+const VERSAO = '1.16.2';
 const corpo = document.body, largo = matchMedia('(min-width: 1080px)');
 ler();
 const caixa = criarCaixa({ mudou: () => guardarVolta() });
@@ -501,7 +501,7 @@ const FEITO = {
   // Um alvo ou um stop parcial: fechou uma parte, ou o que ainda restava
   fecho: (p) => parte(p, 'alvo'), stopParte: (p) => parte(p, 'stop'),
 };
-function parte(p, onde) { const u = p.eventos.at(-1); return [`${p.moeda}: fechou ${p.qtd > 0 ? pct(u.qtd / (u.qtd + p.qtd), 0) : 'o que restava'} no ${onde}, a ${preco(u.preco)}, ${dolarSinal(u.pnl - u.comissao)}.`, u.pnl >= u.comissao ? 'bom' : 'mau']; }
+function parte(p, onde) { const u = p.eventos.at(-1), deu = contas.resultadoDe(p, u.preco, u.qtd, onde === 'alvo'); return [`${p.moeda}: fechou ${p.qtd > 0 ? pct(u.qtd / (u.qtd + p.qtd), 0) : 'o que restava'} no ${onde}, a ${preco(u.preco)}, ${dolarSinal(deu)}.`, deu >= 0 ? 'bom' : 'mau']; }
 const contar = (feito, sufixo = '') => { for (const f of feito) { const [t, c] = FEITO[f.que](f.p); aviso(t + sufixo, c); } };
 
 const vigia = criarVigia({ contar, mudou: () => numeros() });

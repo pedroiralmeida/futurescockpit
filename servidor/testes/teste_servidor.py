@@ -34,7 +34,7 @@ async def principal():
     C.Kraken.BASE = str(sk.make_url("")).rstrip("/")
     C.Bitstamp.BASE = C.Bitstamp.BASE_TESTE = str(sb.make_url("")).rstrip("/")
     C.Hyperliquid.BASE = C.Hyperliquid.BASE_TESTE = str(sh.make_url("")).rstrip("/")
-    b.cache = 0.6; C.Bitstamp.ATRASO = 0.8; S.Servidor.ESPERA = 1.5; S.Servidor.ORFA = 1.5; S.Servidor.RONDA = 0.3
+    b.cache = 0.6; C.Bitstamp.ATRASO = 0.8; S.Servidor.ESPERA = 1.5; S.Servidor.ORFA = 1.5; S.Servidor.RONDA = 0.3; C.Hyperliquid.RITMO = 2
 
     pasta = tempfile.mkdtemp()
     dados = S.Dados(pasta)
@@ -168,7 +168,7 @@ async def principal():
     ver("bitstamp: tudo limpo", not b.ordens and not b.pos, (b.ordens, b.pos))
 
     # ---------- Ordens limite que só fecham ----------
-    ver("a versão do servidor", (await p("GET", "/estado"))[1]["versao"] == "2.3")
+    ver("a versão do servidor, que a app compara como um número", (await p("GET", "/estado"))[1]["versao"] == S.VERSAO and float(S.VERSAO) >= 2.4)
     certo = int(datetime(2026, 12, 26, 21, 5, 0, tzinfo=timezone.utc).timestamp()) * 1000
     datas = {"2026-12-26T21:05:00.123Z": certo + 123, "2026-12-26T21:05:00.41Z": certo + 410, "2026-12-26T21:05:00.123456Z": certo + 123, "2026-12-26 21:05:00": certo,
              "2026-12-26T22:05:00+01:00": certo, "2026-12-26T16:05:00.5-0500": certo + 500, "ontem": None, "2026-13-45T00:00:00Z": None, None: None}
@@ -356,7 +356,7 @@ async def principal():
     ver("fecho a limite de PEPE vai em kPEPE e volta em PEPE", e == 200 and na_h == [("15000", "0.0112", "A")] and abs(o.get("qtd", 0) - 1.5e7) < 1 and abs(o.get("preco", 0) - 1.12e-5) < 1e-12, (j, na_h, o))
     e, j, _ = await p("POST", "/posicoes/fechar-limite", {"corretora": "hyperliquid", "moeda": "PEPE", "fracao": 0.25, "preco": 0.0000099})
     ver("o preço atual de PEPE aparece em PEPE na recusa", e == 400 and "acima do atual (0.00001)" in j["detail"], j)
-    h.modo = "unifiedAccount"
+    h.modo = "unifiedAccount"; srv.ligadas["hyperliquid"]._modo_t = 0
     j = (await p("GET", "/conta"))[1]
     ver("conta unificada da Hyperliquid", j["saldos"]["hyperliquid"] == {"total": 778.5, "livre": 700}, j["saldos"])
     ver("mínimo da corretora", "mínimo" in (await p("POST", "/ordens", {**ordem, "corretora": "bitstamp", "valor": 5}))[1]["detail"])

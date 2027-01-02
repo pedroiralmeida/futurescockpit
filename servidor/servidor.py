@@ -37,9 +37,10 @@ from retiradas import Anuncios, Retiradas
 # 1.6 a 1.8: os pares de funding, que saíram na 2.2 (ver notas/so-com-o-funding.md). 1.9: vender, a fingir, as moedas que a Binance vai retirar
 # (/api/bot/retiradas). 2.0: e as que vão ter um grande desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). 2.1: nos desbloqueios só conta o que vai
 # para o mercado. 2.2: as duas passam a ser do bot, na mesma conta, e o servidor diz o endereço dele para os outros dispositivos. 2.3: uma página de erro
-# no lugar da resposta da Kraken ou da Bitstamp conta como resposta perdida, e o bot corta mesmo sem a lista. A app compara as versões como números: nada
-# de 1.10, que ficava antes da 1.5
-VERSAO = "2.3"
+# no lugar da resposta da Kraken ou da Bitstamp conta como resposta perdida, e o bot corta mesmo sem a lista. 2.4: o stop chega para a posição toda, venha
+# ela de onde vier (na Hyperliquid ficava com o tamanho do dia em que se pôs), e cada corretora tem a sua volta. A app compara as versões como números:
+# nada de 1.10, que ficava antes da 1.5
+VERSAO = "2.4"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -111,7 +112,7 @@ class Servidor:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15, connect=6))
         for i, cred in self.d["corretoras"].items():
             self.ligadas[i] = CORRETORAS[i](self.http, cred)
-        self.tarefas = [asyncio.create_task(self.vigiar()), asyncio.create_task(self.rondar())]
+        self.tarefas = [*(asyncio.create_task(self.vigiar(i)) for i in CORRETORAS), asyncio.create_task(self.rondar())]
         # O bot lê muito mais dados do que uma ordem, e pode esperar mais por eles: tem ligações só dele
         self.http_bot, pasta = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40, connect=10)), self.dados.f.parent
         aster = Aster(self.http_bot)
@@ -257,6 +258,9 @@ class Servidor:
             raise Erro("As chaves não têm o formato certo.")
         c = CORRETORAS[i](self.http, cred)
         await c.testar()
+        if any(e["corretora"] == i for e in self.d["espera"]):  # só ficam as das ordens que lá estão: se for outra conta, não são dela
+            la = {o["id"] for o in (await c.conta())["ordens"]}
+            self.d["espera"] = [e for e in self.d["espera"] if e["corretora"] != i or e["id"] in la]
         self.ligadas[i], self.d["corretoras"][i] = c, cred
         self.com_fechos.add(i)  # pode já lá ter ordens de fecho de outra altura
         self.vazia.pop(i, None)
@@ -268,7 +272,8 @@ class Servidor:
         i = req.match_info["id"]
         self.ligadas.pop(i, None)
         self.d["corretoras"].pop(i, None)
-        self.d["espera"] = [e for e in self.d["espera"] if e["corretora"] != i]
+        # As ordens limite continuam lá: o stop delas guarda-se, para o caso de se estar só a trocar a chave (ver ligar)
+        self.d["espera"] = [e for e in self.d["espera"] if e["corretora"] != i or (e["id"] and not e.get("falhas"))]
         self.com_fechos.discard(i)
         self.dados.gravar()
         log.info("%s desligada", i)
@@ -410,7 +415,7 @@ class Servidor:
             # Fica escrito antes de a ordem seguir. Se a resposta se perder, ou o servidor for abaixo, ainda se sabe que há um stop por pôr
             nonlocal guarda
             self.d["limpar"] = [x for x in self.d["limpar"] if x != [c.id, o["moeda"]]]
-            if o["stop"] or o["alvo"] or any(tinha.values()):
+            if o["stop"] or o["alvo"] or any(tinha.values()) or quer:  # uma limite vigia-se sempre: quando executar, o stop que a posição já tiver tem de chegar para tudo
                 # Um reforço fica com o stop e o alvo da posição. Escrevem-se já: se o preço chegar ao stop antigo antes de se pôr o novo, só fecha a parte antiga, e depois já não
                 # havia onde ler qual era
                 stop, alvo = [o[que] or (None if quer else tinha.get(que)) for que in ("stop", "alvo")]
@@ -580,26 +585,26 @@ class Servidor:
         return web.json_response({"feito": True})
 
     # ---------- Stops por pôr ----------
-    async def vigiar(self):
+    async def vigiar(self, i):
         """Na Kraken e na Bitstamp não se pode mandar o stop agarrado à ordem: põe-se depois de ela executar, mesmo que seja só em parte. Na
         Hyperliquid vai agarrado à ordem limite, mas só se ativa quando ela executa toda: até lá, põe-se um na posição. O que ainda não ficou
-        está em 'espera', no ficheiro, e tenta-se de dois em dois segundos até ficar."""
+        está em 'espera', no ficheiro, e tenta-se de poucos em poucos segundos até ficar. Cada corretora tem a sua volta: uma que não responda não atrasa
+        os stops das outras."""
         while True:
-            if self.d["espera"] or self.d["limpar"]:
-                await asyncio.sleep(2)
-            else:
+            if not any(e["corretora"] == i for e in self.d["espera"]) and not any(x[0] == i for x in self.d["limpar"]):
                 self.acorda.clear()
                 await self.acorda.wait()
-            for i in {e["corretora"] for e in self.d["espera"]} | {x[0] for x in self.d["limpar"]}:
-                if i in self.ligadas:
-                    try:
-                        async with self.trincos[i]:
-                            await self.tratar(self.ligadas[i])
-                        self.avisos.pop(i, None)
-                    except (Erro, *REDE) as e:
-                        self.dizer(i, f"à espera de ordens na {i}: {e}")
-                    except Exception:
-                        log.exception("à espera de ordens na %s", i)
+                continue
+            await asyncio.sleep(CORRETORAS[i].RITMO)
+            if i in self.ligadas:
+                try:
+                    async with self.trincos[i]:
+                        await self.tratar(self.ligadas[i])
+                    self.avisos.pop(i, None)
+                except (Erro, *REDE) as e:
+                    self.dizer(i, f"à espera de ordens na {i}: {e}")
+                except Exception:
+                    log.exception("à espera de ordens na %s", i)
 
     async def tratar(self, c):
         conta, agora, mudou = await c.conta(), time.time(), False
@@ -616,9 +621,11 @@ class Servidor:
         for e in [e for e in self.d["espera"] if e["corretora"] == c.id]:
             mercado = e.get("tipo") == "mercado"
             if e.get("falhas") and any((p["moeda"], p["lado"]) == (e["moeda"], e["lado"]) for p in conta["posicoes"]):
+                e.pop("sem", None)
                 continue  # enquanto a posição lá estiver sem o stop, não se desiste
             if mercado:
-                if agora - e["t"] > self.DESISTE:  # a ordem não entrou, ou a posição já fechou
+                # A posição que já se viu e deixou de lá estar fechou: o stop dela não é para a que vier a seguir. A de uma ordem sem resposta ainda pode aparecer
+                if agora > (e.setdefault("sem", agora) + self.ORFA if e.get("falhas") else e["t"] + self.DESISTE):
                     self.d["espera"].remove(e)
                     mudou = True
                 continue
@@ -769,7 +776,8 @@ class Servidor:
         e["passou"] = e.get("passou", 0) + 1 if que and px else 0
         if e["passou"] < 2:
             return False
-        await c.fechar(e["moeda"], 1)
+        if (await c.fechar(e["moeda"], 1))["resta"]:
+            return False  # só houve quem levasse uma parte: o resto continua sem stop, e tenta-se outra vez daí a pouco
         self.avisar(f"O preço de {e['moeda']} na {c.nome} já tinha passado o {que} quando o ia pôr. Fechei a posição a mercado.")
         return True
 

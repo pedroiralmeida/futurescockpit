@@ -46,6 +46,7 @@ class Mundo:
         self.t, self.artigos, self.textos, self.tem_, self.preco, self.largo, self.fora, self.falta = 1797333000.0, [], {}, {c: set() for c in P.ONDE}, {}, {}, set(), 0.0
         self.cobrado, self.sorte, self.livre, self.ditos = {}, random.Random(0), 1e9, []
         self.atraso = 6  # segundos até o funding de uma hora aparecer
+        self.vazio, self.precos = {}, {}  # {(c, m): quanto mais caro está quem vende, sem a moeda ter subido}, e os preços por que cada moeda passou
 
     def agora(self):
         return self.t
@@ -72,7 +73,18 @@ class Mundo:
     async def livro(self, c, m):
         self.cala(c)
         p, l = self.preco.get(m, 100.0), self.largo.get((c, m), 0.001)
-        return {"compras": [(p * (1 - l), self.livre / 2), (p * (1 - 2 * l), self.livre / 2)], "vendas": [(p * (1 + l), self.livre / 2), (p * (1 + 2 * l), self.livre / 2)]}
+        v = p * (1 + self.vazio.get((c, m), 0))
+        return {"compras": [(p * (1 - l), self.livre / 2), (p * (1 - 2 * l), self.livre / 2)], "vendas": [(v * (1 + l), self.livre / 2), (v * (1 + 2 * l), self.livre / 2)]}
+
+    def esvazia(self, sorte, moedas):
+        """De vez em quando, numa das corretoras, não há quem venda perto do preço. E aponta por onde os preços vão passando."""
+        self.vazio = {(sorte.choice(P.ONDE), m): sorte.uniform(0.3, 1.5) for m in moedas if sorte.random() < 0.02}
+        for m in moedas:
+            self.precos.setdefault(m, []).append((self.t * 1000, self.preco[m]))
+
+    def subiu(self, x):
+        """A moeda desta venda chegou mesmo a subir 50 %?"""
+        return max(p for t, p in self.precos[x["moeda"]] if t <= x["fim"] + 1 and t >= x["t"] - 7_200_000) >= 1.49 * x["preco"]
 
     async def funding(self, c, m, de, ate):
         self.cala("funding")
@@ -155,6 +167,7 @@ async def cuidados():
     w, b = await com({"HEI"}, ha=60); w.fora = {"aster"}; await passa(w, b, 31 * 60); ver("a corretora calada até o anúncio deixar de valer: não vende, e diz o que era", not b.d["vendas"] and not b.d["espera"] and b.d["anuncios"][-1]["vendidas"] == [] and b.d["anuncios"][-1]["fora"]["HEI"] == "não houve resposta a tempo", b.d)
     w, b = await com({"HEI"}, ha=60); w.fora = {"aster"}; await passa(w, b, 15 * 60); ver("calada à hora de vender: continua à espera", b.d["espera"][0]["faltam"] == ["HEI"]); w.fora = set(); await passa(w, b, 30); ver("e vende quando ela volta", [x["moeda"] for x in b.abertas()] == ["HEI"] and not b.d["espera"] and b.d["anuncios"][-1]["vendidas"] == ["HEI"])
     w, b = await com({"HEI"}); x = b.abertas()[0]; w.preco["HEI"] = 149.0; await passa(w, b, 60); ver("sobe 49 %: aguenta", x["estado"] == "aberta")
+    w.vazio["aster", "HEI"] = w.vazio["kraken", "HEI"] = w.vazio["hyperliquid", "HEI"] = 0.8; await passa(w, b, 60); ver("quem vende só a +80 %, e quem compra no sítio de sempre: a moeda não subiu", x["estado"] == "aberta", x); w.vazio = {}
     w.preco["HEI"] = 151.0; await passa(w, b, 30); ver("sobe 50 %: compra logo de volta", x["estado"] == "fechada" and x["porque"] == "subiu" and -0.53 < x["ganho"] / x["valor"] < -0.5, x)
     # Livros que não servem
     w, b = await com({"HEI"}, tem_={"kraken": {"HEI"}}, largo={("aster", "HEI"): 0.03}); ver("com o livro da Aster muito aberto, vai à seguinte", b.abertas()[0]["onde"] == "kraken", b.abertas())
@@ -311,11 +324,12 @@ async def ao_acaso(semente):
         for c in P.ONDE:
             if s.random() < 0.5:
                 w.tem_[c].add(m); w.cobrado[c, m] = [((int(w.t) // 3600 + h) * HORA_MS, s.gauss(0, 0.001)) for h in range(24 * 16)]
-    b, quando = novo(w), {}
+    b, quando, outra = novo(w), {}, random.Random(semente + 2)
     for _ in range(24 * 14 * 6):
         w.t += 507
         for m in s.sample(nomes, 8):
             w.preco[m] *= 1 + s.gauss(0, 0.05)
+        w.esvazia(outra, nomes)
         if s.random() < 0.01:
             l = s.sample(nomes, s.randint(1, 4)); w.anuncia(*((f"Binance Will Delist {', '.join(l)} on 2026-12-30",) if s.random() < 0.5 else (FUTUROS, " ".join(f"{m}USDT" for m in l))), ha=s.choice((5, 60, 300)))
             for m in l:
@@ -332,14 +346,14 @@ async def ao_acaso(semente):
                 mortes += 1; b = novo(w, pasta=b.k.f.parent)
             except Erro:
                 pass
-    w.falta = 0.0; b = novo(w, pasta=b.k.f.parent); await passa(w, b, 8 * 3600, 300); nome = f"ao acaso {semente}"
+    w.falta, w.vazio = 0.0, {}; b = novo(w, pasta=b.k.f.parent); await passa(w, b, 8 * 3600, 300); nome = f"ao acaso {semente}"
     ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas())
     for x in b.d["vendas"]:
         ver(f"{nome}: cada venda tem o seu anúncio, dez a trinta minutos antes", any(P.ESPERA <= x["t"] - q <= P.TARDE for q in quando[x["moeda"]]), x)
         ate = x["contado"] - (w.atraso * 1000 if x["porque"] == "subiu" else 0)  # quando sobe de mais não se espera por nada, nem pelo funding da hora que acabou de dar
         certo = sum(t for q, t in w.cobrado[x["onde"], x["moeda"]] if x["t"] < q <= ate) * x["qtd"] * x["fecho"]
         ver(f"{nome}: o ganho bate certo", (perto(x["funding"], certo, 1e-7) or x["funding"] == 0) and perto(x["ganho"], x["qtd"] * (x["preco"] - x["fecho"]) + x["funding"] - x["comissao"]) and perto(x["comissao"], x["qtd"] * (x["preco"] + x["fecho"]) * P.TAXAS[x["onde"]]), x, certo)
-        ver(f"{nome}: fica seis horas, ou sai porque subiu", x["porque"] == "subiu" and x["fecho"] >= 1.5 * x["preco"] or x["porque"] == "horas" and x["fim"] - x["t"] >= P.FICA, x)
+        ver(f"{nome}: fica seis horas, ou sai porque subiu", x["porque"] == "subiu" and w.subiu(x) or x["porque"] == "horas" and x["fim"] - x["t"] >= P.FICA, x)
         ver(f"{nome}: a mesma moeda não se repete em dez dias", not any(y is not x and y["moeda"] == x["moeda"] and abs(y["t"] - x["t"]) < P.REPETE for y in b.d["vendas"]))
     return len(b.d["vendas"]), mortes
 

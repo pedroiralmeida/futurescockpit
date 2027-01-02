@@ -3,7 +3,7 @@ import { el, por, porClasse, porAtributo, porFilhos, porContas, mira, num, preco
 import { CORRETORAS, corretorasDe, mercadoEm, nomeCorretora, seguirLivro, taxasDe } from './corretoras.js';
 import { escolher as escolherCorretora, meio } from './rota.js';
 import { estado } from './loja.js';
-import { precoLiquidacao, comReforco, stopTarde, validarSaidas, paraLa } from './conta.js';
+import { precoLiquidacao, comReforco, stopTarde, jaSaiu, validarSaidas, paraLa } from './conta.js';
 import * as contas from './contas.js';
 import { regua } from './regua.js';
 import { grupoSaidas, repartir, NOMES } from './saidas.js';
@@ -115,8 +115,9 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     por(vAlav, escolha.id && x?.menos ? `${f.alav}x, mas ${alav}x na ${nomeCorretora(id)}` : `${f.alav}x`);
     const entradaPx = f.tipo === 'limite' ? p : x?.custo?.preco || p;
     // Num reforço as duas passam a ser uma só, e a liquidação é a da posição toda. Na conta real fica com a alavancagem que ela já tem.
-    const ja = m && contas.posicoes().find((q) => q.moeda === f.moeda && q.lado === f.lado && q.corretora === id);
+    const ja = m && contas.posicoes().find((q) => q.moeda === f.moeda && q.lado === f.lado && q.corretora === id && !(f.tipo === 'limite' && jaSaiu(q, p, contas.liquidacao(q), contas.stops(q))));
     const liq = m && p ? precoLiquidacao(comReforco(ja, { lado: f.lado, corretora: id, moeda: f.moeda, valor: v, alav: ja && contas.real() ? ja.alav : alav }, entradaPx)) : 0;
+    const tarde = stopTarde(ja, liq, ja && contas.stops(ja));
     const S = sai.stop.ler(), A = sai.alvo.ler(), rS = repartir(S), rA = repartir(A), ultimo = (rs, s) => (rs.length ? rs.map((x) => x[0]).sort((a, b) => s * sinal() * (a - b))[0] : null);
     r.atualizar({ lado: f.lado, entrada: entradaPx, atual: p, stop: ultimo(rS, 1) ?? ja?.stop, alvo: ultimo(rA, -1) ?? ja?.alvo, liq, casas: casas() });
 
@@ -126,7 +127,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
     const somar = (rs) => (rs.length && v ? rs.reduce((s, [px, parte]) => s + em(px, parte), 0) : null), perde = somar(rS), ganha = somar(rA);
     const quantos = (rs, um, varios) => `${rs.length > 1 ? varios : um}${cobre(rs) < 0.9995 ? ` (${pct(cobre(rs), 0)} da posição)` : ''}`;
     resultado = v > 0 ? em : () => null;
-    const doJa = ja?.stop > 0 && !(S.cheio > 0) && !stopTarde(ja, liq); // sem outro stop, vale o da posição que já lá está
+    const doJa = ja?.stop > 0 && !(S.cheio > 0) && !tarde; // sem outro stop, vale o da posição que já lá está
     const { custo } = x || {};
     porContas(dl, [
       v > 0 && ['Posição', `${dolar(v)} com ${dolar(v / alav)} de margem`],
@@ -155,7 +156,7 @@ export function ecraOrdem(raiz, { grafico, precoAtual, confirmar, abriu, esconde
       else if (onde.length) e += ' Por agora, a app só negoceia lá na conta simulada.';
     }
     else if (mau || S.erro || A.erro) e = mau || S.erro || A.erro;
-    else if (v > 0 && p) e = (f.tipo === 'limite' && paraLa(f.lado, p, precoLivre())) || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!(S.cheio > 0) && stopTarde(ja, liq)) || (!escolha.id && (manual ? escolha.razao : porque()));
+    else if (v > 0 && p) e = (f.tipo === 'limite' && paraLa(f.lado, p, precoLivre())) || [...rS.map(([stop]) => ({ stop })), ...rA.map(([alvo]) => ({ alvo }))].map((x) => validarSaidas(f.lado, entradaPx, x, liq)).find(Boolean) || (!(S.cheio > 0) && tarde) || (!escolha.id && (manual ? escolha.razao : porque()));
     else if (f.tam === 'risco' && f.quanto > 0 && cobre(rS) < 0.9995) e = rS.length ? 'Para calcular o tamanho pelo risco, os stops têm de fechar a posição toda.' : 'Para calcular o tamanho pelo risco, define o stop.';
     if (!faz && haFora && !S.erro && !A.erro) faz = [`Passar dinheiro para a ${nomeCorretora(curta.id)}`, () => transferir({ para: curta.id, valor: Math.ceil(curta.falta + 1) })];
     por(erro, e || ''); erro.hidden = !e;

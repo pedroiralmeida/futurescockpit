@@ -69,6 +69,7 @@ async function mandar(rota, corpo) {
   for (let n = 0; ; n++) {
     try { const r = await pedir(rota, { metodo: 'POST', corpo: { ...corpo, pedido }, espera: 45000 }); esquecer(); return r; } catch (e) {
       if (!e.semResposta) { esquecer(); throw e; }
+      if (Date.now() > ate && rota === '/posicoes/fechar' && corpo.fracao >= 0.999) esquecer(); // fechar tudo pode repetir-se: só reduz. E daí a pouco já pode ser outra posição
       if (Date.now() > ate) throw new Error('O servidor não responde, e não sei se isto chegou a ser feito. Vê em Posições. Se carregares outra vez, pergunto por este pedido em vez de mandar outro.');
       await dormir(Math.min(8000, 1000 * 2 ** n));
     }
@@ -196,14 +197,19 @@ export async function mudarSaida(p, o, preco) {
 // Põe o stop, o alvo e as partes como se pede, mexendo só no que mudou: 'agora' são os parciais que lá estão
 export async function porSaidas(p, { stop = null, alvo = null, partes = [] }, agora) {
   if (partes.some((x) => x.que === 'stop')) sabe(STOP_PARCIAL_DESDE); else if (partes.length) sabe(FECHO_LIMITE_DESDE);
+  // Só vai o que mudou: um stop que o servidor ainda está a tentar pôr não se vê aqui, e mandar "sem stop" fazia-o desistir dele. E o que fecha tudo só sai
+  // no fim, depois de entrarem as partes que ficam no lugar dele: se uma falhasse, a posição ficava sem stop nenhum
+  const mudam = Object.entries({ stop, alvo }).filter(([q, px]) => (p[q] ?? null) !== px);
+  const guardar = async (xs) => { if (xs.length) await pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, ...Object.fromEntries(xs) }, espera: 30000 }); };
   try {
-    if ((p.stop ?? null) !== stop || (p.alvo ?? null) !== alvo) await pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, stop, alvo }, espera: 30000 });
+    await guardar(mudam.filter(([, px]) => px));
     for (const o of agora) if (!partes.some((x) => x.id === o.id)) await tirar(o);
     for (const x of partes) {
       const o = agora.find((y) => y.id === x.id);
       if (!o) await porParte(p, x.que, x.preco, x.qtd / p.qtd);
       else if (o.preco !== x.preco || Math.abs(o.qtd - x.qtd) > o.qtd * 1e-6) await trocar(p, o, x.preco, x.qtd);
     }
+    await guardar(mudam.filter(([, px]) => !px));
   } finally { await lerContas().catch(() => {}); }
 }
 export const ajustar = (p, x) => depois(pedir('/posicoes/ajustar', { metodo: 'POST', corpo: { corretora: p.corretora, moeda: p.moeda, ...x }, espera: 30000 }));

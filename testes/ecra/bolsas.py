@@ -8,7 +8,7 @@ CAB = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
 VISTA = 'https://data-api.binance.vision/api/v3'
 
 def _ler(u):
-    with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'futurescockpit'}), timeout=30) as r: return r.read()
+    with urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=30) as r: return r.read()
 
 class Bolsas:
     def __init__(self, binance=True, bybit=True, desde=None):

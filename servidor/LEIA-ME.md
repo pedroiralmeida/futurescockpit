@@ -34,7 +34,7 @@ Tailscale). Carrega em Permitir: é a ligação ao teu servidor. Se o botão nã
 "Rede local" em Permitir.
 
 Para atualizar, corre `git pull` e outra vez o instalador. As chaves e a senha ficam. A app diz-te quando precisa de um servidor
-mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.4).
+mais recente do que o teu (a versão dele aparece em `/api/estado`; esta é a 2.5).
 
 ## Experimentar no próprio PC
 
@@ -92,7 +92,7 @@ mesma ordem duas vezes.
   página de erro no lugar da resposta conta como não ter respondido (desde a versão 2.3).
 - **O stop não entra.** Fica escrito no ficheiro que ele falta, e o servidor tenta outra vez de poucos em poucos segundos até ficar. A app mostra-o
   no topo. Se entretanto o preço já tiver passado o stop, fecha a posição a mercado.
-- **O servidor vai abaixo** entre a ordem e o stop: ao voltar, lê o ficheiro e põe-no.
+- **O servidor vai abaixo** entre a ordem e o stop: ao voltar, lê o ficheiro e põe-no. Se foi a meio de mudar um stop, acaba a mudança (desde a versão 2.5).
 - **A app não recebe a resposta do servidor.** Volta a perguntar com o mesmo nome de pedido, e o servidor responde o que já fez, em vez de o fazer
   outra vez. Isto vale mesmo que ele tenha recomeçado.
 - **Só há quem compre uma parte** quando se manda fechar tudo: insiste até quatro vezes, e diz quanto ficou por fechar. Quando é o servidor a fechar, por
@@ -124,9 +124,10 @@ Desde a versão 1.5. As regras dele estão no [README](../README.md#o-bot); aqui
   uma pode desligar-se à parte. Quem vem de uma versão anterior fica com as duas ligadas, e o que elas tinham ganho passa para a conta do bot.
 - As moedas que a Binance retira: de dois em dois minutos pergunta-lhe pelos anúncios, na página que toda a gente vê. Se a máquina estiver
   desligada quando sai um, ainda serve durante meia hora. Se uma corretora não responder à hora de vender, tenta outra vez até lá.
-- As vendas antes dos grandes desbloqueios: as datas vêm com o programa (`dados/desbloqueios.json`), e atualizam-se com ele. Se a máquina
+- As vendas antes dos grandes desbloqueios: as datas vão-se buscar à DefiLlama uma vez por semana (são uns cem pedidos, nove megabytes), e até lá servem as que vieram com o programa. Se
+  não vierem, ficam as de antes e tenta-se daí a seis horas. Se a máquina
   estiver desligada no dia de vender, ainda vende até cinco dias antes do desbloqueio; se estiver no dia de fechar, fecha quando voltar.
-- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `retiradas.json` (as moedas que a Binance retira) e `desbloqueios.json` (as vendas
+- Os ficheiros dele são `bot.json` (as apostas, a lista, os ajustes), `aster-a-fingir.json` (a conta), `retiradas.json` (as moedas que a Binance retira), `calendario.json` (as datas dos desbloqueios) e `desbloqueios.json` (as vendas
   antes dos desbloqueios), ao lado do das chaves. Um `pares.json` que lá esteja é de uma versão antiga, e já não serve para nada. O `endereco` é o do Tailscale, escrito pelo instalador.
 - Os avisos no telemóvel vão pelo serviço do browser (o da Google, no Chrome), cifrados: ele entrega-os sem os poder ler.
 

@@ -111,13 +111,13 @@ dos investidores ou dos prémios, e na semana antes o preço costuma cair mais d
 - **O que faz.** Sete dias antes vende a moeda a descoberto e compra o mesmo valor de Bitcoin, na mesma corretora: o que o mercado todo sobe ou desce fica quase anulado, e conta o que a
   moeda cair a mais. No dia, às 00:00 UTC, fecha as duas. Só entra se forem para o mercado pelo menos 10 % das moedas que já tinham saído. As que vão para a fundação não contam.
 - **Onde e quanto.** Na Aster, na Hyperliquid ou na Kraken, pela ordem em que a encontrar. Põe 5 % da conta em cada lado, sem alavancagem, e fecha logo se a moeda subir 50 %.
-- **As datas.** Estão em `dados/desbloqueios.json`, e vêm dos calendários da DefiLlama. `python3 ferramentas/desbloqueios.py` refaz a lista. A aba mostra as próximas. As
-  percentagens não são iguais às de outras páginas: cada uma conta as moedas à sua maneira.
+- **As datas.** Vêm dos calendários da DefiLlama, e o servidor vai vê-las todas as semanas, porque mudam muito. A aba mostra as próximas, e de quando é o calendário. As percentagens não são
+  iguais às de outras páginas: cada uma conta as moedas à sua maneira. A lista que vem com o servidor, para os primeiros dias, está em `dados/desbloqueios.json`.
 - **Como foi provado.** O código, tal como está aqui, repetiu 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026, com os preços e o funding da Binance: 6 % por caso já com
   custos, ganho em sete de cada dez, e positivo em todos os anos. As mesmas moedas noutros dias quase não davam nada. Nas três corretoras havia 67 casos em 2025 e 2026, que deram os mesmos
   6 %. Com 5 % em cada um, a conta subia uns 9 % por ano, com quedas até 5 %. Medir o tamanho dos desbloqueios de outras maneiras dava 4 a 6 % por caso.
 - **E conferido.** Em janeiro de 2027, outro programa deu o mesmo: 5,9 % em 117 casos. Mas moedas parecidas, nos mesmos dias, também caíram 1,7 %: o que é do desbloqueio anda pelos
-  4 %. E os calendários mudam muito: só com as datas que se conheciam sete dias antes, ficavam 39 casos, com 5,2 %. Por isso convém refazer a lista todas as semanas.
+  4 %. E os calendários mudam muito: só com as datas que se conheciam sete dias antes, ficavam 39 casos, com 5,2 %. Por isso o servidor refaz a lista todas as semanas.
 - **O que pode correr mal.** Uma em cada vinte e cinco sobe mais de 50 % antes do dia, e aí perde-se metade do que lá se pôs, ou mais, se o preço der um salto. E as datas são as que a DefiLlama tem
   hoje: uma equipa pode mudá-las. Em muitas destas moedas a Aster tem pouca gente: serve para valores pequenos.
 
@@ -235,7 +235,11 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
   - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
   - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
-- **Servidor 2.4.** Para o ter, atualiza o servidor:
+- **Servidor 2.5** (com a 1.16.5). Para o ter, atualiza o servidor:
+  - O bot vai ver os calendários dos desbloqueios uma vez por semana. Antes, a lista era a que tinha vindo com o servidor, e em oito meses dois terços deles mudam de data ou de tamanho. A aba diz
+    de quando é o calendário.
+  - Com dinheiro verdadeiro: se o servidor fosse abaixo a meio de mudar um stop, podiam ficar o novo e o antigo. Agora, ao voltar, acaba a mudança.
+- **Servidor 2.4.**
   - O bot: nas vendas, comprar de volta se a moeda subir 50 % passa a olhar para o que já há quem ofereça por ela. Olhava para o que custava comprá-la, e com o livro de ordens vazio por uns
     minutos isso dispara sem ela ter subido: teria acontecido à DENT e à TRU, na Kraken, a 17 de abril de 2026.
   - Com dinheiro verdadeiro (ainda ninguém o usou): na Hyperliquid, o stop ficava com o tamanho que a posição tinha quando se pôs, e o que ela crescesse depois não tinha stop. Na Kraken e na

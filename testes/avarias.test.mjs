@@ -92,6 +92,8 @@ A = em(b0, () => C.fechar(id, 0.5, livro(104)), T0 + 1000); let j = junta(A, B);
 B = em(b0, () => C.fechar(id, 0.25, livro(106)), T0 + 5000); j = junta(A, B); certo('metade fechada num e um quarto no outro: contam as duas', perto(de(j).qtd, de(b0).qtd / 4) && perto(de(j).realizado, de(A).realizado + de(B).realizado) && perto(de(j).margem, de(b0).margem / 4), de(j).qtd);
 B = em(b0, () => C.avaliar('kraken', 'SOL', 94), T0 + 5000); A = em(b0, () => C.avaliar('kraken', 'SOL', 94.5), T0 + 4000); j = junta(A, B); certo('os dois executam o mesmo stop: conta uma vez, a primeira', de(j).eventos.length === 2 && de(j).saida === 94.5, de(j).saida);
 A = em(b0, () => C.recuperar('SOL', [vela(95, 95.5, 94, 95)]), T0 + 9000); B = em(b0, () => C.fechar(id, 1, livro(104)), T0 + 200000); j = junta(A, B); certo('um deles fez as contas pelas velas e o outro estava a ver: vale o que estava a ver', de(j).motivo === 'fechada por ti' && de(j).realizado > 0, de(j).motivo);
+{ const L0 = structuredClone(b0); L0.sim.posicoes[id].stop = null; A = em(L0, () => C.avaliar('kraken', 'SOL', 50), T0 + 9000); B = em(L0, () => C.fechar(id, 0.5, livro(104)), T0 + 1000); j = junta(A, B); const p = de(j), m0 = de(b0).margem;
+  certo('liquidada num, e metade já fechada no outro: perde-se só a margem da metade que restava', p.motivo === 'liquidada' && p.eventos.length === 3 && perto(p.realizado - p.comissoes, de(B).realizado - de(B).comissoes - m0 / 2, 1e-6) && p.upd > Math.max(de(A).upd, de(B).upd), [p.realizado - p.comissoes, de(B).realizado - de(B).comissoes - m0 / 2]); }
 A = em(b0, () => L.recomecarSimulacao({ kraken: 500 }), T0 + 1000); B = em(b0, () => C.ajustar(id, { stop: 96 }, 104), T0 + 5000); certo('simulação recomeçada num: a posição não volta por o outro lhe ter mexido', junta(A, B).sim.posicoes[id].anulada === true);
 limpar(); const o = C.abrirLimite({ moeda: 'SOL', lado: 'long', corretora: 'kraken', valor: 1000, alav: 5, preco: 98 }), o0 = copia(); A = em(o0, () => C.cancelar(o.id), T0 + 1000); B = structuredClone(o0); B.sim.ordens[o.id].preco = 97; B.sim.ordens[o.id].upd = T0 + 5000; certo('ordem cancelada num e mexida no outro: fica cancelada', L.juntar(A, B).sim.ordens[o.id].estado === 'cancelada' && L.juntar(B, A).sim.ordens[o.id].estado === 'cancelada');
 A = em(o0, () => C.avaliar('kraken', 'SOL', 97.9), T0 + 1000); B = em(o0, () => C.avaliar('kraken', 'SOL', 97.5), T0 + 1500); j = L.juntar(A, B); certo('os dois executam a mesma ordem limite: uma posição só', Object.values(j.sim.posicoes).length === 1 && Object.values(j.sim.posicoes)[0].eventos.length === 1);
@@ -117,6 +119,16 @@ function conferir(e) {
     if (!perto(q.eventos.reduce((s, x) => s + x.comissao + (x.resto || 0), 0), q.comissoes, 1e-6)) return `comissões ${q.comissoes} ${q.motivo}`;
     if ((q.qtd === 0) !== (q.estado === 'fechada')) return 'estado';
     if (q.estado === 'aberta' && !(q.margem > 0)) return 'margem';
+    // As contas outra vez, do princípio: a entrada média, a margem, o ganho e a comissão de cada saída, e o que fica com a corretora numa liquidação
+    let n = 0, en = 0, m = 0;
+    for (const x of q.eventos) {
+      const taxa = x.comissao / (x.preco * x.qtd); if (!(taxa > -0.0001 && taxa < 0.0011)) return `comissão de ${taxa} (${x.motivo})`;
+      if (x.pnl === undefined) { en = (en * n + x.preco * x.qtd) / (n + x.qtd); m = (n > 0 ? m : 0) + x.margem; n += x.qtd; continue; }
+      if (!perto(x.pnl, (q.lado === 'long' ? 1 : -1) * (x.preco - en) * x.qtd, 1e-6)) return `ganho de uma saída ${x.pnl}`;
+      if (!perto(x.resto || 0, x.motivo === 'liquidada' && x.tipo === 'fecho' ? Math.max(0, m + x.pnl) : 0, 1e-6)) return `resto ${x.resto}`;
+      if (x.qtd >= n * (1 - 1e-9)) n = 0; else { m *= 1 - x.qtd / n; n -= x.qtd; }
+    }
+    if (q.estado === 'aberta' && !(perto(q.entrada, en, 1e-6) && perto(q.margem, m, 1e-6) && perto(q.alav, (en * n) / m, 1e-6))) return `entrada, margem ou alavancagem: ${[q.entrada, en, q.margem, m, q.alav, (en * n) / m]}`;
     // Com margem isolada, nunca se perde mais do que o que se pôs lá (mais as comissões)
     if (q.realizado < -q.eventos.reduce((s, x) => s + (x.margem || 0), 0) * 1.0001 - 1e-6) return `perdeu mais do que a margem: ${q.realizado}`;
     soma += q.realizado - q.comissoes;

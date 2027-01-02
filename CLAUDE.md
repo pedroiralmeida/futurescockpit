@@ -134,8 +134,9 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 - Provar uma regra com o passado é olhar para os mínimos e máximos de cada hora, e não só para os preços às horas em que ela decide: foi assim que uma liquidação
   escapou à primeira. E em mercados com pouca gente, as velas de negócios enganam: um negócio feito a um mau preço parece uma diferença entre corretoras que dava
   para apanhar. Aí provam-se as contas com o preço de referência (`charts/v1/mark` e `spot`, na Kraken) ou com os livros em direto.
-- `dados/desbloqueios.json` refaz-se com `python3 ferramentas/desbloqueios.py` (dez segundos, mas são 500 MB): convém fazê-lo a cada versão nova e, sem elas, todas as semanas. As moedas
-  novas não estão lá, e os calendários mudam: de 87 com grandes desbloqueios, 59 mudaram de data ou de tamanho em oito meses.
+- Os calendários dos desbloqueios mudam muito: de 87 com grandes desbloqueios, 59 mudaram de data ou de tamanho em oito meses. O servidor refaz a lista todas as semanas
+  (`servidor/calendario.py`): são nove megabytes, porque o índice diz que ficheiros interessam. `dados/desbloqueios.json` é a dos primeiros dias, e refaz-se a cada versão nova com
+  `python3 ferramentas/desbloqueios.py`.
 - Uma regra que saiu de uns meses prova-se com outros, anteriores, que nunca se viram: a das moedas retiradas não aguentou, a dos desbloqueios sim.
 - `dados/mercados.json` refaz-se com `node ferramentas/mercados.mjs`. A mesma sigla pode ser moedas diferentes em sítios diferentes: a
   ferramenta compara os preços e deita fora as que não batem certo.

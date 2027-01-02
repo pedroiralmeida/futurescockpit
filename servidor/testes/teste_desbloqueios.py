@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
+import calendario
 import desbloqueios as D
 from aster import HORA_MS
 from corretoras import Erro
@@ -94,7 +95,37 @@ async def cuidados():
         return await velho(c, m)
     w.livro = demora; await b.volta(); ver("desligar enquanto a corretora responde: não vende", not b.d["vendas"] and not b.d["vistos"])
     w = mundo({"aster": {"XPL"}}); b = novo(w, [(HOJE + 7, "XPL", 0.6)]); await b.volta(); await b.bot.recomecar(300); await b.volta(); ver("recomeçar limpa tudo", b.bot.saldo()["total"] == 300 and not b.d["vendas"] and b.d["ligado"])
-    ver("sem o ficheiro das datas, não há nada a fazer", ler_datas("/nao/existe.json") == []); l = ler_datas(); ver("as datas do repositório, por ordem, e só as grandes", len(l) > 10 and l == sorted(l) and all(p >= 0.1 and isinstance(d, int) and m.isascii() for d, m, p in l), l[:3])
+    ver("sem o ficheiro das datas, não há nada a fazer", ler_datas("/nao/existe.json") == (0, [])); feito, l = ler_datas(); ver("as datas do repositório, por ordem, e só as grandes", feito > 20000 and len(l) > 10 and l == sorted(l) and all(p >= 0.1 and isinstance(d, int) and m.isascii() for d, m, p in l), l[:3])
+
+
+async def calendarios():
+    """As datas que se vão buscar: que ficheiros se leem, o que conta, e o que acontece quando não vêm"""
+    saida = lambda dia, q, **x: {"unlockType": "cliff", "timestamp": dia * 86400 + 60, "noOfTokens": [q], "category": "insiders", **x}
+    def ficheiro(g, *eventos, ha=1000):
+        return {"gecko_id": g, "metadata": {"events": list(eventos)}, "documentedData": {"data": [{"data": [{"timestamp": d * 86400, "unlocked": ha / 2} for d in range(HOJE - 400, HOJE + 300)]} for _ in range(2)]}}
+    la = {"xpl": ficheiro("plasma", saida(HOJE + 10, 300), saida(HOJE + 10, 100), saida(HOJE + 20, 99), saida(HOJE + 30, 500, category="noncirculating"), saida(HOJE - 5, 900), saida(HOJE + 40, 200, unlockType="linear")),
+          "cheems": ficheiro("cheems", saida(HOJE + 9, 250)), "sem-sigla": ficheiro("ninguem", saida(HOJE + 9, 500)), "fora-do-indice": ficheiro("gun", saida(HOJE + 12, 110)), "nova": {**ficheiro("bebe", saida(HOJE + 20, 900)), "documentedData": {"data": [{"data": [{"timestamp": (HOJE + 1) * 86400, "unlocked": 50}]}]}}, "parada": ficheiro("parada", saida(HOJE - 50, 900))}
+    w, indice, pedidos = mundo(), [{"protocolSlug": n, "name": n, "events": la[n]["metadata"]["events"]} for n in ("xpl", "cheems", "nova", "parada")] + [{"name": "Sem Sigla", "events": la["sem-sigla"]["metadata"]["events"]}], []
+    siglas = [{"id": i, "symbol": s} for i, s in (("plasma", "xpl"), ("cheems", "1000cheems"), ("gun", "GUN"), ("bebe", "bebe"), ("parada", "par"))]
+
+    async def pedir(url, falta=()):
+        pedidos.append(url.rsplit("/", 1)[1])
+        if pedidos[-1] in falta:
+            raise Erro("não respondeu")
+        return {"list": siglas, "emissionsIndex": {"data": indice}, "emissionsProtocolsList": [*la]}.get(pedidos[-1]) or la[pedidos[-1]]
+    certas = [(HOJE + 9, "CHEEMS", 0.25), (HOJE + 10, "XPL", 0.4), (HOJE + 12, "GUN", 0.11)]
+    r = await calendario.ler(pedir, HOJE); ver("conta o que vai para o mercado de uma vez, a partir de 10 % do que já há, somando o do mesmo dia", r == certas, r); ver("e só se leem os ficheiros das que têm saídas marcadas, e os que o índice não traz", "parada" not in pedidos and {"xpl", "cheems", "sem-sigla", "fora-do-indice", "nova"} <= set(pedidos), pedidos)
+    pasta = tempfile.mkdtemp(); velha = D.DATAS; D.DATAS = Path(pasta) / "que-veio.json"; D.DATAS.write_text(json.dumps({"feito": HOJE - 6, "datas": [[HOJE + d, "VELHA", 0.5] for d in (3, 30, 40, 50)]})); w.pedir = pedir
+
+    async def deixa(b, horas):
+        await passa(w, b, horas, 1800)
+        if b.a_refazer:
+            await b.a_refazer
+    b = Desbloqueios(pasta, w, dono(w, pasta), agora=w.agora); b.bot.juntar(b); await deixa(b, 12); ver("com menos de uma semana, a lista que veio com o servidor serve", b.a_refazer is None and b.resumo()["feito"] == HOJE - 6 and len(b.datas) == 4)
+    w.pedir = lambda url: pedir(url, ("cheems",)); await deixa(b, 14); ver("ao fim de uma semana vai buscar outra; se falhar, fica a de antes", b.a_refazer and len(b.datas) == 4 and not b.f.exists()); n = pedidos.count("emissionsIndex"); await deixa(b, 4); ver("e só volta a tentar seis horas depois", pedidos.count("emissionsIndex") == n)
+    w.pedir = pedir; await deixa(b, 4); ver("quando vier, passa a valer, e diz-se de quando é", b.datas == certas and b.resumo()["feito"] == HOJE + 1, b.datas); ver("fica gravada, e é a que conta ao arrancar outra vez", Desbloqueios(pasta, w, b.bot, agora=w.agora).datas == certas)
+    D.DATAS.write_text(json.dumps({"feito": HOJE + 2, "datas": [[HOJE + 30, "MAISNOVA", 0.5]]})); ver("a não ser que o servidor tenha trazido uma mais nova", Desbloqueios(pasta, w, b.bot, agora=w.agora).datas == [(HOJE + 30, "MAISNOVA", 0.5)])
+    b.datas = [(HOJE + d, "X", 0.5) for d in range(20, 27)]; await b.refazer(); ver("se vierem menos de metade das que havia, ficam as de antes", len(b.datas) == 7, b.datas); b.f.write_text("estragado"); ver("com o ficheiro estragado, servem as que vieram com ele", Desbloqueios(pasta, w, b.bot, agora=w.agora).datas[0][1] == "MAISNOVA"); D.DATAS = velha
 
 
 async def ao_acaso(semente, parado):
@@ -138,6 +169,7 @@ async def ao_acaso(semente, parado):
 async def principal():
     await regras()
     await cuidados()
+    await calendarios()
     de, n = (int(x) for x in (sys.argv[1:3] + ["1", "30"][len(sys.argv) - 1:]))
     somas = [await ao_acaso(i, i % 2) for i in range(de, de + n)]
     print(f"{sum(x for x, _ in somas)} desbloqueios ao acaso, com {sum(x for _, x in somas)} quedas da máquina")

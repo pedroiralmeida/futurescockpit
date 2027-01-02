@@ -38,9 +38,9 @@ from retiradas import Anuncios, Retiradas
 # (/api/bot/retiradas). 2.0: e as que vão ter um grande desbloqueio, contra a Bitcoin (/api/bot/desbloqueios). 2.1: nos desbloqueios só conta o que vai
 # para o mercado. 2.2: as duas passam a ser do bot, na mesma conta, e o servidor diz o endereço dele para os outros dispositivos. 2.3: uma página de erro
 # no lugar da resposta da Kraken ou da Bitstamp conta como resposta perdida, e o bot corta mesmo sem a lista. 2.4: o stop chega para a posição toda, venha
-# ela de onde vier (na Hyperliquid ficava com o tamanho do dia em que se pôs), e cada corretora tem a sua volta. A app compara as versões como números:
-# nada de 1.10, que ficava antes da 1.5
-VERSAO = "2.4"
+# ela de onde vier (na Hyperliquid ficava com o tamanho do dia em que se pôs), e cada corretora tem a sua volta. 2.5: refaz sozinho, todas as semanas, a
+# lista dos desbloqueios, e um stop que se estava a mudar quando ele foi abaixo acaba-se ao voltar. A app compara as versões como números: nada de 1.10, que ficava antes da 1.5
+VERSAO = "2.5"
 log = logging.getLogger("cockpit")
 ORIGENS = os.environ.get("COCKPIT_ORIGENS", "https://pedroiralmeida.github.io,http://localhost:8123").split(",")
 
@@ -112,6 +112,9 @@ class Servidor:
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15, connect=6))
         for i, cred in self.d["corretoras"].items():
             self.ligadas[i] = CORRETORAS[i](self.http, cred)
+        for e in self.d["espera"]:  # estava a mudar-se este stop quando ele foi abaixo: podem lá estar o novo e o antigo
+            if e.pop("a_meio", None):
+                e.update(falhas=1, erro="o servidor recomeçou a meio.")
         self.tarefas = [*(asyncio.create_task(self.vigiar(i)) for i in CORRETORAS), asyncio.create_task(self.rondar())]
         # O bot lê muito mais dados do que uma ordem, e pode esperar mais por eles: tem ligações só dele
         self.http_bot, pasta = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40, connect=10)), self.dados.f.parent
@@ -556,18 +559,25 @@ class Servidor:
             # O que se pede agora é que vale: o que estivesse por pôr de um pedido anterior já não interessa
             antigos = [e for e in self.d["espera"] if e.get("tipo") == "mercado" and (e["corretora"], e["moeda"]) == (c.id, moeda)]
             self.d["espera"] = [e for e in self.d["espera"] if e not in antigos]
+            # Fica escrito antes de se mexer: se o servidor for abaixo entre pôr o novo e tirar o antigo, ao voltar acaba (ver arrancar)
+            meio = self.guardar(c.id, moeda, p["lado"], stop, alvo, 0, "mercado", a_meio=True)
+            self.dados.gravar()
             try:
                 await c.proteger(moeda, stop, alvo, p)
             except (SemResposta, Sobrou, *REDE) as x:
                 sobrou = isinstance(x, Sobrou)
                 if not stop and not alvo and not sobrou:
+                    self.largar(meio)
                     raise
-                self.guardar(c.id, moeda, p["lado"], stop, alvo, 0, "mercado", falhas=1, erro=str(x) if sobrou else "não respondeu a tempo.")
+                del meio["a_meio"]
+                meio.update(falhas=1, erro=str(x) if sobrou else "não respondeu a tempo.")
                 self.dados.gravar()
                 raise Erro(f"A {c.nome} ainda não tirou o que lá estava antes. O servidor vai continuar a tentar." if sobrou else f"A {c.nome} não respondeu. O servidor vai continuar a tentar pôr o stop e o alvo que pediste.")
             except Erro:
+                self.largar(meio)
                 self.d["espera"] += antigos  # recusado: o que se estava a tentar pôr antes continua a tentar-se
                 raise
+            self.largar(meio)
             self.vista(c.id, moeda, p["lado"], p["qtd"], True, tinha={"stop": stop, "alvo": alvo})
             self.dados.gravar()
         return web.json_response({"feito": True})

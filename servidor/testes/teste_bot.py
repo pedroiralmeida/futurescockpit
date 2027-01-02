@@ -813,6 +813,7 @@ def abrir(corpo, minha, segredo):
 
 
 async def rotas():
+    Desbloqueios.REFAZ = 10 ** 6  # as provas não vão à rede buscar os calendários: isso vê-se em teste_desbloqueios.py
     # O exemplo do apêndice A do RFC 8291, byte a byte
     minha = ECC.construct(curve="P-256", d=int.from_bytes(N.de_b64("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"), "big"))
     r = N.cifrar(b"When I grow up, I want to be a watermelon", N.de_b64("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"), N.de_b64("BTBZMqHH6r4Tts7J_aSIgg"), minha, N.de_b64("DGv6ra1nlYgDCS1FRnbzlw"))

@@ -6,7 +6,8 @@ Muitas moedas têm datas marcadas em que saem de uma vez as da equipa, dos inves
            em cada uma. Na mesma corretora compra o mesmo valor de Bitcoin: assim só conta o que a moeda cair a mais do que o mercado.
   fecha    as duas coisas no próprio dia, às 00:00 UTC, ou antes se a moeda subir 50 %.
 
-As datas estão em dados/desbloqueios.json (ferramentas/desbloqueios.py refaz a lista). A conta é a mesma das apostas nos pumps, como nas retiradas (ver retiradas.py).
+As datas vêm de calendario.py. As equipas mudam-nas muito: uma vez por semana vão-se ver outra vez, e até lá servem as de dados/desbloqueios.json. A conta é a mesma das apostas nos pumps, como
+nas retiradas (ver retiradas.py).
 
 A regra foi provada com 118 desbloqueios de 58 moedas, de novembro de 2022 a dezembro de 2026: 6 % por caso, já com custos e funding, ganho em sete de cada dez, e positivo em todos os
 anos. As mesmas moedas noutros dias quase não davam nada, com desbloqueios mais pequenos dá menos, e depois do dia já não há nada a ganhar. Medir o tamanho de outras maneiras dá o mesmo.
@@ -15,9 +16,12 @@ Sem a Bitcoin perdia-se quando tudo subia. Mudar um número é mudar a estratég
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 
 from aster import HORA_MS
+from calendario import ler
+from corretoras import REDE, Erro
 from precos import executar, meio, subiu
 from retiradas import ESPERA, LARGO, MAXIMO, ONDE, SUBIU, TAXAS, Retiradas
 
@@ -30,22 +34,47 @@ DATAS = Path(__file__).resolve().parent.parent / "dados" / "desbloqueios.json"
 
 
 def ler_datas(f=DATAS):
-    """[(dia, moeda, parte)], por ordem; sem o ficheiro, nada"""
+    """(o dia em que se viram, [(dia, moeda, parte)]), por ordem; sem o ficheiro, (0, [])"""
     try:
-        return [tuple(x) for x in json.loads(Path(f).read_text("utf-8"))["datas"]]
-    except (OSError, ValueError, KeyError) as e:
-        log.error("desbloqueios: não consigo ler as datas (%s)", e)
-        return []
+        j = json.loads(Path(f).read_text("utf-8"))
+        return int(j["feito"]), [(int(d), str(m), float(p)) for d, m, p in j["datas"]]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        log.warning("desbloqueios: não consigo ler as datas de %s (%s)", Path(f).name, e)
+        return 0, []
 
 
 class Desbloqueios(Retiradas):
     FICHEIRO, PASSO = "desbloqueios.json", 60
+    REFAZ, TENTA = 7, 6 * HORA_MS  # de quantos em quantos dias se vão ver as datas outra vez, e quanto se espera se não vierem
 
     def __init__(self, pasta, sitios, bot, datas=None, **mais):
         super().__init__(pasta, None, sitios, bot, **mais)
-        self.datas, self.onde, self.visto = ler_datas() if datas is None else datas, {}, 0
+        self.f, self.onde, self.visto = Path(pasta) / "calendario.json", {}, 0
+        # Das duas listas, a que se viu por último: a que veio com o servidor, e a que ele já foi buscar
+        self.feito, self.datas = max((ler_datas(f) for f in (DATAS, self.f) if f == DATAS or f.exists()), key=lambda x: x[0]) if datas is None else (0, datas)
+        self.refaz, self.depois, self.a_refazer = datas is None, 0, None
+
+    async def refazer(self):
+        """Vai ver as datas outra vez. Se vierem menos de metade das que havia, alguma coisa falhou do lado de lá, e ficam as de antes."""
+        hoje, self.depois = self.ms() // DIA_MS, self.ms() + self.TENTA
+        try:
+            novas = await asyncio.wait_for(ler(self.s.pedir, hoje), 600)
+        except (Erro, *REDE, AttributeError, KeyError, TypeError, ValueError) as e:
+            log.warning("desbloqueios: as datas não vieram, ficam as de antes (%r)", e)
+            return
+        ha = len([1 for d, *_ in self.datas if d >= hoje])
+        if len(novas) * 2 < ha:
+            log.warning("desbloqueios: só vieram %d datas, e havia %d: ficam as de antes", len(novas), ha)
+            return
+        self.datas, self.feito, self.visto = novas, hoje, 0
+        tmp = self.f.with_suffix(".novo")
+        tmp.write_text(json.dumps({"feito": hoje, "datas": novas}), "utf-8")
+        os.replace(tmp, self.f)
+        log.info("desbloqueios: datas vistas outra vez, são %d", len(novas))
 
     async def volta(self):
+        if self.refaz and self.anda() and self.ms() // DIA_MS - self.feito >= self.REFAZ and self.ms() >= self.depois and (not self.a_refazer or self.a_refazer.done()):
+            self.a_refazer = asyncio.create_task(self.refazer())  # à parte: são uns cem pedidos, e o que está aberto não pode ficar à espera
         if not (self.anda() or self.abertas()):
             self.erro = ""
             return
@@ -159,5 +188,5 @@ class Desbloqueios(Retiradas):
     def resumo(self):
         hoje, fora = self.ms() // DIA_MS, {f"{a['moeda']}-{a['dia']}": a["fora"] for a in self.d["anuncios"]}
         r = super().resumo()
-        return {**{k: v for k, v in r.items() if k not in ("espera", "anuncios", "fica")}, "antes": ANTES, "marcados": len([1 for d, *_ in self.datas if d >= hoje]),
+        return {**{k: v for k, v in r.items() if k not in ("espera", "anuncios", "fica")}, "antes": ANTES, "feito": self.feito, "marcados": len([1 for d, *_ in self.datas if d >= hoje]),
                 "proximos": [{"dia": d, "moeda": m, "parte": p, "fora": fora.get(f"{m}-{d}", "")} for d, m, p in self.datas if hoje < d <= hoje + LONGE and self.onde.get(m) and not any(x["id"] == f"{m}-{d}" for x in self.abertas())][:5]}

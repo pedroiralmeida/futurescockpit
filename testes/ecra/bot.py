@@ -14,7 +14,7 @@ try:
     from teste_bot import Listas, Praca
     from teste_retiradas import FUTUROS, Mundo as Retira
 except ImportError as x: print(f'sem as bibliotecas do servidor ({x.name}), não se prova'); sys.exit(0)
-SENHA = 'senha-de-teste'; Bot.PASSO = Retiradas.PASSO = Desbloqueios.PASSO = 0.4; Retiradas.PERGUNTA = 0; AsterAFingir.VELHA = 0
+SENHA = 'senha-de-teste'; Bot.PASSO = Retiradas.PASSO = Desbloqueios.PASSO = 0.4; Retiradas.PERGUNTA = 0; AsterAFingir.VELHA = 0; Desbloqueios.REFAZ = 10 ** 6
 
 async def prova(e, p, url):
     T = e.nome + ': '; B, J = '#bot', '#caixa'; S.VERSAO = '1.4'
@@ -67,7 +67,7 @@ async def prova(e, p, url):
     n, livre = len(s.bot.abertas()), s.bot.saldo()['livre']; u.datas = [(hoje + 7, 'XPL', .63), (hoje + 9, 'DBR', .26), (hoje + 30, 'NADA', .5)]; u.visto = 0; await e.ate(linha('XPL', 'vendida, fecha a'), segundos=25)
     w.preco.update(XPL=.4, BTC=88000.); await e.ate(linha('XPL', '+30 %'), segundos=25); t = await e.txt(B); x = u.abertas()[0]
     ok(T + 'a sete dias vende, e aparece com as outras posições', f'Posições abertas ({n + 1})' in t and f'Em {n + 1} posições' in t and x['moeda'] == 'XPL' and abs(s.bot.saldo()['preso'] - sum(a['valor'] for a in s.bot.abertas()) - 2 * x['valor']) < .2 and livre > s.bot.saldo()['livre'], t)
-    t = await e.txt(D); ok(T + 'diz as que vêm a seguir', 'A seguir: DBR a' in t and 'saem 26 % das que há' in t and 'NADA' not in t and 'Abertas 1' in t and 'Ganho +1' in t, t); await ver('Antes dos'); await e.foto('bot-desbloqueios')
+    t = await e.txt(D); ok(T + 'diz as que vêm a seguir, e de quando é o calendário', 'A seguir: DBR a' in t and 'Calendário visto a' in t and 'saem 26 % das que há' in t and 'NADA' not in t and 'Abertas 1' in t and 'Ganho +1' in t, t); await ver('Antes dos'); await e.foto('bot-desbloqueios')
     await e.toque(L + ':has-text("XPL")', 500); t = await e.txt(J); ok(T + 'os detalhes de um desbloqueio', 'XPL, antes do desbloqueio' in t and '$ na Aster' in t and 'Comprou de Bitcoin' in t and 'saem 63 % das que há' in t and 'Funding, dos dois lados' in t and 'Comprar já' in t, t); await e.foto('bot-desbloqueio'); await e.toque(J + ' .d-fim button:text-is("Fechar")', 300)
     # ---------- Moedas que a Binance retira ----------
     t = await e.txt(R); ok(T + 'explica-se, e fica à espera do próximo', 'vende-a a descoberto com 5 % da conta' in t and 'seis horas depois' in t and 'nos de antes, não' in t and 'À espera do próximo anúncio' in t, t)

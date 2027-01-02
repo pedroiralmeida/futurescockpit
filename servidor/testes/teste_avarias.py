@@ -239,6 +239,11 @@ async def principal():
         # ---------- O servidor vai abaixo ----------
         await limpo(); f.executar(chave, True, 5, 100, False); srv = atual["srv"]; srv.guardar(i, "SOL", "long", 95, 120, 0, "mercado"); srv.dados.gravar(); await ligar_servidor()
         ver(f"{i}: o servidor foi abaixo entre a ordem e o stop: ao voltar, põe-no", await ate(lambda: saidas("stop") == [95] and saidas("alvo") == [120]), f.ordens)
+        await limpo(); await p("POST", "/ordens", ordem); velho = dict(atual); velho["srv"].ligadas[i].cancelar = lambda *_: dormir(3600)
+        t = asyncio.ensure_future(velho["cli"].post("/api/posicoes/ajustar", json={"corretora": i, "moeda": "SOL", "stop": 92, "pedido": f"a-mudar-{i}"}, headers={"Authorization": "Bearer senha-certa"})); await ate(lambda: len(saidas("stop")) == 2); dois = saidas("stop")
+        for x in velho["srv"].tarefas: x.cancel()
+        await velho["srv"].http.close(); await velho["srv"].http_bot.close()
+        atual.clear(); await ligar_servidor(); ver(f"{i}: o servidor foi abaixo entre pôr o stop novo e tirar o antigo: ao voltar, acaba", dois == [92, 95] and await ate(lambda: saidas("stop") == [92] and saidas("alvo") == [120]), (dois, saidas("stop"), saidas("alvo"), atual["srv"].d["espera"])); t.cancel()
         await limpo(); e, j = await p("POST", "/ordens", {**ordem, "pedido": f"repetido-{i}"}); await ligar_servidor(); e2, j2 = await p("POST", "/ordens", {**ordem, "pedido": f"repetido-{i}"})
         ver(f"{i}: o mesmo pedido depois de o servidor recomeçar: responde o mesmo e não abre outra", (e, j) == (e2, j2) and abs(qtd() - 5) < 0.11, (e, j, e2, j2, qtd()))
         atual["srv"].d["feitos"][f"a-meio-{i}"] = {"t": 1}; e, j = await p("POST", "/ordens", {**ordem, "pedido": f"a-meio-{i}"}); ver(f"{i}: um pedido que ficou a meio não se repete às cegas", e == 400 and "a meio" in j["detail"] and abs(qtd() - 5) < 0.11, j)

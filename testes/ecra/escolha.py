@@ -1,10 +1,11 @@
 # O bilhete escolhe a corretora: a mais barata com saldo, com menos alavancagem se for preciso, e diz porquê quando nenhuma serve
 import time
-from base import correr, ok, numero
+from base import correr, ok
+from praca import Praca
 
 SIM = "JSON.parse(localStorage['futurescockpit.estado.v1']).sim"
 async def prova(e, p, url):
-    await e.abrir(p, url); pg, T = e.pg, e.nome + ': '; agora = int(time.time() * 1000)
+    q = Praca(); await e.abrir(p, url, antes=q.ligar); pg, T = e.pg, e.nome + ': '; agora = int(time.time() * 1000)
     def por(saldos):
         # Uma ordem à espera na Hyperliquid prende lá quase todo o dinheiro
         def f(s, px):
@@ -27,5 +28,5 @@ async def prova(e, p, url):
     await e.semear(por({'kraken': 60, 'bitstamp': 80, 'hyperliquid': 1000})); await preencher(2000); await e.foto('escolha-nenhuma')
     t = await e.txt('#ordem .o-erro'); ok(T + 'sem saldo em nenhuma, diz quanto é preciso e quanto há', 'São precisos 18' in t and '80,00 $ na Bitstamp' in t and '60,00 $ na Kraken' in t, t)
     ok(T + 'e não propõe passar dinheiro que não há', 'Passar dinheiro' not in await e.txt('#ordem .o-fim') and await pg.locator('#ordem .cta').is_disabled(), await e.txt('#ordem .o-fim'))
-    await e.fechar()
+    q.parar(); await e.fechar()
 correr(prova)

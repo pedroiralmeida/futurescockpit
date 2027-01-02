@@ -40,6 +40,13 @@ console.log('O total da conta');
 responder = () => J(conta({ posicoes: [P('kraken', 'SOL', { entrada: 100, marca: 120, qtd: 5 })] })); await srv.lerContas(); // ganha 100 $, que já estão dentro dos 1000 que a Kraken diz
 certo('o que a corretora diz já traz o ganho em aberto: não se soma outra vez', contas.emAberto('kraken') === 100 && contas.total() === 1500, [contas.emAberto('kraken'), contas.total()]);
 
+console.log('Os números da conta real são os que a corretora diz');
+responder = () => J(conta({ saldos: { kraken: { total: 1000, livre: 640 } }, posicoes: [P('kraken', 'SOL', { marca: 120, liq: 83 }), P('bitstamp', 'SOL', { lado: 'short', marca: 120, liq: null })], ordens: [['a', 'kraken', 'SOL', 'stop', 96], ['b', 'kraken', 'SOL', 'stop', 98], ['c', 'kraken', 'BTC', 'stop', 97], ['d', 'bitstamp', 'SOL', 'stop', 130], ['e', 'kraken', 'SOL', 'fecho', 140], ['f', 'kraken', 'SOL', 'fecho', 130]].map(([id, corretora, moeda, tipo, preco]) => ({ id, corretora, moeda, tipo, lado: 'long', preco, qtd: 1 })) }));
+await srv.lerContas(); const [real1, real2] = contas.posicoes(), ids = (v) => v.map((x) => x.id).join('');
+certo('a margem livre, a liquidação e o ganho', contas.livreMoeda('kraken', 'USDC') === 640 && contas.livre('kraken') === 640 && contas.liquidacao(real1) === 83 && contas.liquidacao(real2) === null && contas.ganho(real1).liquido === 100 && contas.ganho(real2).liquido === -100, [contas.livreMoeda('kraken', 'USDC'), contas.liquidacao(real1), contas.ganho(real2)]);
+certo('os parciais de uma posição: só os dela, do mais perto para o mais longe', ids(contas.stops(real1)) === 'ba' && ids(contas.fechos(real1)) === 'fe' && ids(contas.stops(real2)) === 'd', [ids(contas.stops(real1)), ids(contas.fechos(real1)), ids(contas.stops(real2))]);
+contas.marcas.set('kraken|SOL', { px: 121, t: agora }); const comDireto = contas.marca(real1); agora += 60000; await srv.lerContas(); certo('o preço é o mais recente dos dois, o da ligação em direto ou o do servidor', comDireto === 121 && contas.marca(real1) === 120, [comDireto, contas.marca(real1)]); contas.marcas.clear();
+
 console.log('Mudar um stop parcial');
 srv.servidor.info = { versao: '1.3' }; const o = { id: 's1', tipo: 'stop', corretora: 'kraken', moeda: 'SOL', lado: 'long', preco: 96, qtd: 2.5 };
 limpar(); responder = (r, c, n) => (r === '/conta' ? J(conta()) : r === '/posicoes/stop-parcial' && n === 1 ? J({ detail: 'O preço não é válido' }, 400) : J({})); e = await erro(srv.mudarSaida(P('kraken', 'SOL'), o, 98)); let ps = pedidos.filter((x) => x.rota === '/posicoes/stop-parcial').map((x) => x.corpo.preco); certo('o novo não entra: volta a pôr o antigo', ps.join() === '98,96' && /continua posto/.test(e), [ps, e]);

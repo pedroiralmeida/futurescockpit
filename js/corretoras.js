@@ -126,7 +126,7 @@ const COBRADO = {
   okx: { cada: 8, max: Infinity, async ler(m, a, b) {
     // Cem de cada vez, das mais novas para as mais velhas, e uma página a seguir à outra: todas ao mesmo tempo, ao fim de muitos dias fora, ela recusava-as
     const v = [];
-    for (let ate = b + 1, d = null; !d || d.length === 100; ate = n(d.at(-1).fundingTime)) {
+    for (let ate = b + 1, d = null; !d || d.length === 100; ate = n(d.at(-1)?.fundingTime)) {
       if (d) await dormir(250);
       d = (await pedir(`https://www.okx.com/api/v5/public/funding-rate-history?instId=${m.s}&limit=100&before=${a - 1}&after=${ate}`)).data; v.push(...d);
     }

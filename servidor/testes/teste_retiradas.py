@@ -350,7 +350,7 @@ async def ao_acaso(semente):
     ver(f"{nome}: no fim não fica nada aberto, e o dinheiro bate certo", not b.abertas() and perto(b.bot.saldo()["livre"], 1000 + sum(x["ganho"] for x in b.d["vendas"])), b.abertas())
     for x in b.d["vendas"]:
         ver(f"{nome}: cada venda tem o seu anúncio, dez a trinta minutos antes", any(P.ESPERA <= x["t"] - q <= P.TARDE for q in quando[x["moeda"]]), x)
-        ate = x["contado"] - (w.atraso * 1000 if x["porque"] == "subiu" else 0)  # quando sobe de mais não se espera por nada, nem pelo funding da hora que acabou de dar
+        ate = x["contado"] - (w.atraso * 1000 if x["porque"] == "subiu" or x["agora"] > 1.49 * x["preco"] else 0)  # quando sobe de mais (mesmo que as horas acabem nessa volta) não se espera por nada, nem pelo funding da hora que acabou de dar
         certo = sum(t for q, t in w.cobrado[x["onde"], x["moeda"]] if x["t"] < q <= ate) * x["qtd"] * x["fecho"]
         ver(f"{nome}: o ganho bate certo", (perto(x["funding"], certo, 1e-7) or x["funding"] == 0) and perto(x["ganho"], x["qtd"] * (x["preco"] - x["fecho"]) + x["funding"] - x["comissao"]) and perto(x["comissao"], x["qtd"] * (x["preco"] + x["fecho"]) * P.TAXAS[x["onde"]]), x, certo)
         ver(f"{nome}: fica seis horas, ou sai porque subiu", x["porque"] == "subiu" and w.subiu(x) or x["porque"] == "horas" and x["fim"] - x["t"] >= P.FICA, x)

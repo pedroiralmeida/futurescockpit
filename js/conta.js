@@ -479,7 +479,9 @@ export const daParaRefazer = (r) => ['posicoes', 'ordens'].every((g) => r[g].eve
 export function refazerBuraco(r, moeda, velas, corretora) {
   const comoEsta = structuredClone(estado), vistos = { ...local.vistos }, depois = retrato(corretora, moeda);
   for (const g of ['posicoes', 'ordens']) { estado.sim[g] = { ...estado.sim[g] }; for (const x of depois[g]) delete estado.sim[g][x.id]; for (const x of r[g]) porRegisto(g, x); }
-  const feito = recuperar(moeda, velas.filter((v) => v.t * 1000 < r.ate), corretora, r.desde);
+  // À mão (aMao) muda-se a meio de uma vela, e o que ela mostra pode ter sido depois: só contam as que já tinham acabado
+  const ate = r.aMao ? velas.findLast((v) => v.t * 1000 <= r.ate)?.t * 1000 : r.ate;
+  const feito = recuperar(moeda, velas.filter((v) => v.t * 1000 < ate), corretora, r.desde);
   receber(comoEsta); local.vistos = vistos; // o que lá está agora não é novo: uma posição que se esteve sempre a ver não se vê outra vez pelas velas
   return feito;
 }

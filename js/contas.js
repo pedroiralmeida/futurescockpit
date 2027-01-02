@@ -89,9 +89,9 @@ export async function fecharLimite(p, { preco, fracao }) { return real() ? srv.f
 const saidas = (tipo, p, s) => ordens().filter((o) => o.tipo === tipo && (real() ? o.corretora === p.corretora && o.moeda === p.moeda : o.pid === p.id)).sort((a, b) => s * (p.lado === 'long' ? 1 : -1) * (a.preco - b.preco));
 export const fechos = (p) => saidas('fecho', p, 1);
 export const stops = (p) => saidas('stop', p, -1);
-// Na conta simulada, a vigia guarda como estava o que se vai mudar, se ainda não souber o que o preço lhe fez (ver vigia.js)
+// Na conta simulada, a vigia guarda como estava o que se vai mudar, se ainda não souber o que o preço lhe fez (ver vigia.js). Devolve como o esquecer, se a mudança for recusada
 export const aoMexer = { antes: () => {} };
-const mexer = (x, f) => { aoMexer.antes(x); return f(); };
+const mexer = (x, f) => { const esquecer = aoMexer.antes(x); try { return f(); } catch (e) { esquecer?.(); throw e; } };
 // Muda o preço de um alvo ou de um stop parcial. Na conta real não há "mudar": cancela-se a ordem e põe-se outra igual ao preço novo.
 export async function mudarSaida(p, o, preco) { return real() ? srv.mudarSaida(p, o, preco) : mexer(p, () => sim.mudarSaida(o.id, preco, marca(p))); }
 // Põe de uma vez o stop, o alvo e a lista completa das partes: ver conta.js

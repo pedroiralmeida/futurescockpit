@@ -235,6 +235,10 @@ Na conta real, o servidor trata do que a app não pode: ver [servidor/LEIA-ME.md
   - Uma moeda que já tenha saído da Binance (PROS, FUN, MOVR) deixa de aparecer com o último preço, que estava parado.
   - O VWAP com a âncora muito para trás saía até 1 % ao lado do do TradingView. Fica igual.
   - A lista das moedas de cada corretora foi refeita: a Kraken deixou de ter sete. Uma posição aberta numa moeda que saia da lista continua vigiada, e fecha-se na mesma.
+- **Uma quarta revisão** (1.16.10), ao que a terceira mudou. Também são casos raros:
+  - Mexer numa posição logo ao abrir a app, antes de ela ver o que o preço fez entretanto, podia fechá-la num stop que outro dispositivo já tinha afastado, ou num preço a que só se chegou depois.
+  - Numa moeda em que a Kraken ande sempre longe do preço da Binance, um stop tocado com a app fechada podia ficar por ver, se o último a olhar tivesse sido outro dispositivo.
+  - Na OKX, enquanto uma posição não tivesse pago funding nenhum, perguntar por ele dava erro.
 - **Uma terceira revisão** (1.16.8). São casos raros, que precisam todos de uma falha curta na altura errada:
   - Com a Kraken calada, ou ao abrir a app, uma moeda em que o preço dela ande afastado do da Binance podia sair no stop sem lá ter chegado.
   - Com mais de trinta moedas abertas na Kraken, algumas ficavam sem preço: ela recusa muitos pedidos seguidos.

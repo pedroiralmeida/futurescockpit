@@ -4,6 +4,8 @@
 #   python3 testes/ecra/posicoes.py                 no PC e no telemóvel, contra os ficheiros desta pasta
 #   python3 testes/ecra/posicoes.py tel             só no telemóvel (ou pc)
 #   python3 testes/ecra/posicoes.py https://...     contra a app publicada
+#   MOTOR=webkit python3 testes/ecra/posicoes.py    no motor do Safari (ou firefox). Precisa de playwright install webkit. As que arrastam com o
+#                                                   dedo, ou que leem o que se copiou, só dão no Chrome
 #
 # As fotografias ficam em FOTOS (por omissão, uma pasta temporária). Sai com erro se alguma prova falhar.
 import asyncio, functools, http.server, json, os, re, shutil, sys, tempfile, threading
@@ -72,9 +74,10 @@ class Ecra:
         """local e estado: o que já está guardado no browser quando a app abre (ver js/loja.js). antes(contexto): para pôr pedidos a fingir."""
         chrome = shutil.which('google-chrome') or shutil.which('chromium') or None
         px = os.environ.get('HTTPS_PROXY')
-        self.b = await p.chromium.launch(executable_path=chrome, args=['--no-sandbox'], proxy={'server': px, 'bypass': 'localhost,127.0.0.1'} if px else None)
+        motor = os.environ.get('MOTOR', 'chromium')
+        self.b = await (p.chromium.launch(executable_path=chrome, args=['--no-sandbox'], proxy={'server': px, 'bypass': 'localhost,127.0.0.1'} if px else None) if motor == 'chromium' else getattr(p, motor).launch())
         w, h = (largura or (393 if self.movel else 1440)), (altura or (852 if self.movel else 900))
-        self.c = await self.b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2 if self.movel else 1, is_mobile=self.movel, has_touch=self.movel, locale='pt-PT', timezone_id='Europe/Lisbon', service_workers='block')
+        self.c = await self.b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2 if self.movel else 1, **({} if motor == 'firefox' else {'is_mobile': self.movel}), has_touch=self.movel, locale='pt-PT', timezone_id='Europe/Lisbon', service_workers='block')
         self.pg = await self.c.new_page(); self.url = url
         self.pg.on('console', lambda m: self.erros.append(f'{m.type}: {m.text[:300]}') if m.type in ('error', 'warning') else None)
         self.pg.on('pageerror', lambda e: self.erros.append(f'ERRO {str(e)[:600]}'))

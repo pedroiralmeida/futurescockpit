@@ -41,6 +41,7 @@ Estão em `.claude/skills/`, e são públicas como o resto.
 ## Testar
 
 - `testes/correr.sh` corre as contas (uns minutos). `testes/correr.sh ecra` corre também as provas no ecrã, no PC e no telemóvel.
+- `MOTOR=webkit python3 testes/ecra/posicoes.py tel` corre uma prova no motor do Safari, o do iPhone. A app foi lá vista a 2 de janeiro de 2027, e estava tudo bem.
 - As provas no ecrã precisam de `pip install playwright` e `playwright install chromium`. As contas só precisam do Node, menos a dos indicadores
   (TA-Lib) e a do servidor (aiohttp): sem eles, passam à frente.
 - Cada prova corre sozinha: `python3 testes/ecra/saldos.py`, `… tel` só no telemóvel, `… https://…` contra o que está publicado. As
@@ -111,7 +112,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   mesma: mede-se também no princípio do buraco (`local.precos`), e acima de 1 % só conta um toque que lá chegue com as duas.
 - As velas de antes de um reforço contam para a posição que lá estava, com menos moedas e outra liquidação, e não para a de agora (`recuperar`, em `js/conta.js`).
 - "Até quando se viu" (`vistos`) só vale para o que quem esteve a ver já sabia: um stop que esse dispositivo ainda não conhecia fica por ver desde que foi posto (`vistosPor`, em `js/loja.js`).
-- O que se executa com um buraco por ver é provisório. Fica em `local.porRefazer` como estava antes, e refaz-se quando as velas vierem (`refazerBuraco`, em `js/conta.js`).
+- O que se executa com um buraco por ver é provisório. Fica em `local.porRefazer` como estava antes, e refaz-se quando as velas vierem (`refazerBuraco`, em `js/conta.js`). O que se muda à mão
+  nessa altura também lá fica (`aoMexer`). Mas "como estava antes" é o que este dispositivo sabia: ao juntar, acerta-se pelo que outro já tinha mudado (`acertarRetratos`, em `js/loja.js`).
 - Mexer num registo de `estado.sim` é sempre pôr outro no lugar dele, com `porRegisto()` (`js/loja.js`): as contas ficam feitas de um preço para o
   outro, e só se refazem quando se passa por ali.
 - Num salto do preço, faz-se uma coisa de cada vez, da mais perto para a mais longe (`contra` e `aFavor`, em `js/conta.js`). O direto e as velas passam
@@ -182,7 +184,8 @@ Estão em `.claude/skills/`, e são públicas como o resto.
   data, tirar a antiga. Bitstamp: precisa de um número diferente em cada pedido.
 - As velas do preço mark da Aster chegam um a três minutos atrasadas: o fim do buraco vê-se pelas da Binance (`velasDaPosicao`, em `js/vigia.js`).
 - Kraken: mais de uns trinta pedidos seguidos na ligação em direto, e ela recusa os que sobram sem dizer de que moeda são. Pedem-se todas num pedido só, e a que não vier pede-se outra vez
-  (`repetir`, em `js/corretoras.js`).
+  (`repetir`, em `js/corretoras.js`). Uma que já lá não exista recebe um erro só dela, e as outras do mesmo
+  pedido vêm na mesma (visto a 2/1/2027).
 - Kraken: um preço que já vinha a caminho ainda chega depois de se largar a moeda. Não se guarda, senão era dado como o de agora da próxima vez que ela se seguisse.
 - Velas: a Hyperliquid só guarda as últimas 5000 de cada tamanho (as de um minuto chegam a três dias e meio) e a OKX dá cem de cada vez. Quem
   procurar o que aconteceu há muito tempo tem de escolher um tamanho que ainda lá chegue (`tamanho`, em `js/vigia.js`).

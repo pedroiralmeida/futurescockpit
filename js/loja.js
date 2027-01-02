@@ -3,7 +3,7 @@
 // servidor e afins.
 import { emissor, adiar, dormir } from './util.js';
 import { NIVEIS } from './calculos.js';
-import { objeto, maisNovo, juntarPosicao, juntarOrdem, umaVezSo, desdeQuando } from './registos.js';
+import { objeto, maisNovo, juntarPosicao, juntarOrdem, umaVezSo, desdeQuando, quais } from './registos.js';
 import { guardarCopia, lerCopia } from './copia.js';
 import { relogio, agora } from './hora.js';
 
@@ -176,7 +176,26 @@ export function juntar(a, b) {
 }
 export const receberTudo = (e) => { estado = completar(e); escrito = tirar(CHAVE); }; // para os testes
 const semHora = (e) => JSON.stringify({ ...e, sim: { ...e.sim, visto: 0, vistos: 0 } });
+// O que há por refazer guarda como as coisas estavam para este dispositivo, e outro pode já ter afastado o stop, ou cancelado a ordem, sem ele o saber: desde aí, é o que o outro pôs que vale. Se o
+// outro lhe voltou a mexer depois, já não se sabe o que lá estava nessa altura, e não se refaz.
+function acertarRetratos(sim) {
+  const era = JSON.stringify(local.porRefazer);
+  for (const [k, rs] of Object.entries(local.porRefazer)) local.porRefazer[k] = rs.filter((r) => {
+    let serve = true;
+    for (const g of ['posicoes', 'ordens']) r[g] = r[g].map((x) => {
+      const y = sim?.[g]?.[x.id], t = objeto(y) && !y.anulada ? desdeQuando(y) : 0, ordem = g === 'ordens';
+      if (t && y.upd < r.ate && (ordem || porVigiar(y))) return (ordem ? juntarOrdem : juntarPosicao)(x, y); // se a fechou, junta-se no fim: o que aqui se vir pode ter sido antes
+      if (!(t > desdeQuando(x)) || quais(y) === quais(x) || (ordem && !porVigiar(y))) return x;
+      if (t < r.ate) return { ...x, stop: y.stop, alvo: y.alvo, ...(y.preco > 0 ? { preco: y.preco } : {}), posto: t, com: quais(y), upd: Math.max(x.upd || 0, t) };
+      if (t > desdeQuando(estado.sim[g][x.id] || {})) serve = false;
+      return x;
+    });
+    return serve;
+  });
+  if (JSON.stringify(local.porRefazer) !== era) gravarLocal();
+}
 export function receber(outro) {
+  acertarRetratos(outro?.sim);
   const antes = semHora(estado), sabia = estado.sim;
   estado = juntar(estado, outro); local.vistos = vistosPor(local.vistos, sabia, estado.sim);
   if (semHora(estado) !== antes) gravar('sync'); else guardar(); // se só mudou a hora, não há nada para redesenhar

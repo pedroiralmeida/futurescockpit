@@ -381,9 +381,9 @@ export class Grafico {
   async maisAntigas() {
     if (this.aCarregar || this.semMais || !this.velas.length) return;
     this.aCarregar = true;
-    const n = this.pedido;
+    const n = this.pedido, { t } = this.velas[0];
     try {
-      const v = (await pedirVelas(this.moeda, this.tf, { limite: 1000, ate: this.velas[0].t - 1 })).filter((x) => x.t < this.velas[0].t);
+      const v = (await pedirVelas(this.moeda, this.tf, { limite: 1000, ate: t - 1 })).filter((x) => x.t < t);
       if (n !== this.pedido) return;
       if (v.length < 2) { this.semMais = true; return; }
       this.velas = [...v, ...this.velas];

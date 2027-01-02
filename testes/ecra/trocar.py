@@ -21,8 +21,8 @@ async def prova(e, p, url):
     q.px['SOL'] = 104; await e.ate('!__g.aCarregar', segundos=8); v = await ver(); ok(T + '  e acendem-se com as novas', not v['aEspera'] and abs(v['u'] - 104) < 1.5, v)
     # Um tempo que ainda não se viu
     await tempo('4h'); await e.esperar(60); v = await ver(); ok(T + 'um tempo que ainda não se viu: não se inventam velas', v['tf'] == '4h' and v['n'] == 0 and v['aEspera'], v); await e.ate('!__g.aCarregar', segundos=8)
-    # Outra moeda
-    await moeda('BTC'); await e.esperar(300); v = await ver(); ok(T + 'outra moeda: as velas da anterior não contam, e apagam-se', v['moeda'] == 'BTC' and v['n'] == 0 and v['aEspera'], v); await e.ate('!__g.aCarregar', segundos=8); v = await ver(); ok(T + '  e chegam as dela', v['n'] > 100 and v['u'] > 10000, v)
+    # Outra moeda, com as velas mais antigas da anterior ainda a caminho
+    await e.pg.evaluate('void __g.maisAntigas()'); await moeda('BTC'); await e.esperar(300); v = await ver(); ok(T + 'outra moeda: as velas da anterior não contam, e apagam-se', v['moeda'] == 'BTC' and v['n'] == 0 and v['aEspera'], v); await e.ate('!__g.aCarregar', segundos=8); v = await ver(); ok(T + '  e chegam as dela', v['n'] > 100 and v['u'] > 10000, v)
     # Voltar à primeira, com o preço muito diferente: o que se guardou é só desenho
     q.px['SOL'] = 111; await moeda('SOL'); await e.esperar(400); v = await ver(); ok(T + 'voltar à moeda de antes: as velas dela estão lá logo', v['moeda'] == 'SOL' and v['n'] > 100 and v['aCarregar'], v)
     ok(T + '  mas o preço não se tira delas', numero(v['preco']) is None or abs(numero(v['preco']) - 104) > 1, v); await e.ate('!__g.aCarregar', segundos=8); await e.esperar(600); v = await ver(); ok(T + '  o de agora vem com as novas', abs(numero(v['preco']) - 111) < 2, v)
@@ -41,7 +41,7 @@ async def prova(e, p, url):
     async def devagar(r): await asyncio.sleep(lenta[0]); await r.fallback()
     await e.c.route('**/fapi/v1/ticker/24hr*', devagar); await e.pg.reload(); v = await e.ate('globalThis.__g?.velas.length > 100 && !__g.aCarregar', segundos=3); await e.esperar(150); t = await e.pg.evaluate("import('./js/mercado.js').then((m) => [document.querySelector('#t-preco').textContent, !!m.moedas.get('SOL')?.futuros, __g.fonte, m.fonteDe('SOL').fonte])")
     ok(T + 'ao abrir, as velas e o preço chegam antes da lista de moedas', v and abs(numero(t[0]) - 111) < 2 and t[1:] == [False, 'futuros', 'futuros'], (v, t)); n = pedidos('15m'); await e.ate("import('./js/mercado.js').then((m) => !!m.moedas.get('SOL')?.futuros)", segundos=8); await e.esperar(1200); ok(T + '  e quando ela chega, não se pedem outra vez', pedidos('15m') == n, (n, pedidos('15m')))
-    q.parar(); ok(T + 'sem erros', not [x for x in e.erros if x.startswith('ERRO')], e.erros[:3]); await e.b.close()
+    q.parar(); maus = [x for x in e.erros if x.startswith('ERRO') or 'TypeError: Cannot' in x]; ok(T + 'sem erros', not maus, maus); await e.b.close()
     for nome, moeda_, fonte, quer in (('deixou de existir', 'NADA', {'futuros': {'s': 'NADAUSDT', 'e': 1, 'passo': .01}}, 'Não há dados'), ('passou a vir de outra bolsa', 'SOL', {'hyperliquid': {'s': 'SOL', 'e': 1}}, '')):
         q = Praca(); await e.abrir(p, url, moeda=moeda_, antes=liga, esperar=False, local={'fonte': {'moeda': moeda_, **fonte}})
         v = await e.ate("document.querySelector('#g-aviso').textContent" if quer else "globalThis.__g?.fonte === 'futuros' && __g.velas.length", lambda x: quer in x if quer else x, 12); ok(f'{T}a moeda da última vez {nome}: a app dá por isso', bool(v) and quer in str(v), v); q.parar(); await e.b.close()
